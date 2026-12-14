@@ -40,6 +40,20 @@
 #include <rasqal.h>
 #include <rasqal_internal.h>
 
+/* Set RASQAL_DEBUG to 3 for super verbose parsing - watching the shift/reduces */
+#if 0
+#undef RASQAL_DEBUG
+#define RASQAL_DEBUG 3
+#endif
+
+/* Slow down the grammar operation and watch it work.  This must be
+ * before sparql_parser.h which turns YYDEBUG into SPARQL_PARSER_DEBUG.
+ */
+#if defined(RASQAL_DEBUG) && RASQAL_DEBUG > 2
+#undef YYDEBUG
+#define YYDEBUG 1
+#endif
+
 #include <sparql_parser.h>
 
 #define YY_NO_UNISTD_H 1
@@ -47,15 +61,6 @@
 #include <sparql_lexer.h>
 
 #include <sparql_common.h>
-
-
-/* Set RASQAL_DEBUG to 3 for super verbose parsing - watching the shift/reduces */
-#if 0
-#undef RASQAL_DEBUG
-#define RASQAL_DEBUG 3
-#endif
-
-
 
 
 /* Make verbose error messages for syntax errors */
@@ -68,12 +73,6 @@
 #define YYERROR_MSG(ignore) YYERROR
 #endif
 #define YYERR_MSG_GOTO(label,msg) do { errmsg = msg; goto label; } while(0)
-
-/* Slow down the grammar operation and watch it work */
-#if defined(RASQAL_DEBUG) && RASQAL_DEBUG > 2
-#undef YYDEBUG
-#define YYDEBUG 1
-#endif
 
 /* the lexer does not seem to track this */
 #undef RASQAL_SPARQL_USE_ERROR_COLUMNS
@@ -5856,7 +5855,7 @@ sparql_parse(rasqal_query* rq)
   rqe->scanner_set = 1;
 
  #if defined(YYDEBUG) && YYDEBUG > 0
-   sparql_lexer_set_debug(1 ,&rqe->scanner);
+   sparql_lexer_set_debug(1, rqe->scanner);
    sparql_parser_debug = 1;
  #endif
 
