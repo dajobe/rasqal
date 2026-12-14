@@ -807,7 +807,7 @@ rasqal_new_term_from_counted_string(rasqal_world* world,
   if(!length)
     length = strlen(RASQAL_GOOD_CAST(const char*, string));
 
-  memset(&locator, sizeof(locator), '\0');
+  memset(&locator, '\0', sizeof(locator));
   locator.line = -1;
 
   bytes_read = rasqal_ntriples_parse_term(world, &locator,
