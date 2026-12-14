@@ -1635,6 +1635,7 @@ rasqal_map* rasqal_new_literal_sequence_sort_map(int is_distinct, int compare_fl
 int rasqal_literal_sequence_sort_map_add_literal_sequence(rasqal_map* map, raptor_sequence* literals_sequence);
 raptor_sequence* rasqal_new_literal_sequence_of_sequence_from_data(rasqal_world* world, const char* const row_data[], int width);
 rasqal_literal* rasqal_new_literal_from_term(rasqal_world* world, raptor_term* term);
+rasqal_literal* rasqal_new_literal_from_ntriples_counted_string(rasqal_world* world, unsigned char* string, size_t length);
 int rasqal_literal_string_datatypes_compare(rasqal_literal* l1, rasqal_literal* l2);
 int rasqal_literal_string_languages_compare(rasqal_literal* l1, rasqal_literal* l2);
 int rasqal_literal_is_string(rasqal_literal* l1);
@@ -1680,9 +1681,6 @@ void rasqal_query_results_remove_query_reference(rasqal_query_results* query_res
 rasqal_variables_table* rasqal_query_results_get_variables_table(rasqal_query_results* query_results);
 rasqal_row* rasqal_query_results_get_current_row(rasqal_query_results* query_results);
 rasqal_world* rasqal_query_results_get_world(rasqal_query_results* query_results);
-#if RAPTOR_VERSION < 20015
-typedef int (*raptor_data_compare_arg_handler)(const void *data1, const void *data2, void *user_data);
-#endif
 int rasqal_query_results_sort(rasqal_query_results* query_result);
 int rasqal_query_results_set_boolean(rasqal_query_results* query_results, int value);
 
@@ -2224,9 +2222,6 @@ void rasqal_free_bindings(rasqal_bindings* bindings);
 int rasqal_bindings_print(rasqal_bindings* bindings, FILE* fh);
 rasqal_row* rasqal_bindings_get_row(rasqal_bindings* bindings, int offset);
 
-/* rasqal_ntriples.c */
-rasqal_literal* rasqal_new_literal_from_ntriples_counted_string(rasqal_world* world, unsigned char* string, size_t length);
-
 /* rasqal_projection.c */
 rasqal_projection* rasqal_new_projection(rasqal_query* query, raptor_sequence* variables, int wildcard, int distinct);
 void rasqal_free_projection(rasqal_projection* projection);
@@ -2293,10 +2288,6 @@ int rasqal_random_seed(rasqal_random *random_object, unsigned int seed);
 int rasqal_random_irand(rasqal_random *random_object);
 double rasqal_random_drand(rasqal_random *random_object);
 
-/* rasqal_sort.c */
-#if RAPTOR_VERSION < 20015
-void** rasqal_sequence_as_sorted(raptor_sequence* seq,  raptor_data_compare_arg_handler compare, void* user_data);
-#endif
 int* rasqal_variables_table_get_order(rasqal_variables_table* vt);
 
 /*

@@ -503,8 +503,7 @@ fi
 
 
 # raptor V2 is REQUIRED; --enable-raptor2 option was removed
-RAPTOR2_MIN_VERSION=2.0.7
-RAPTOR2_REC_VERSION=2.0.15
+RAPTOR2_MIN_VERSION=2.0.15
 
 # used in this file to substitute a variable
 RAPTOR_MIN_VERSION="$RAPTOR2_MIN_VERSION"
@@ -528,9 +527,6 @@ AC_SUBST(RAPTOR2_LIBS)
 RAPTOR_VERSION_DEC=`echo $RAPTOR_VERSION | $AWK -F. '{printf("%d\n", 10000*$1 + 100*$2 + $3)};'`
 AC_SUBST(RAPTOR_VERSION_DEC)
 AC_SUBST(RAPTOR_MIN_VERSION)
-
-# String comparison: -lt is portable (ksh, bash) but '<' is bash
-AM_CONDITIONAL(RASQAL_SORT, test $RAPTOR_VERSION_DEC -lt '20015')
 
 dnl Checks for regex libraries
 have_regex_pcre2=0

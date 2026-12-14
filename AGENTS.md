@@ -53,7 +53,7 @@ cd tests/algebra && python3 bin/test-algebra
 - **Core Library**: C library for SPARQL query processing (`src/rasqal_*.c`)
 - **Query Engine**: Algebra-based execution with rowsource pipeline (`rasqal_engine.c`, `rasqal_rowsource_*.c`)
 - **Key Utilities**: `roqet` (query tool), `rasqal-compare` (result comparison) in `utils/`
-- **Dependencies**: Requires Raptor 2.0.7+, optionally MPFR/GMP, libxml2, UUID and libyajl libraries
+- **Dependencies**: Requires Raptor 2.0.15+, optionally MPFR/GMP, libxml2, UUID and libyajl libraries
 - **Build System**: Autotools (autoconf/automake) with extensive configuration options
 - **Test Framework**: Python-based W3C SPARQL test suite orchestration in `tests/sparql_test_framework/`
 

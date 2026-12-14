@@ -5101,6 +5101,37 @@ rasqal_new_literal_from_term(rasqal_world* world, raptor_term* term)
 }
 
 
+/*
+ * rasqal_new_literal_from_ntriples_counted_string:
+ * @world: rasqal world
+ * @string: N-Triples format string (UTF-8)
+ * @length: length of @string (or 0)
+ *
+ * INTERNAL - create a new literal from an N-Triples format string in UTF-8
+ *
+ * Return value: new literal or NULL on failure
+*/
+rasqal_literal*
+rasqal_new_literal_from_ntriples_counted_string(rasqal_world* world,
+                                                unsigned char* string,
+                                                size_t length)
+{
+  raptor_term* term;
+  rasqal_literal* l;
+
+  term = raptor_new_term_from_counted_string(world->raptor_world_ptr,
+                                             string, length);
+  if(!term)
+    return NULL;
+
+  l = rasqal_new_literal_from_term(world, term);
+
+  raptor_free_term(term);
+
+  return l;
+}
+
+
 #endif /* not STANDALONE */
 
 

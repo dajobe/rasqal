@@ -2049,38 +2049,9 @@ rasqal_query_results_sort(rasqal_query_results* query_results)
   if(query_results->results_sequence) {
     int size = raptor_sequence_size(query_results->results_sequence);
     if(size > 1) {
-#if RAPTOR_VERSION < 20015
-      raptor_sequence *seq;
-      void** array;
-      size_t i;
-
-      seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row, (raptor_data_print_handler)rasqal_row_print);
-      if(!seq) {
-        RASQAL_FREE(int*, rqr.order);
-        return 1;
-      }
-
-      array = rasqal_sequence_as_sorted(seq,
-                                        rasqal_query_results_sort_compare_row,
-                                        &rqr);
-      if(!array) {
-        raptor_free_sequence(seq);
-        RASQAL_FREE(int*, rqr.order);
-        return 1;
-      }
-
-      for(i = 0; i < RASQAL_GOOD_CAST(size_t, size); i++) {
-        rasqal_row* row = rasqal_new_row_from_row(RASQAL_GOOD_CAST(rasqal_row*, array[i]));
-        raptor_sequence_push(seq, row);
-      }
-      raptor_free_sequence(query_results->results_sequence);
-      query_results->results_sequence = seq;
-      RASQAL_FREE(void*, array);
-#else
       raptor_sequence_sort_r(query_results->results_sequence,
                              rasqal_query_results_sort_compare_row,
                              &rqr);
-#endif
     }
   }
   

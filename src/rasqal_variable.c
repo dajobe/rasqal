@@ -752,22 +752,6 @@ rasqal_variable_copy_variable_sequence(raptor_sequence* vars_seq)
 
 
 
-#if RAPTOR_VERSION < 20015
-/* pointers are rasqal_variable** */
-static int
-rasqal_variable_compare_by_name_arg(const void *a, const void *b, void *arg)
-{
-  rasqal_variable *var_a;
-  rasqal_variable *var_b;
-
-  var_a = *(rasqal_variable**)a;
-  var_b = *(rasqal_variable**)b;
-
-  return strcmp(RASQAL_GOOD_CAST(const char*, var_a->name),
-                RASQAL_GOOD_CAST(const char*, var_b->name));
-}
-
-#else
 /* pointers are int* */
 static int
 rasqal_order_compare_by_name_arg(const void *a, const void *b, void *arg)
@@ -788,7 +772,6 @@ rasqal_order_compare_by_name_arg(const void *a, const void *b, void *arg)
   return strcmp(RASQAL_GOOD_CAST(const char*, name_a),
                 RASQAL_GOOD_CAST(const char*, name_b));
 }
-#endif
 
 
 /*
@@ -806,9 +789,6 @@ rasqal_variables_table_get_order(rasqal_variables_table* vt)
   int size;
   int* order;
   int i;
-#if RAPTOR_VERSION < 20015
-  void** array;
-#endif
 
   seq = rasqal_variables_table_get_named_variables_sequence(vt);
   if(!seq)
@@ -822,23 +802,10 @@ rasqal_variables_table_get_order(rasqal_variables_table* vt)
   if(!order)
     return NULL;
 
-#if RAPTOR_VERSION < 20015
-  array = rasqal_sequence_as_sorted(seq, rasqal_variable_compare_by_name_arg,
-                                    vt);
-  if(!array) {
-    RASQAL_FREE(int*, order);
-    return NULL;
-  }
-
-  for(i = 0; i < size; i++)
-    order[i] = (RASQAL_GOOD_CAST(rasqal_variable*, array[i]))->offset;
-  RASQAL_FREE(void*, array);
-#else
   for(i = 0; i < size; i++)
     order[i] = i;
 
   raptor_sort_r(order, size, sizeof(int), rasqal_order_compare_by_name_arg, vt);
-#endif
   order[size] = -1;
 
   return order;

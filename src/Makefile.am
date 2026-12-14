@@ -136,7 +136,6 @@ rasqal_iostream.c \
 rasqal_regex.c \
 snprintf.c \
 rasqal_double.c \
-rasqal_ntriples.c \
 rasqal_query_results_compare.c \
 rasqal_graph_isomorphism.c
 
@@ -157,9 +156,6 @@ librasqal_la_SOURCES += timegm.c
 endif
 if GETTIMEOFDAY
 librasqal_la_SOURCES += gettimeofday.c
-endif
-if RASQAL_SORT
-librasqal_la_SOURCES += rasqal_sort.c
 endif
 
 if RASQAL_DIGEST_INTERNAL
