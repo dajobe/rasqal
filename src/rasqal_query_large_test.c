@@ -19,8 +19,9 @@
  * the licenses in COPYING.LIB, COPYING and LICENSE-2.0.txt respectively.
  *
  *
- * Checks that SPARQL triple blocks larger than the default bison parser
- * stack depth (10000) parse and keep their triples in order.
+ * Checks that SPARQL triple blocks, object lists and predicate lists
+ * larger than the default bison parser stack depth (10000) parse and
+ * keep their triples in order.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -55,15 +56,33 @@ main(int argc, char **argv) {
 #define QUERY_LANGUAGE "sparql"
 #define BASE_URI "http://example.org/"
 
-/* Each triple uses two parser stack entries with a right-recursive
- * grammar, so this is well past the old limit of about 5000 triples.
+/* Each item uses two or three parser stack entries with a
+ * right-recursive grammar, so this is well past the old limits of
+ * about 5000 triples or objects and 4000 predicates.
  */
 #define TRIPLES_COUNT 20000
 
-/* Upper bound on the length of one generated triple, including the
+/* Upper bound on the length of one generated item, including the
  * separator
  */
 #define TRIPLE_MAX_LEN 80
+
+/* In predicate lists with a trailing '.', use ';;' after every this many
+ * pairs
+ */
+#define DOUBLE_SEMICOLON_EVERY 100
+
+
+/*
+ * BLOCK_TRIPLES: one triple per subject <sN> <p> "N" .
+ * BLOCK_OBJECTS: one object list <s> <p> "0", "1", ...
+ * BLOCK_PREDICATES: one predicate list <s> <p0> "0"; <p1> "1"; ...
+ */
+typedef enum {
+  BLOCK_TRIPLES,
+  BLOCK_OBJECTS,
+  BLOCK_PREDICATES
+} large_block_style;
 
 
 typedef enum {
@@ -80,6 +99,7 @@ typedef enum {
  */
 typedef struct {
   const char* name;
+  large_block_style style;
   const char* prefix;
   const char* middle;
   const char* suffix;
@@ -88,25 +108,43 @@ typedef struct {
 
 
 static const large_query_test large_query_tests[] = {
-  { "SELECT WHERE",
+  { "SELECT WHERE", BLOCK_TRIPLES,
     "SELECT * WHERE { ", NULL, " }",
     CHECK_WHERE },
-  { "CONSTRUCT",
+  { "CONSTRUCT", BLOCK_TRIPLES,
     "CONSTRUCT { ", " } WHERE { ", " }",
     CHECK_CONSTRUCT },
-  { "INSERT DATA",
+  { "INSERT DATA", BLOCK_TRIPLES,
     "INSERT DATA { ", NULL, " }",
     CHECK_INSERT },
-  { "INSERT DATA GRAPH",
+  { "INSERT DATA GRAPH", BLOCK_TRIPLES,
     "INSERT DATA { GRAPH <http://example.org/g> { ", NULL, " } }",
     CHECK_INSERT },
-  { "INSERT WHERE",
+  { "INSERT WHERE", BLOCK_TRIPLES,
     "INSERT { ", NULL, " } WHERE { ?s ?p ?o }",
     CHECK_INSERT },
-  { "WITH DELETE INSERT",
+  { "WITH DELETE INSERT", BLOCK_TRIPLES,
     "WITH <http://example.org/g> DELETE { ", " } INSERT { ",
     " } WHERE { ?s ?p ?o }",
-    CHECK_DELETE_INSERT }
+    CHECK_DELETE_INSERT },
+  { "SELECT WHERE object list", BLOCK_OBJECTS,
+    "SELECT * WHERE { ", NULL, " }",
+    CHECK_WHERE },
+  { "CONSTRUCT object list", BLOCK_OBJECTS,
+    "CONSTRUCT { ", " } WHERE { ", " }",
+    CHECK_CONSTRUCT },
+  { "INSERT DATA object list", BLOCK_OBJECTS,
+    "INSERT DATA { ", NULL, " }",
+    CHECK_INSERT },
+  { "SELECT WHERE predicate list", BLOCK_PREDICATES,
+    "SELECT * WHERE { ", NULL, " }",
+    CHECK_WHERE },
+  { "CONSTRUCT predicate list", BLOCK_PREDICATES,
+    "CONSTRUCT { ", " } WHERE { ", " }",
+    CHECK_CONSTRUCT },
+  { "INSERT DATA predicate list", BLOCK_PREDICATES,
+    "INSERT DATA { ", NULL, " }",
+    CHECK_INSERT }
 };
 
 #define LARGE_QUERY_TESTS_COUNT \
@@ -115,33 +153,71 @@ static const large_query_test large_query_tests[] = {
 
 /*
  * make_triples_block:
+ * @style: block style
  * @count: number of triples
  * @trailing_dot: non-0 to end the block with a '.'
  *
- * Make a block of @count triples with subjects http://example.org/sN
+ * Make a block of @count triples in @style. Item N has subject
+ * http://example.org/sN, object "N" or predicate http://example.org/pN
+ * for the triples, objects or predicates styles respectively.
  *
  * Return value: new string or NULL on failure
  */
 static char*
-make_triples_block(int count, int trailing_dot)
+make_triples_block(large_block_style style, int count, int trailing_dot)
 {
   size_t size;
   size_t offset = 0;
   char* block;
   int i;
+  int len;
 
-  size = RASQAL_GOOD_CAST(size_t, count) * TRIPLE_MAX_LEN + 1;
+  size = RASQAL_GOOD_CAST(size_t, count) * TRIPLE_MAX_LEN + TRIPLE_MAX_LEN;
   block = RASQAL_MALLOC(char*, size);
   if(!block)
     return NULL;
 
+  if(style != BLOCK_TRIPLES) {
+    len = raptor_snprintf(block, size, "<http://example.org/s> %s",
+                          (style == BLOCK_OBJECTS) ?
+                          "<http://example.org/p> " : "");
+    offset = RASQAL_GOOD_CAST(size_t, len);
+  }
+
   for(i = 0; i < count; i++) {
     int last = (i == count - 1);
-    int len;
+    const char* separator;
 
-    len = snprintf(block + offset, size - offset,
-                   "<http://example.org/s%d> <http://example.org/p> \"%d\"%s",
-                   i, i, (last && !trailing_dot) ? "" : " . ");
+    switch(style) {
+      case BLOCK_OBJECTS:
+        separator = last ? (trailing_dot ? " ." : "") : ", ";
+        len = raptor_snprintf(block + offset, size - offset, "\"%d\"%s",
+                              i, separator);
+        break;
+
+      case BLOCK_PREDICATES:
+        /* the trailing '.' variant also checks repeated ';' */
+        if(last)
+          separator = trailing_dot ? " ; ." : "";
+        else if(trailing_dot && !((i + 1) % DOUBLE_SEMICOLON_EVERY))
+          separator = " ;; ";
+        else
+          separator = " ; ";
+        len = raptor_snprintf(block + offset, size - offset,
+                              "<http://example.org/p%d> \"%d\"%s",
+                              i, i, separator);
+        break;
+
+      case BLOCK_TRIPLES:
+      default:
+        separator = (last && !trailing_dot) ? "" : " . ";
+        len = raptor_snprintf(block + offset, size - offset,
+                              "<http://example.org/s%d> "
+                              "<http://example.org/p> \"%d\"%s",
+                              i, i, separator);
+        break;
+    }
+
     if(len < 0 || RASQAL_GOOD_CAST(size_t, len) >= size - offset) {
       RASQAL_FREE(char*, block);
       return NULL;
@@ -203,20 +279,42 @@ make_query_string(const large_query_test* test, const char* block)
  * @program: program name
  * @label: test label for messages
  * @what: name of the triples sequence for messages
+ * @style: block style the triples were made from
  * @seq: sequence of #rasqal_triple
  * @count: expected number of triples
  *
- * Check @seq has @count triples and the first and last are in order
+ * Check @seq has @count triples and the first and last are in order,
+ * using the term of each triple that varies in @style.
  *
  * Return value: non-0 on failure
  */
 static int
 check_triples(const char* program, const char* label, const char* what,
-              raptor_sequence* seq, int count)
+              large_block_style style, raptor_sequence* seq, int count)
 {
   int size;
   int indexes[2];
   int i;
+  const char* term_name;
+  const char* expected_prefix;
+
+  switch(style) {
+    case BLOCK_OBJECTS:
+      term_name = "object";
+      expected_prefix = "";
+      break;
+
+    case BLOCK_PREDICATES:
+      term_name = "predicate";
+      expected_prefix = BASE_URI "p";
+      break;
+
+    case BLOCK_TRIPLES:
+    default:
+      term_name = "subject";
+      expected_prefix = BASE_URI "s";
+      break;
+  }
 
   if(!seq) {
     fprintf(stderr, "%s: %s: no %s triples\n", program, label, what);
@@ -234,17 +332,29 @@ check_triples(const char* program, const char* label, const char* what,
   indexes[1] = count - 1;
   for(i = 0; i < 2; i++) {
     rasqal_triple* t;
-    const unsigned char* subject;
+    rasqal_literal* term = NULL;
+    const unsigned char* value = NULL;
     char expected[64];
 
     t = (rasqal_triple*)raptor_sequence_get_at(seq, indexes[i]);
-    snprintf(expected, sizeof(expected), BASE_URI "s%d", indexes[i]);
-    subject = t ? rasqal_literal_as_string(t->subject) : NULL;
-    if(!subject ||
-       strcmp(RASQAL_GOOD_CAST(const char*, subject), expected)) {
-      fprintf(stderr, "%s: %s: %s triple %d has subject %s, expected %s\n",
-              program, label, what, indexes[i],
-              subject ? RASQAL_GOOD_CAST(const char*, subject) : "NULL",
+    if(t) {
+      if(style == BLOCK_OBJECTS)
+        term = t->object;
+      else if(style == BLOCK_PREDICATES)
+        term = t->predicate;
+      else
+        term = t->subject;
+    }
+    if(term)
+      value = rasqal_literal_as_string(term);
+
+    raptor_snprintf(expected, sizeof(expected), "%s%d", expected_prefix,
+                    indexes[i]);
+
+    if(!value || strcmp(RASQAL_GOOD_CAST(const char*, value), expected)) {
+      fprintf(stderr, "%s: %s: %s triple %d has %s %s, expected %s\n",
+              program, label, what, indexes[i], term_name,
+              value ? RASQAL_GOOD_CAST(const char*, value) : "NULL",
               expected);
       return 1;
     }
@@ -278,10 +388,10 @@ run_large_query_test(rasqal_world* world, const char* program,
   rasqal_update_operation* update;
   int rc = 1;
 
-  snprintf(label, sizeof(label), "%s (%s trailing '.')", test->name,
-           trailing_dot ? "with" : "without");
+  raptor_snprintf(label, sizeof(label), "%s (%s trailing '.')", test->name,
+                  trailing_dot ? "with" : "without");
 
-  block = make_triples_block(TRIPLES_COUNT, trailing_dot);
+  block = make_triples_block(test->style, TRIPLES_COUNT, trailing_dot);
   if(!block) {
     fprintf(stderr, "%s: %s: cannot make triples block\n", program, label);
     goto tidy;
@@ -307,18 +417,18 @@ run_large_query_test(rasqal_world* world, const char* program,
 
   switch(test->check) {
     case CHECK_WHERE:
-      if(check_triples(program, label, "WHERE",
+      if(check_triples(program, label, "WHERE", test->style,
                        rasqal_query_get_triple_sequence(query),
                        TRIPLES_COUNT))
         goto tidy;
       break;
 
     case CHECK_CONSTRUCT:
-      if(check_triples(program, label, "CONSTRUCT",
+      if(check_triples(program, label, "CONSTRUCT", test->style,
                        rasqal_query_get_construct_triples_sequence(query),
                        TRIPLES_COUNT))
         goto tidy;
-      if(check_triples(program, label, "WHERE",
+      if(check_triples(program, label, "WHERE", test->style,
                        rasqal_query_get_triple_sequence(query),
                        TRIPLES_COUNT))
         goto tidy;
@@ -331,12 +441,12 @@ run_large_query_test(rasqal_world* world, const char* program,
         fprintf(stderr, "%s: %s: no update operation\n", program, label);
         goto tidy;
       }
-      if(check_triples(program, label, "INSERT", update->insert_templates,
-                       TRIPLES_COUNT))
+      if(check_triples(program, label, "INSERT", test->style,
+                       update->insert_templates, TRIPLES_COUNT))
         goto tidy;
       if(test->check == CHECK_DELETE_INSERT &&
-         check_triples(program, label, "DELETE", update->delete_templates,
-                       TRIPLES_COUNT))
+         check_triples(program, label, "DELETE", test->style,
+                       update->delete_templates, TRIPLES_COUNT))
         goto tidy;
       break;
   }

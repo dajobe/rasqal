@@ -163,6 +163,102 @@ print_op_expr(sparql_op_expr* oe, FILE* fh)
 }
 
 
+/*
+ * sparql_new_object_formula:
+ * @rq: query
+ * @object: Object formula with a value and any nested triples; always freed
+ *
+ * INTERNAL - Make an ObjectList formula for one Object: a triple with only
+ * the object set, followed by any triples nested inside the object such
+ * as from a blank node property list or collection.
+ *
+ * Return value: new formula or NULL on failure
+ */
+static rasqal_formula*
+sparql_new_object_formula(rasqal_query* rq, rasqal_formula* object)
+{
+  rasqal_formula *formula;
+  rasqal_triple *triple;
+
+  if(!object)
+    return NULL;
+
+  formula = rasqal_new_formula(rq->world);
+  if(!formula)
+    goto failed;
+
+  formula->triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
+                                         (raptor_data_print_handler)rasqal_triple_print);
+  if(!formula->triples)
+    goto failed;
+
+  triple = rasqal_new_triple(NULL, NULL, object->value);
+  object->value = NULL; /* value now owned by triple */
+  if(!triple)
+    goto failed;
+
+  if(raptor_sequence_push(formula->triples, triple))
+    goto failed;
+
+  /* object is freed by the join */
+  return rasqal_formula_join(formula, object);
+
+  failed:
+  if(formula)
+    rasqal_free_formula(formula);
+  rasqal_free_formula(object);
+
+  return NULL;
+}
+
+
+/*
+ * sparql_property_list_append:
+ * @property_list_p: pointer to property list formula so far (or NULL)
+ * @verb: Verb formula (or NULL); always freed
+ * @object_list: ObjectList formula (or NULL); always freed
+ *
+ * INTERNAL - Set the predicate of the @object_list triples that have no
+ * predicate to the @verb value and append them to the property list.
+ *
+ * On failure the property list is freed and set to NULL.
+ *
+ * Return value: non-0 on failure
+ */
+static int
+sparql_property_list_append(rasqal_formula** property_list_p,
+                            rasqal_formula* verb,
+                            rasqal_formula* object_list)
+{
+  if(object_list) {
+    if(verb) {
+      raptor_sequence *seq = object_list->triples;
+      int size = raptor_sequence_size(seq);
+      int i;
+
+      for(i = 0; i < size; i++) {
+        rasqal_triple* t = (rasqal_triple*)raptor_sequence_get_at(seq, i);
+        if(!t->predicate)
+          t->predicate = rasqal_new_literal_from_literal(verb->value);
+      }
+    }
+
+    /* *property_list_p and object_list are freed as necessary */
+    *property_list_p = rasqal_formula_join(*property_list_p, object_list);
+    if(!*property_list_p) {
+      if(verb)
+        rasqal_free_formula(verb);
+      return 1;
+    }
+  }
+
+  if(verb)
+    rasqal_free_formula(verb);
+
+  return 0;
+}
+
+
 
 %}
 
@@ -238,6 +334,11 @@ print_op_expr(sparql_op_expr* oe, FILE* fh)
  *      after 'ConstructTriplesList .' inside a ModifyTemplateList.
  *      Choice is made to shift and continue the same ConstructTriples
  *      rather than start a new ModifyTemplate; both give the same triples.
+ *
+ *   8 shift/reduce are '?', '$', URI and QName tokens that can start a
+ *      Verb after 'PropertyListNotEmpty ;' or after a TriplesNode, also
+ *      inside a ModifyTemplateList.  Choice is made to shift and continue
+ *      the property list.
  *
  */
 %expect 34
@@ -371,8 +472,8 @@ print_op_expr(sparql_op_expr* oe, FILE* fh)
 %type
   <formula>
     TriplesSameSubject
-    PropertyList PropertyListTailOpt PropertyListNotEmpty
-    ObjectList ObjectTail Collection
+    PropertyList PropertyListNotEmpty
+    ObjectList Collection
     VarOrTerm Verb Object GraphNode TriplesNode
     BlankNodePropertyList
     TriplesBlock TriplesBlockOpt TriplesBlockList
@@ -3851,112 +3952,40 @@ TriplesSameSubject: VarOrTerm PropertyListNotEmpty
 ;
 
 
-/* SPARQL Grammar: PropertyListNotEmpty */
-PropertyListNotEmpty: Verb ObjectList PropertyListTailOpt
-{
-  int i;
-  
-#if defined(RASQAL_DEBUG) && RASQAL_DEBUG > 1  
-  fprintf(RASQAL_DEBUG_FH, "PropertyList 1\n  Verb=");
-  rasqal_formula_print($1, RASQAL_DEBUG_FH);
-  fprintf(RASQAL_DEBUG_FH, "\n  ObjectList=");
-  rasqal_formula_print($2, RASQAL_DEBUG_FH);
-  fprintf(RASQAL_DEBUG_FH, "\n  PropertyListTail=");
-  if($3 != NULL)
-    rasqal_formula_print($3, RASQAL_DEBUG_FH);
-  else
-    fputs("NULL", RASQAL_DEBUG_FH);
-  fprintf(RASQAL_DEBUG_FH, "\n");
-#endif
-  
-  if($2 == NULL) {
-#if defined(RASQAL_DEBUG) && RASQAL_DEBUG > 1  
-    fprintf(RASQAL_DEBUG_FH, " empty ObjectList not processed\n");
-#endif
-  } else if($1 && $2) {
-    raptor_sequence *seq = $2->triples;
-    rasqal_literal *predicate = $1->value;
-    rasqal_formula *formula;
-    rasqal_triple *t2;
-    int size;
-    
-    formula = rasqal_new_formula(rq->world);
-    if(!formula) {
-      rasqal_free_formula($1);
-      rasqal_free_formula($2);
-      if($3)
-        rasqal_free_formula($3);
-      YYERROR_MSG("PropertyList 1: cannot create formula");
-    }
-    formula->triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
-                                           (raptor_data_print_handler)rasqal_triple_print);
-    if(!formula->triples) {
-      rasqal_free_formula(formula);
-      rasqal_free_formula($1);
-      rasqal_free_formula($2);
-      if($3)
-        rasqal_free_formula($3);
-      YYERROR_MSG("PropertyList 1: cannot create sequence");
-    }
-
-    /* non-empty property list, handle it  */
-    size = raptor_sequence_size(seq);
-    for(i = 0; i < size; i++) {
-      t2 = (rasqal_triple*)raptor_sequence_get_at(seq, i);
-      if(!t2->predicate)
-        t2->predicate = (rasqal_literal*)rasqal_new_literal_from_literal(predicate);
-    }
-  
-#if defined(RASQAL_DEBUG) && RASQAL_DEBUG > 1  
-    fprintf(RASQAL_DEBUG_FH, "  after substitution ObjectList=");
-    raptor_sequence_print(seq, RASQAL_DEBUG_FH);
-    fprintf(RASQAL_DEBUG_FH, "\n");
-#endif
-
-    while(raptor_sequence_size(seq)) {
-      t2 = (rasqal_triple*)raptor_sequence_unshift(seq);
-      if(raptor_sequence_push(formula->triples, t2)) {
-        rasqal_free_formula(formula);
-        rasqal_free_formula($1);
-        rasqal_free_formula($2);
-        if($3)
-          rasqal_free_formula($3);
-        YYERROR_MSG("PropertyList 1: sequence push failed");
-      }
-    }
-
-    $3 = rasqal_formula_join(formula, $3);
-    if(!$3) {
-      rasqal_free_formula($1);
-      rasqal_free_formula($2);
-      YYERROR_MSG("PropertyList 1: formula join failed");
-    }
-
-#if defined(RASQAL_DEBUG) && RASQAL_DEBUG > 1  
-    fprintf(RASQAL_DEBUG_FH, "  after appending ObjectList=");
-    rasqal_formula_print($3, RASQAL_DEBUG_FH);
-    fprintf(RASQAL_DEBUG_FH, "\n\n");
-#endif
-
-    rasqal_free_formula($2);
-  }
-
-  if($1)
-    rasqal_free_formula($1);
-
-  $$ = $3;
-}
-;
-
-
-/* NEW Grammar Term pulled out of [33] PropertyListNotEmpty */
-PropertyListTailOpt: ';' PropertyList
-{
-  $$ = $2;
-}
-| /* empty */
+/* SPARQL Grammar: PropertyListNotEmpty
+ *
+ * PropertyListNotEmpty ::= Verb ObjectList ( ';' ( Verb ObjectList )? )*
+ *
+ * written left-recursively so long predicate lists do not overflow the
+ * parser stack (see TriplesBlock).
+ */
+PropertyListNotEmpty: Verb ObjectList
 {
   $$ = NULL;
+  if(sparql_property_list_append(&$$, $1, $2))
+    YYERROR_MSG("PropertyListNotEmpty 1: formula join failed");
+
+#if defined(RASQAL_DEBUG) && RASQAL_DEBUG > 1
+  fprintf(RASQAL_DEBUG_FH, "PropertyListNotEmpty 1\n  propertyList=");
+  rasqal_formula_print($$, RASQAL_DEBUG_FH);
+  fprintf(RASQAL_DEBUG_FH, "\n\n");
+#endif
+}
+| PropertyListNotEmpty ';' Verb ObjectList
+{
+  $$ = $1;
+  if(sparql_property_list_append(&$$, $3, $4))
+    YYERROR_MSG("PropertyListNotEmpty 2: formula join failed");
+
+#if defined(RASQAL_DEBUG) && RASQAL_DEBUG > 1
+  fprintf(RASQAL_DEBUG_FH, "PropertyListNotEmpty 2\n  propertyList=");
+  rasqal_formula_print($$, RASQAL_DEBUG_FH);
+  fprintf(RASQAL_DEBUG_FH, "\n\n");
+#endif
+}
+| PropertyListNotEmpty ';'
+{
+  $$ = $1;
 }
 ;
 
@@ -3973,92 +4002,43 @@ PropertyList: PropertyListNotEmpty
 ;
 
 
-/* SPARQL Grammar: ObjectList */
-ObjectList: Object ObjectTail
+/* SPARQL Grammar: ObjectList
+ *
+ * ObjectList ::= Object ( ',' Object )*
+ *
+ * written left-recursively so long object lists do not overflow the
+ * parser stack (see TriplesBlock).
+ */
+ObjectList: Object
 {
-  rasqal_formula *formula;
-  rasqal_triple *triple;
-
-#if defined(RASQAL_DEBUG) && RASQAL_DEBUG > 1  
-  fprintf(RASQAL_DEBUG_FH, "ObjectList 1\n");
-  fprintf(RASQAL_DEBUG_FH, "  Object=\n");
-  rasqal_formula_print($1, RASQAL_DEBUG_FH);
-  fprintf(RASQAL_DEBUG_FH, "\n");
-  if($2) {
-    fprintf(RASQAL_DEBUG_FH, "  ObjectTail=");
-    rasqal_formula_print($2, RASQAL_DEBUG_FH);
-    fprintf(RASQAL_DEBUG_FH, "\n");
-  } else
-    fprintf(RASQAL_DEBUG_FH, "  and empty ObjectTail\n");
-#endif
-
-  formula = rasqal_new_formula(rq->world);
-  if(!formula) {
-    rasqal_free_formula($1);
-    if($2)
-      rasqal_free_formula($2);
-    YYERROR_MSG("ObjectList: cannot create formula");
-  }
-  
-  formula->triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
-                                         (raptor_data_print_handler)rasqal_triple_print);
-  if(!formula->triples) {
-    rasqal_free_formula(formula);
-    rasqal_free_formula($1);
-    if($2)
-      rasqal_free_formula($2);
-    YYERROR_MSG("ObjectList: cannot create sequence");
-  }
-
-  triple = rasqal_new_triple(NULL, NULL, $1->value);
-  $1->value = NULL; /* value now owned by triple */
-  if(!triple) {
-    rasqal_free_formula(formula);
-    rasqal_free_formula($1);
-    if($2)
-      rasqal_free_formula($2);
-    YYERROR_MSG("ObjectList: cannot create triple");
-  }
-
-  if(raptor_sequence_push(formula->triples, triple)) {
-    rasqal_free_formula(formula);
-    rasqal_free_formula($1);
-    if($2)
-      rasqal_free_formula($2);
-    YYERROR_MSG("ObjectList: sequence push failed");
-  }
-
-  $$ = rasqal_formula_join(formula, $1);
-  if(!$$) {
-    if($2)
-      rasqal_free_formula($2);
-    YYERROR_MSG("ObjectList: formula join $1 failed");
-  }
-
-  $$ = rasqal_formula_join($$, $2);
+  $$ = sparql_new_object_formula(rq, $1);
   if(!$$)
-    YYERROR_MSG("ObjectList: formula join $2 failed");
+    YYERROR_MSG("ObjectList 1: cannot create formula");
+}
+| ObjectList ',' Object
+{
+  rasqal_formula *object;
 
-#if defined(RASQAL_DEBUG) && RASQAL_DEBUG > 1  
-  fprintf(RASQAL_DEBUG_FH, "  objectList is now ");
+  object = sparql_new_object_formula(rq, $3);
+  if(!object) {
+    rasqal_free_formula($1);
+    $$ = NULL;
+    YYERROR_MSG("ObjectList 2: cannot create formula");
+  }
+
+  /* $1 and object are freed as necessary */
+  $$ = rasqal_formula_join($1, object);
+  if(!$$)
+    YYERROR_MSG("ObjectList 2: formula join failed");
+
+#if defined(RASQAL_DEBUG) && RASQAL_DEBUG > 1
+  fprintf(RASQAL_DEBUG_FH, "ObjectList 2\n  objectList=");
   if($$)
     raptor_sequence_print($$->triples, RASQAL_DEBUG_FH);
   else
     fputs("NULL", RASQAL_DEBUG_FH);
   fprintf(RASQAL_DEBUG_FH, "\n\n");
 #endif
-}
-;
-
-
-/* NEW Grammar Term pulled out of [35] ObjectList */
-ObjectTail: ',' ObjectList
-{
-  $$ = $2;
-}
-| /* empty */
-{
-  $$ = NULL;
 }
 ;
 
