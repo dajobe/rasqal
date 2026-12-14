@@ -49,6 +49,7 @@ rasqal_rowsource_rowsequence_test$(EXEEXT) \
 rasqal_rowsource_project_test$(EXEEXT) \
 rasqal_rowsource_join_test$(EXEEXT) \
 rasqal_query_test$(EXEEXT) \
+rasqal_query_large_test$(EXEEXT) \
 rasqal_rowsource_triples_test$(EXEEXT) \
 rasqal_row_compatible_test$(EXEEXT) \
 rasqal_rowsource_groupby_test$(EXEEXT) \
@@ -206,6 +207,7 @@ sparql_lexer.l sparql_parser.y \
 rasqal-config.in \
 $(man_MANS) \
 rasqal_query_test.c \
+rasqal_query_large_test.c \
 mtwist_config.h
 
 LEX=@LEX@
@@ -265,6 +267,9 @@ strcasecmp_test_LDADD = librasqal.la
 rasqal_query_test_SOURCES = rasqal_query_test.c
 rasqal_query_test_CPPFLAGS = -DSTANDALONE
 rasqal_query_test_LDADD = librasqal.la
+
+rasqal_query_large_test_SOURCES = rasqal_query_large_test.c
+rasqal_query_large_test_LDADD = librasqal.la
 
 rasqal_decimal_test_SOURCES = rasqal_decimal.c
 rasqal_decimal_test_CPPFLAGS = -DSTANDALONE

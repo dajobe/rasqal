@@ -233,7 +233,12 @@ print_op_expr(sparql_op_expr* oe, FILE* fh)
  *   6 shift/reduce are OPTIONAL/GRAPH/FILTER/SERVICE/MINUS/{
  *      after a TriplesBlockOpt has been accepted but before a
  *      GraphPatternListOpt.  Choice is made to reduce with GraphPatternListOpt.
- * 
+ *
+ *  18 shift/reduce are tokens that can start a TriplesSameSubject
+ *      after 'ConstructTriplesList .' inside a ModifyTemplateList.
+ *      Choice is made to shift and continue the same ConstructTriples
+ *      rather than start a new ModifyTemplate; both give the same triples.
+ *
  */
 %expect 34
 
@@ -337,7 +342,7 @@ print_op_expr(sparql_op_expr* oe, FILE* fh)
   <seq>
     ConstructQuery DescribeQuery
     VarOrIRIrefList ArgListNoBraces ArgList
-    ConstructTriples ConstructTriplesOpt
+    ConstructTriples ConstructTriplesOpt ConstructTriplesList
     ConstructTemplate OrderConditionList GroupConditionList
     HavingConditionList
     GraphNodeListNotEmpty SelectExpressionListTail
@@ -370,7 +375,7 @@ print_op_expr(sparql_op_expr* oe, FILE* fh)
     ObjectList ObjectTail Collection
     VarOrTerm Verb Object GraphNode TriplesNode
     BlankNodePropertyList
-    TriplesBlock TriplesBlockOpt
+    TriplesBlock TriplesBlockOpt TriplesBlockList
 
 %type
   <graph_pattern>
@@ -3126,16 +3131,38 @@ DotOptional: '.'
 ;
 
 
-/* SPARQL Grammar: TriplesBlock */
-TriplesBlock: TriplesSameSubject '.' TriplesBlockOpt
+/* SPARQL Grammar: TriplesBlock
+ *
+ * TriplesBlock ::= TriplesSameSubject ( '.' TriplesBlock? )?
+ *
+ * is right-recursive, which keeps every triple on the parser stack
+ * until the end of the block and overflows it for large blocks.
+ * It is written here as a left-recursive TriplesBlockList with an
+ * optional trailing '.' which accepts the same language.
+ */
+TriplesBlock: TriplesBlockList
 {
-#if defined(RASQAL_DEBUG) && RASQAL_DEBUG > 1  
-  fprintf(RASQAL_DEBUG_FH, "TriplesBlock\n  TriplesSameSubject=");
+  $$ = $1;
+}
+| TriplesBlockList '.'
+{
+  $$ = $1;
+}
+;
+
+
+/* NEW Grammar Term: left-recursive list of TriplesSameSubject for
+ * TriplesBlock
+ */
+TriplesBlockList: TriplesBlockList '.' TriplesSameSubject
+{
+#if defined(RASQAL_DEBUG) && RASQAL_DEBUG > 1
+  fprintf(RASQAL_DEBUG_FH, "TriplesBlockList\n  TriplesBlockList=");
   if($1)
     rasqal_formula_print($1, RASQAL_DEBUG_FH);
   else
     fputs("NULL", RASQAL_DEBUG_FH);
-  fprintf(RASQAL_DEBUG_FH, ", TriplesBlockOpt=");
+  fprintf(RASQAL_DEBUG_FH, ", TriplesSameSubject=");
   if($3)
     rasqal_formula_print($3, RASQAL_DEBUG_FH);
   else
@@ -3143,16 +3170,15 @@ TriplesBlock: TriplesSameSubject '.' TriplesBlockOpt
   fputs("\n", RASQAL_DEBUG_FH);
 #endif
 
-
-  $$ =  ($1 ? $1 : $3);
   if($1 && $3) {
     /* $1 and $3 are freed as necessary */
     $$ = rasqal_formula_join($1, $3);
-    if(!$1)
-      YYERROR_MSG("TriplesBlock: formula join failed");
-  }
+    if(!$$)
+      YYERROR_MSG("TriplesBlockList: formula join failed");
+  } else
+    $$ = ($1 ? $1 : $3);
 
-#if defined(RASQAL_DEBUG) && RASQAL_DEBUG > 1  
+#if defined(RASQAL_DEBUG) && RASQAL_DEBUG > 1
   fprintf(RASQAL_DEBUG_FH, "  after joining formula=");
   rasqal_formula_print($$, RASQAL_DEBUG_FH);
   fprintf(RASQAL_DEBUG_FH, "\n\n");
@@ -3679,47 +3705,56 @@ ConstructTriplesOpt: ConstructTriples
 ;
 
 
-/* SPARQL Grammar: ConstructTriples */
-ConstructTriples: TriplesSameSubject '.' ConstructTriplesOpt
+/* SPARQL Grammar: ConstructTriples
+ *
+ * ConstructTriples ::= TriplesSameSubject ( '.' ConstructTriples? )?
+ *
+ * is right-recursive; it is written here as a left-recursive
+ * ConstructTriplesList with an optional trailing '.' for the same
+ * reason as TriplesBlock.
+ */
+ConstructTriples: ConstructTriplesList
 {
-  $$ = NULL;
- 
-  if($1) {
-    $$ = $1->triples;
-    $1->triples = NULL;
-    rasqal_free_formula($1);
-  }
-  
+  $$ = $1;
+}
+| ConstructTriplesList '.'
+{
+  $$ = $1;
+}
+;
+
+
+/* NEW Grammar Term: left-recursive list of TriplesSameSubject for
+ * ConstructTriples
+ */
+ConstructTriplesList: ConstructTriplesList '.' TriplesSameSubject
+{
+  $$ = $1;
+
   if($3) {
     if(!$$) {
-      $$ = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
-                               (raptor_data_print_handler)rasqal_triple_print);
-      if(!$$) {
-        raptor_free_sequence($3);
-        YYERROR_MSG("ConstructTriples: cannot create sequence");
+      $$ = $3->triples;
+      $3->triples = NULL;
+    } else if($3->triples) {
+      if(raptor_sequence_join($$, $3->triples)) {
+        rasqal_free_formula($3);
+        raptor_free_sequence($$);
+        $$ = NULL;
+        YYERROR_MSG("ConstructTriplesList: sequence join failed");
       }
     }
-
-    if(raptor_sequence_join($$, $3)) {
-      raptor_free_sequence($3);
-      raptor_free_sequence($$);
-      $$ = NULL;
-      YYERROR_MSG("ConstructTriples: sequence join failed");
-    }
-    raptor_free_sequence($3);
+    rasqal_free_formula($3);
   }
-
- }
+}
 | TriplesSameSubject
 {
   $$ = NULL;
-  
+
   if($1) {
     $$ = $1->triples;
     $1->triples = NULL;
     rasqal_free_formula($1);
   }
-  
 }
 ;
 
