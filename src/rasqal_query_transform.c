@@ -1995,6 +1995,52 @@ rasqal_query_variable_is_bound(rasqal_query* query, rasqal_variable* v)
 }
 
 
+/*
+ * rasqal_query_begin_bound_variables_index:
+ * @query: #rasqal_query object
+ *
+ * INTERNAL - Index the variables mentioned in the query graph pattern triples
+ *
+ * Makes rasqal_query_variable_is_bound() and related checks avoid
+ * scanning all triples for each variable, until the matching
+ * rasqal_query_end_bound_variables_index().  The graph patterns and
+ * their triples must not be changed in between.  Calls may be nested.
+ */
+void
+rasqal_query_begin_bound_variables_index(rasqal_query* query)
+{
+  if(query->bound_variables_index_depth++)
+    return;
+
+  /* on failure the unindexed graph patterns are scanned as before */
+  query->bound_variables_sets =
+    rasqal_graph_pattern_index_triples_variables(query->query_graph_pattern);
+}
+
+
+/*
+ * rasqal_query_end_bound_variables_index:
+ * @query: #rasqal_query object
+ *
+ * INTERNAL - End a rasqal_query_begin_bound_variables_index() region
+ *
+ * Frees the index when the outermost region ends.
+ */
+void
+rasqal_query_end_bound_variables_index(rasqal_query* query)
+{
+  if(query->bound_variables_index_depth <= 0)
+    return;
+
+  if(--query->bound_variables_index_depth)
+    return;
+
+  rasqal_graph_pattern_free_triples_variables(query->query_graph_pattern,
+                                              query->bound_variables_sets);
+  query->bound_variables_sets = NULL;
+}
+
+
 /* Helper function to recursively check if variable is in any isolated GROUP scope */
 static int
 rasqal_check_variable_in_isolated_group_scopes(rasqal_query_scope* scope, rasqal_variable* v)

@@ -64,6 +64,90 @@ main(int argc, char **argv) {
 }
 #else
 
+/* Two patterns share a triples sequence across a gap in the child list.
+ * A third has its own sequence with different bindings.
+ */
+static int
+test_bound_variables_index(void)
+{
+  rasqal_query query = { 0 };
+  rasqal_graph_pattern root = { 0 };
+  rasqal_graph_pattern patterns[3] = { 0 };
+  rasqal_variable vars[4] = { 0 };
+  rasqal_literal terms[4] = { 0 };
+  rasqal_triple triples[2] = { 0 };
+  int expected[3][4];
+  int i, j;
+  int rc = 1;
+
+  query.query_graph_pattern = &root;
+  root.graph_patterns = raptor_new_sequence(NULL, NULL);
+  patterns[0].triples = raptor_new_sequence(NULL, NULL);
+  patterns[1].triples = patterns[0].triples;
+  patterns[2].triples = raptor_new_sequence(NULL, NULL);
+  for(i = 0; i < 4; i++) {
+    terms[i].type = RASQAL_LITERAL_VARIABLE;
+    terms[i].value.variable = &vars[i];
+  }
+  triples[0].subject = &terms[0];
+  triples[0].predicate = &terms[1];
+  triples[0].object = &terms[2];
+  triples[1].subject = triples[1].object = &terms[3];
+  triples[1].predicate = &terms[1];
+  if(!root.graph_patterns || !patterns[0].triples || !patterns[2].triples ||
+     raptor_sequence_push(patterns[0].triples, &triples[0]) ||
+     raptor_sequence_push(patterns[2].triples, &triples[1]) ||
+     raptor_sequence_push(root.graph_patterns, &patterns[0]) ||
+     raptor_sequence_set_at(root.graph_patterns, 2, &patterns[1]) ||
+     raptor_sequence_push(root.graph_patterns, &patterns[2]))
+    goto tidy;
+
+  for(i = 0; i < 3; i++)
+    for(j = 0; j < 4; j++)
+      expected[i][j] = rasqal_graph_pattern_variable_bound_in(&patterns[i],
+                                                              &vars[j]);
+
+  rasqal_query_begin_bound_variables_index(&query);
+  rasqal_query_begin_bound_variables_index(&query);
+  rasqal_query_end_bound_variables_index(&query);
+  if(!patterns[0].triples_variables ||
+     patterns[0].triples_variables != patterns[1].triples_variables ||
+     !patterns[2].triples_variables ||
+     patterns[0].triples_variables == patterns[2].triples_variables) {
+    fprintf(stderr, "Incorrect variable set sharing after nested lookup\n");
+    goto end_index;
+  }
+  for(i = 0; i < 3; i++) {
+    for(j = 0; j < 4; j++) {
+      if(rasqal_graph_pattern_variable_bound_in(&patterns[i], &vars[j]) !=
+         expected[i][j]) {
+        fprintf(stderr, "Binding mismatch for pattern %d variable %d\n", i, j);
+        goto end_index;
+      }
+    }
+  }
+  rc = 0;
+
+  end_index:
+  rasqal_query_end_bound_variables_index(&query);
+  if(query.bound_variables_index_depth || query.bound_variables_sets ||
+     patterns[0].triples_variables || patterns[1].triples_variables ||
+     patterns[2].triples_variables) {
+    fprintf(stderr, "Variable index remained after final end call\n");
+    rc = 1;
+  }
+
+  tidy:
+  if(root.graph_patterns)
+    raptor_free_sequence(root.graph_patterns);
+  if(patterns[0].triples)
+    raptor_free_sequence(patterns[0].triples);
+  if(patterns[2].triples)
+    raptor_free_sequence(patterns[2].triples);
+  return rc;
+}
+
+
 int
 main(int argc, char **argv) {
   const char *program = rasqal_basename(argv[0]);
@@ -85,6 +169,12 @@ main(int argc, char **argv) {
   if(!world || rasqal_world_open(world)) {
     fprintf(stderr, "%s: rasqal_world init failed\n", program);
     return(1);
+  }
+
+  if(test_bound_variables_index()) {
+    fprintf(stderr, "%s: bound variables index test failed\n", program);
+    rc = 1;
+    goto tidy;
   }
 
   if((data_file = getenv("RDF_DATA_FILE"))) {

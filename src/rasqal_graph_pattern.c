@@ -379,7 +379,9 @@ rasqal_free_graph_pattern(rasqal_graph_pattern* gp)
   /* Only free triples for patterns that own their triples sequence */
   if(gp->frees_triples && gp->triples)
     raptor_free_sequence(gp->triples);
-  
+
+  /* gp->triples_variables is shared and owned by the query */
+
   if(gp->filter_expression)
     rasqal_free_expression(gp->filter_expression);
 
@@ -1298,7 +1300,10 @@ rasqal_graph_pattern_variable_bound_in(rasqal_graph_pattern *gp,
   }
 
   /* Check if variable is bound in this graph pattern's triples */
-  if(gp->triples) {
+  if(gp->triples_variables) {
+    if(raptor_avltree_search(gp->triples_variables, v))
+      return 1;
+  } else if(gp->triples) {
     int i;
     int size = raptor_sequence_size(gp->triples);
     for(i = 0; i < size; i++) {
@@ -1353,8 +1358,232 @@ rasqal_graph_pattern_variable_bound_below(rasqal_graph_pattern *gp,
         break;
     }
   }
-  
+
   return bound;
+}
+
+
+/*
+ * rasqal_graph_pattern_index_triple_variable:
+ * @tree: set of variables
+ * @l: triple term literal (or NULL)
+ *
+ * INTERNAL - Add the variable of a triple term to the set, if it is one
+ *
+ * Return value: non-0 on failure
+ */
+static int
+rasqal_graph_pattern_index_triple_variable(raptor_avltree* tree,
+                                           rasqal_literal* l)
+{
+  if(!l || l->type != RASQAL_LITERAL_VARIABLE || !l->value.variable)
+    return 0;
+
+  /* >0 means the variable is already present */
+  return (raptor_avltree_add(tree, l->value.variable) < 0);
+}
+
+
+/*
+ * rasqal_graph_pattern_variable_set:
+ * @triples: triples sequence
+ * @variables: set of the variables mentioned in @triples
+ *
+ * INTERNAL - Variables set for one triples sequence
+ *
+ * Graph patterns from the query formula all share the query triples
+ * sequence, so one set per sequence keeps the index size linear.
+ */
+typedef struct {
+  raptor_sequence* triples;
+  raptor_avltree* variables;
+} rasqal_graph_pattern_variable_set;
+
+
+static int
+rasqal_graph_pattern_variable_set_compare(const void* a, const void* b)
+{
+  const rasqal_graph_pattern_variable_set* set_a;
+  const rasqal_graph_pattern_variable_set* set_b;
+
+  set_a = (const rasqal_graph_pattern_variable_set*)a;
+  set_b = (const rasqal_graph_pattern_variable_set*)b;
+
+  return rasqal_avltree_compare_pointers(set_a->triples, set_b->triples);
+}
+
+
+static void
+rasqal_graph_pattern_free_variable_set(void* data)
+{
+  rasqal_graph_pattern_variable_set* set =
+    (rasqal_graph_pattern_variable_set*)data;
+
+  if(set->variables)
+    raptor_free_avltree(set->variables);
+
+  RASQAL_FREE(rasqal_graph_pattern_variable_set, set);
+}
+
+
+/*
+ * rasqal_graph_pattern_new_triples_variables:
+ * @triples: triples sequence
+ *
+ * INTERNAL - Make the set of the variables mentioned in @triples
+ *
+ * Return value: new set or NULL on failure
+ */
+static raptor_avltree*
+rasqal_graph_pattern_new_triples_variables(raptor_sequence* triples)
+{
+  raptor_avltree* tree;
+  int size;
+  int i;
+
+  tree = raptor_new_avltree(rasqal_avltree_compare_pointers,
+                            /* free_handler */ NULL, /* flags */ 0);
+  if(!tree)
+    return NULL;
+
+  size = raptor_sequence_size(triples);
+  for(i = 0; i < size; i++) {
+    rasqal_triple* t;
+
+    t = (rasqal_triple*)raptor_sequence_get_at(triples, i);
+    if(!t)
+      continue;
+
+    if(rasqal_graph_pattern_index_triple_variable(tree, t->subject) ||
+       rasqal_graph_pattern_index_triple_variable(tree, t->predicate) ||
+       rasqal_graph_pattern_index_triple_variable(tree, t->object)) {
+      raptor_free_avltree(tree);
+      return NULL;
+    }
+  }
+
+  return tree;
+}
+
+
+/*
+ * rasqal_graph_pattern_get_triples_variables:
+ * @sets: variable sets keyed by triples sequence
+ * @triples: triples sequence
+ *
+ * Return the shared variable set, building it on first use.
+ * On failure return NULL so the caller can scan the triples.
+ */
+static raptor_avltree*
+rasqal_graph_pattern_get_triples_variables(raptor_avltree* sets,
+                                          raptor_sequence* triples)
+{
+  rasqal_graph_pattern_variable_set key = { triples, NULL };
+  rasqal_graph_pattern_variable_set* set;
+
+  set = (rasqal_graph_pattern_variable_set*)raptor_avltree_search(sets, &key);
+  if(set)
+    return set->variables;
+
+  set = RASQAL_CALLOC(rasqal_graph_pattern_variable_set*, 1, sizeof(*set));
+  if(!set)
+    return NULL;
+
+  set->triples = triples;
+  set->variables = rasqal_graph_pattern_new_triples_variables(triples);
+  if(!set->variables) {
+    rasqal_graph_pattern_free_variable_set(set);
+    return NULL;
+  }
+
+  /* The tree's free handler releases set if insertion fails. */
+  if(raptor_avltree_add(sets, set))
+    return NULL;
+
+  return set->variables;
+}
+
+
+/* Attach borrowed sets, or clear them when sets is NULL.  Unlike
+ * rasqal_graph_pattern_visit(), keep going past NULL children.
+ */
+static void
+rasqal_graph_pattern_set_triples_variables(rasqal_graph_pattern* gp,
+                                           raptor_avltree* sets)
+{
+  if(!gp)
+    return;
+
+  if(!sets)
+    gp->triples_variables = NULL;
+  else if(gp->triples && !gp->triples_variables)
+    gp->triples_variables =
+      rasqal_graph_pattern_get_triples_variables(sets, gp->triples);
+
+  if(gp->graph_patterns) {
+    int size = raptor_sequence_size(gp->graph_patterns);
+    int i;
+
+    for(i = 0; i < size; i++) {
+      rasqal_graph_pattern *sgp;
+
+      sgp = (rasqal_graph_pattern*)raptor_sequence_get_at(gp->graph_patterns, i);
+      rasqal_graph_pattern_set_triples_variables(sgp, sets);
+    }
+  }
+}
+
+
+/*
+ * rasqal_graph_pattern_index_triples_variables:
+ * @gp: graph pattern
+ *
+ * INTERNAL - Index the variables mentioned in the triples of @gp and
+ * all graph patterns below it
+ *
+ * The index makes rasqal_graph_pattern_variable_bound_in() take
+ * O(log n) time instead of scanning the triples.  It records
+ * variable pointers, so the triples must not change until
+ * rasqal_graph_pattern_free_triples_variables() is called with the
+ * returned sets.  Any graph pattern that cannot be indexed is left
+ * without an index and is scanned.
+ *
+ * Return value: the variable sets owning the index or NULL if unavailable
+ */
+raptor_avltree*
+rasqal_graph_pattern_index_triples_variables(rasqal_graph_pattern *gp)
+{
+  raptor_avltree* sets;
+
+  sets = raptor_new_avltree(rasqal_graph_pattern_variable_set_compare,
+                            rasqal_graph_pattern_free_variable_set,
+                            /* flags */ 0);
+  if(!sets)
+    return NULL;
+
+  rasqal_graph_pattern_set_triples_variables(gp, sets);
+
+  return sets;
+}
+
+
+/*
+ * rasqal_graph_pattern_free_triples_variables:
+ * @gp: graph pattern
+ * @sets: variables sets from rasqal_graph_pattern_index_triples_variables()
+ *
+ * INTERNAL - Remove the triples variables index from @gp and all
+ * graph patterns below it and free @sets
+ */
+void
+rasqal_graph_pattern_free_triples_variables(rasqal_graph_pattern *gp,
+                                            raptor_avltree* sets)
+{
+  if(!sets)
+    return;
+
+  rasqal_graph_pattern_set_triples_variables(gp, NULL);
+  raptor_free_avltree(sets);
 }
 
 

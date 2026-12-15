@@ -528,6 +528,12 @@ struct rasqal_graph_pattern_s {
   raptor_sequence* triples;          /* ... rasqal_triple*         */
   raptor_sequence* graph_patterns;   /* ... rasqal_graph_pattern*  */
 
+  /* Borrowed set of variables in the entire triples sequence, or NULL
+   * when unindexed.  Graph patterns with the same sequence share the
+   * set owned by query->bound_variables_sets.
+   */
+  raptor_avltree* triples_variables;
+
   int start_column;
   int end_column;
 
@@ -694,7 +700,13 @@ struct rasqal_query_s {
 
   /* query graph pattern, containing the sequence of graph_patterns below */
   rasqal_graph_pattern* query_graph_pattern;
-  
+
+  /* nesting depth of rasqal_query_begin_bound_variables_index() */
+  int bound_variables_index_depth;
+
+  /* Owns one variable set per indexed triples sequence. */
+  raptor_avltree* bound_variables_sets;
+
   /* the query verb - in SPARQL terms: SELECT, CONSTRUCT, DESCRIBE or ASK */
   rasqal_query_verb verb;
 
@@ -1433,6 +1445,9 @@ rasqal_graph_pattern* rasqal_new_2_group_graph_pattern(rasqal_query* query, rasq
 
 rasqal_graph_pattern* rasqal_graph_pattern_get_parent(rasqal_query *query, rasqal_graph_pattern* gp, rasqal_graph_pattern* tree_gp);
 
+raptor_avltree* rasqal_graph_pattern_index_triples_variables(rasqal_graph_pattern *gp);
+void rasqal_graph_pattern_free_triples_variables(rasqal_graph_pattern *gp, raptor_avltree* sets);
+
 /* Sub-pattern support (EXISTS, NOT EXISTS, GRAPH, subgraphs) */
 int rasqal_graph_pattern_needs_scope_isolation(rasqal_graph_pattern* gp);
 void rasqal_graph_pattern_mark_as_subpattern(rasqal_graph_pattern* gp);
@@ -1483,6 +1498,12 @@ int rasqal_query_merge_graph_patterns(rasqal_query* query, rasqal_graph_pattern*
 int rasqal_graph_patterns_join(rasqal_graph_pattern *dest_gp, rasqal_graph_pattern *src_gp);
 int rasqal_graph_pattern_move_constraints(rasqal_graph_pattern* dest_gp, rasqal_graph_pattern* src_gp);
 int rasqal_graph_pattern_variable_bound_below(rasqal_graph_pattern *gp, rasqal_variable *v);
+
+/* Calls may be nested.  Graph patterns and their triples must remain
+ * unchanged until the outermost begin call has a matching end call.
+ */
+void rasqal_query_begin_bound_variables_index(rasqal_query* query);
+void rasqal_query_end_bound_variables_index(rasqal_query* query);
 
 /* rasqal_double.c */
 int rasqal_double_approximately_compare(double a, double b);

@@ -208,6 +208,11 @@ rasqal_free_query(rasqal_query* query)
   if(query->describes)
     raptor_free_sequence(query->describes);
 
+  /* Clear any remaining index while the graph patterns are still alive. */
+  if(query->bound_variables_sets)
+    rasqal_graph_pattern_free_triples_variables(query->query_graph_pattern,
+                                                query->bound_variables_sets);
+
   if(query->triples)
     raptor_free_sequence(query->triples);
   if(query->optional_triples)
