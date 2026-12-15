@@ -132,9 +132,9 @@ static void rasqal_graph_isomorphism_vf2_state_cleanup(rasqal_graph_isomorphism_
 static int rasqal_graph_isomorphism_vf2_feasible(rasqal_graph_isomorphism_vf2_state* state, int first_node_idx, int second_node_idx);
 static int rasqal_graph_isomorphism_vf2_search(rasqal_graph_isomorphism_vf2_state* state);
 static int rasqal_graph_isomorphism_compare_triples_directly(raptor_sequence* first_triples, raptor_sequence* second_triples, rasqal_query_results_compare* compare);
-static int rasqal_graph_isomorphism_find_blank_node_mapping(raptor_sequence* first_blank_nodes, raptor_sequence* second_blank_nodes, raptor_sequence* first_triples, raptor_sequence* second_triples, raptor_sequence* first_mapping, raptor_sequence* second_mapping, int depth, rasqal_query_results_compare* compare);
-static int rasqal_graph_isomorphism_test_mapping(raptor_sequence* first_blank_nodes, raptor_sequence* second_blank_nodes, raptor_sequence* first_triples, raptor_sequence* second_triples, raptor_sequence* first_mapping, raptor_sequence* second_mapping, rasqal_query_results_compare* compare);
-static raptor_term* rasqal_graph_isomorphism_map_blank_node(raptor_term* term, raptor_sequence* first_blank_nodes, raptor_sequence* second_blank_nodes, raptor_sequence* first_mapping, raptor_sequence* second_mapping);
+static int rasqal_graph_isomorphism_find_blank_node_mapping(raptor_sequence* first_blank_nodes, raptor_sequence* second_blank_nodes, raptor_sequence* first_triples, raptor_sequence* second_triples, int* first_mapping, int* second_mapping, int depth, rasqal_query_results_compare* compare);
+static int rasqal_graph_isomorphism_test_mapping(raptor_sequence* first_blank_nodes, raptor_sequence* second_blank_nodes, raptor_sequence* first_triples, raptor_sequence* second_triples, const int* first_mapping, rasqal_query_results_compare* compare);
+static raptor_term* rasqal_graph_isomorphism_map_blank_node(raptor_term* term, raptor_sequence* first_blank_nodes, raptor_sequence* second_blank_nodes, const int* first_mapping);
 static int rasqal_graph_isomorphism_compare_term(raptor_term* first_term, raptor_term* second_term, rasqal_query_results_compare* compare);
 
 
@@ -643,9 +643,9 @@ rasqal_graph_isomorphism_test_simple_mapping(raptor_sequence* first_blank_nodes,
                                              raptor_sequence* second_triples,
                                              rasqal_query_results_compare* compare)
 {
-  raptor_sequence* first_blank_node_mapping = NULL;
-  raptor_sequence* second_blank_node_mapping = NULL;
-  int i, result = 0;
+  int* first_mapping;
+  int* second_mapping;
+  int i, result = -1;
   int first_blank_count, second_blank_count;
 
   if(!first_blank_nodes || !second_blank_nodes || !first_triples || !second_triples || !compare)
@@ -666,31 +666,28 @@ rasqal_graph_isomorphism_test_simple_mapping(raptor_sequence* first_blank_nodes,
     return rasqal_graph_isomorphism_compare_triples_directly(first_triples, second_triples, compare);
   }
 
-  /* Create mapping sequences for blank nodes */
-  first_blank_node_mapping = raptor_new_sequence(NULL, NULL);
-  second_blank_node_mapping = raptor_new_sequence(NULL, NULL);
-
-  if(!first_blank_node_mapping || !second_blank_node_mapping)
+  first_mapping = RASQAL_CALLOC(int*, first_blank_count, sizeof(int));
+  second_mapping = RASQAL_CALLOC(int*, second_blank_count, sizeof(int));
+  if(!first_mapping || !second_mapping)
     goto cleanup;
 
   /* Initialize mappings with -1 (unmapped) */
   for(i = 0; i < first_blank_count; i++) {
-    raptor_sequence_push(first_blank_node_mapping, (void*)(intptr_t)-1);
-    raptor_sequence_push(second_blank_node_mapping, (void*)(intptr_t)-1);
+    first_mapping[i] = -1;
+    second_mapping[i] = -1;
   }
 
   /* Try to find a valid mapping */
   result = rasqal_graph_isomorphism_find_blank_node_mapping(
     first_blank_nodes, second_blank_nodes,
     first_triples, second_triples,
-    first_blank_node_mapping, second_blank_node_mapping,
-    0, compare);
+    first_mapping, second_mapping, 0, compare);
 
 cleanup:
-  if(first_blank_node_mapping)
-    raptor_free_sequence(first_blank_node_mapping);
-  if(second_blank_node_mapping)
-    raptor_free_sequence(second_blank_node_mapping);
+  if(first_mapping)
+    RASQAL_FREE(int*, first_mapping);
+  if(second_mapping)
+    RASQAL_FREE(int*, second_mapping);
 
   return result;
 }
@@ -1240,28 +1237,30 @@ rasqal_graph_isomorphism_compare_term(raptor_term* first_term, raptor_term* seco
  *
  * Recursively find a valid mapping between blank nodes.
  *
- * Returns 1 if valid mapping found, 0 otherwise.
+ * Returns 1 if a valid mapping was found, 0 if none matched, <0 on error.
  */
 static int
-rasqal_graph_isomorphism_find_blank_node_mapping(raptor_sequence* first_blank_nodes, raptor_sequence* second_blank_nodes, raptor_sequence* first_triples, raptor_sequence* second_triples, raptor_sequence* first_mapping, raptor_sequence* second_mapping, int depth, rasqal_query_results_compare* compare)
+rasqal_graph_isomorphism_find_blank_node_mapping(raptor_sequence* first_blank_nodes,
+                                                 raptor_sequence* second_blank_nodes,
+                                                 raptor_sequence* first_triples,
+                                                 raptor_sequence* second_triples,
+                                                 int* first_mapping,
+                                                 int* second_mapping,
+                                                 int depth,
+                                                 rasqal_query_results_compare* compare)
 {
   int i;
   int blank_count = raptor_sequence_size(first_blank_nodes);
   int j;
-  intptr_t mapped_index_ptr;
-  int mapped_index;
 
-  if(depth >= blank_count) {
-    /* All blank nodes mapped, test the mapping */
-    return rasqal_graph_isomorphism_test_mapping(first_blank_nodes, second_blank_nodes, first_triples, second_triples, first_mapping, second_mapping, compare);
-  }
+  if(depth >= blank_count)
+    return rasqal_graph_isomorphism_test_mapping(
+      first_blank_nodes, second_blank_nodes, first_triples, second_triples,
+      first_mapping, compare);
 
   /* Find next unmapped blank node from first graph */
   for(i = 0; i < blank_count; i++) {
-    void* ptr = raptor_sequence_get_at(first_mapping, i);
-    mapped_index_ptr = (intptr_t)ptr;
-    mapped_index = (int)mapped_index_ptr;
-    if(mapped_index == -1)
+    if(first_mapping[i] == -1)
       break;
   }
 
@@ -1270,23 +1269,21 @@ rasqal_graph_isomorphism_find_blank_node_mapping(raptor_sequence* first_blank_no
 
   /* Try mapping to each unmapped blank node in second graph */
   for(j = 0; j < blank_count; j++) {
-    void* ptr = raptor_sequence_get_at(second_mapping, j);
-    mapped_index_ptr = (intptr_t)ptr;
-    mapped_index = (int)mapped_index_ptr;
-    if(mapped_index == -1) {
-      /* Try this mapping */
-      raptor_sequence_set_at(first_mapping, i, (void*)(intptr_t)j);
-      raptor_sequence_set_at(second_mapping, j, (void*)(intptr_t)i);
+    int result;
+    if(second_mapping[j] != -1)
+      continue;
 
-      /* Recursively try to complete the mapping */
-      if(rasqal_graph_isomorphism_find_blank_node_mapping(first_blank_nodes, second_blank_nodes, first_triples, second_triples, first_mapping, second_mapping, depth + 1, compare)) {
-        return 1; /* Found valid mapping */
-      }
+    first_mapping[i] = j;
+    second_mapping[j] = i;
+    result = rasqal_graph_isomorphism_find_blank_node_mapping(
+      first_blank_nodes, second_blank_nodes, first_triples, second_triples,
+      first_mapping, second_mapping, depth + 1, compare);
+    if(result)
+      return result;
 
-      /* Backtrack */
-      raptor_sequence_set_at(first_mapping, i, (void*)(intptr_t)-1);
-      raptor_sequence_set_at(second_mapping, j, (void*)(intptr_t)-1);
-    }
+    /* Backtrack */
+    first_mapping[i] = -1;
+    second_mapping[j] = -1;
   }
 
   return 0; /* No valid mapping found */
@@ -1299,7 +1296,6 @@ rasqal_graph_isomorphism_find_blank_node_mapping(raptor_sequence* first_blank_no
  * @first_triples: triples from first graph
  * @second_triples: triples from second graph
  * @first_mapping: mapping for first graph blank nodes
- * @second_mapping: mapping for second graph blank nodes
  * @compare: graph comparison context
  *
  * Test if the current blank node mapping produces isomorphic graphs.
@@ -1307,7 +1303,12 @@ rasqal_graph_isomorphism_find_blank_node_mapping(raptor_sequence* first_blank_no
  * Returns 1 if mapping is valid, 0 if not valid, <0 on error.
  */
 static int
-rasqal_graph_isomorphism_test_mapping(raptor_sequence* first_blank_nodes, raptor_sequence* second_blank_nodes, raptor_sequence* first_triples, raptor_sequence* second_triples, raptor_sequence* first_mapping, raptor_sequence* second_mapping, rasqal_query_results_compare* compare)
+rasqal_graph_isomorphism_test_mapping(raptor_sequence* first_blank_nodes,
+                                      raptor_sequence* second_blank_nodes,
+                                      raptor_sequence* first_triples,
+                                      raptor_sequence* second_triples,
+                                      const int* first_mapping,
+                                      rasqal_query_results_compare* compare)
 {
   int i;
   int first_count, second_count;
@@ -1359,9 +1360,12 @@ rasqal_graph_isomorphism_test_mapping(raptor_sequence* first_blank_nodes, raptor
         continue;
 
       /* Compare triple components with blank node mapping */
-      mapped_first_subject = rasqal_graph_isomorphism_map_blank_node(first_triple->subject, first_blank_nodes, second_blank_nodes, first_mapping, second_mapping);
-      mapped_first_predicate = rasqal_graph_isomorphism_map_blank_node(first_triple->predicate, first_blank_nodes, second_blank_nodes, first_mapping, second_mapping);
-      mapped_first_object = rasqal_graph_isomorphism_map_blank_node(first_triple->object, first_blank_nodes, second_blank_nodes, first_mapping, second_mapping);
+      mapped_first_subject = rasqal_graph_isomorphism_map_blank_node(
+        first_triple->subject, first_blank_nodes, second_blank_nodes, first_mapping);
+      mapped_first_predicate = rasqal_graph_isomorphism_map_blank_node(
+        first_triple->predicate, first_blank_nodes, second_blank_nodes, first_mapping);
+      mapped_first_object = rasqal_graph_isomorphism_map_blank_node(
+        first_triple->object, first_blank_nodes, second_blank_nodes, first_mapping);
 
       if(rasqal_graph_isomorphism_compare_term(mapped_first_subject, second_triple->subject, compare) &&
          rasqal_graph_isomorphism_compare_term(mapped_first_predicate, second_triple->predicate, compare) &&
@@ -1396,14 +1400,16 @@ cleanup:
  * @first_blank_nodes: blank nodes from first graph
  * @second_blank_nodes: blank nodes from second graph
  * @first_mapping: mapping for first graph blank nodes
- * @second_mapping: mapping for second graph blank nodes
  *
  * Map a blank node term according to the current mapping.
  *
  * Returns mapped term or original term if not a blank node.
  */
 static raptor_term*
-rasqal_graph_isomorphism_map_blank_node(raptor_term* term, raptor_sequence* first_blank_nodes, raptor_sequence* second_blank_nodes, raptor_sequence* first_mapping, raptor_sequence* second_mapping)
+rasqal_graph_isomorphism_map_blank_node(raptor_term* term,
+                                        raptor_sequence* first_blank_nodes,
+                                        raptor_sequence* second_blank_nodes,
+                                        const int* first_mapping)
 {
   int i;
 
@@ -1415,9 +1421,7 @@ rasqal_graph_isomorphism_map_blank_node(raptor_term* term, raptor_sequence* firs
     raptor_term* bnode = (raptor_term*)raptor_sequence_get_at(first_blank_nodes, i);
     if(bnode && strcmp((char*)bnode->value.blank.string, (char*)term->value.blank.string) == 0) {
       /* Found it, get the mapped blank node */
-      void* ptr = raptor_sequence_get_at(first_mapping, i);
-      intptr_t mapped_index_ptr = (intptr_t)ptr;
-      int mapped_index = (int)mapped_index_ptr;
+      int mapped_index = first_mapping[i];
       if(mapped_index >= 0 && mapped_index < raptor_sequence_size(second_blank_nodes)) {
         return (raptor_term*)raptor_sequence_get_at(second_blank_nodes, mapped_index);
       }
@@ -1854,10 +1858,11 @@ test_exhaustive_detection(rasqal_world* world)
       "_:b1 :p \"o1\" .\n"
       "_:b2 :p \"o2\" .\n"
       "_:b1 :q _:b2 .\n";
+    /* Reverse the blank node order so the first mapping must backtrack. */
     const char* ttl2 =
       "@prefix : <http://example.org/> .\n"
-      "_:x1 :p \"o1\" .\n"
       "_:x2 :p \"o2\" .\n"
+      "_:x1 :p \"o1\" .\n"
       "_:x1 :q _:x2 .\n";
     raptor_iostream* iostr;
 
