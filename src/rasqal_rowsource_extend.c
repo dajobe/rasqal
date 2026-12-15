@@ -147,6 +147,9 @@ rasqal_extend_rowsource_finish(rasqal_rowsource* rowsource, void *user_data)
   if(con->input_rs)
     rasqal_free_rowsource(con->input_rs);
 
+  if(con->var)
+    rasqal_free_variable(con->var);
+
   if(con->expr)
     rasqal_free_expression(con->expr);
 

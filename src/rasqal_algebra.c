@@ -698,7 +698,8 @@ rasqal_new_service_algebra_node(rasqal_query* query,
  * Extend(μ, var, expr) = μ ∪ {(var, value) | var not in dom(μ) and value = expr(μ)}
  * Extend(μ, var, expr) = μ if var in dom(μ) or expr(μ) is an error
  *
- * The inputs @var and @expr become owned by the new node
+ * The input @expr becomes owned by the new node; the node takes its
+ * own reference to @var.
  *
  * Return value: a new #rasqal_algebra_node object or NULL on failure
  **/
@@ -716,7 +717,10 @@ rasqal_new_extend_algebra_node(rasqal_query* query,
   node = rasqal_new_algebra_node(query, RASQAL_ALGEBRA_OPERATOR_EXTEND);
   if(node) {
     node->node1 = input;
-    node->var = var;
+    /* the caller's variable belongs to a graph pattern so hold a
+     * reference for the node to release in rasqal_free_algebra_node()
+     */
+    node->var = rasqal_new_variable_from_variable(var);
     node->expr = expr;
 
     return node;
