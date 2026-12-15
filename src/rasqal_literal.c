@@ -602,7 +602,10 @@ rasqal_literal_set_typed_value(rasqal_literal* l, rasqal_literal_type type,
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(l, rasqal_literal, 1);
 
 retype:
-  l->valid = rasqal_xsd_datatype_check(type, string ? string : l->string,
+  /* Integer subtypes share the xsd:integer lexical form */
+  l->valid = rasqal_xsd_datatype_check((type == RASQAL_LITERAL_INTEGER_SUBTYPE) ?
+                                       RASQAL_LITERAL_INTEGER : type,
+                                       string ? string : l->string,
                                        0 /* no flags set */);
   if(!l->valid) {
     RASQAL_DEBUG3("Invalid type %s string '%s' - setting to type UDT\n",
@@ -754,6 +757,7 @@ retype:
       l->value.date = rasqal_new_xsd_date(l->world, RASQAL_GOOD_CAST(const char*, l->string));
       if(!l->value.date) {
         RASQAL_FREE(char*, l->string);
+        l->string = NULL;
         return 1;
       }
       RASQAL_FREE(char*, l->string);
@@ -775,6 +779,7 @@ retype:
                                                   RASQAL_GOOD_CAST(const char*, l->string));
       if(!l->value.datetime) {
         RASQAL_FREE(char*, l->string);
+        l->string = NULL;
         return 1;
       }
       RASQAL_FREE(char*, l->string);

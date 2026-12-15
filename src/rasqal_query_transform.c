@@ -965,6 +965,12 @@ rasqal_expression_foreach_fold(void *user_data, rasqal_expression *e)
     return 1;
   }
 
+  /* No error but no value, such as CONCAT() of a non-string: there is
+   * no literal to fold to so leave it for evaluation at execution
+   */
+  if(!l)
+    return 0;
+
   /* In-situ conversion of 'e' to a literal expression */
   rasqal_expression_convert_to_literal(e, l);
   

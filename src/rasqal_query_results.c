@@ -1449,6 +1449,11 @@ rasqal_query_results_get_triple(rasqal_query_results* query_results)
 
     t = (rasqal_triple*)raptor_sequence_get_at(query->constructs,
                                                query_results->current_triple_result);
+    if(!t) {
+      /* Empty CONSTRUCT template: there are no triples to return */
+      query_results->finished = 1;
+      return NULL;
+    }
 
     rs = &query_results->result_triple;
 

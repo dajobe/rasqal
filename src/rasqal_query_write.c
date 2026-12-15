@@ -341,6 +341,10 @@ rasqal_query_write_sparql_expression(sparql_writer_context *wc,
   int i;
   int size;
 
+  /* Optional arguments such as that of BNODE() may be absent */
+  if(!e)
+    return;
+
   switch(e->op) {
     case RASQAL_EXPR_CURRENT_DATETIME:
     case RASQAL_EXPR_NOW:
@@ -671,6 +675,10 @@ rasqal_query_write_sparql_modifiers(sparql_writer_context *wc,
 {
   raptor_sequence* seq;
   int limit, offset;
+
+  /* ASK queries have no solution modifier */
+  if(!modifier)
+    return 0;
 
   seq = modifier->group_conditions;
   if(seq && raptor_sequence_size(seq) > 0) {
