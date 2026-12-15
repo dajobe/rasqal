@@ -600,6 +600,7 @@ rasqal_expression_evaluate_concat(rasqal_expression *e,
     if(arg_literal->type != RASQAL_LITERAL_STRING &&
        arg_literal->type != RASQAL_LITERAL_XSD_STRING) {
       /* result is NULL literal; no error */
+      rasqal_free_literal(arg_literal);
       goto null_literal;
     }
 
@@ -637,8 +638,10 @@ rasqal_expression_evaluate_concat(rasqal_expression *e,
           size_t lang_len = strlen(arg_literal->language);
 
           lang_tag = RASQAL_MALLOC(char*, lang_len + 1);
-          if(!lang_tag)
+          if(!lang_tag) {
+            rasqal_free_literal(arg_literal);
             goto failed;
+          }
           memcpy(lang_tag, arg_literal->language, lang_len + 1);
           mode = 1;
         } else if (mode == 1) {

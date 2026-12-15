@@ -1747,6 +1747,8 @@ rasqal_expression_evaluate2(rasqal_expression* e,
         break;
       }
       /* Delegate full set evaluation when LHS is bound */
+      rasqal_free_literal(l1);
+      l1 = NULL;
       result = rasqal_expression_evaluate_in_set(e, eval_context, error_p);
       break;
 
@@ -1758,6 +1760,8 @@ rasqal_expression_evaluate2(rasqal_expression* e,
         result = rasqal_new_boolean_literal(world, 0);
         break;
       }
+      rasqal_free_literal(l1);
+      l1 = NULL;
       result = rasqal_expression_evaluate_in_set(e, eval_context, error_p);
       break;
 
