@@ -1,0 +1,8 @@
+PREFIX : <http://example.org/>
+
+SELECT ?s ?r
+WHERE {
+  ?s :p 2 .
+  BIND(1 AS ?r)
+  FILTER CONCAT(1)
+}

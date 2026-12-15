@@ -1,0 +1,18 @@
+@prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
+@prefix rs:      <http://www.w3.org/2001/sw/DataAccess/tests/result-set#> .
+@prefix rdf:     <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+[]    rdf:type      rs:ResultSet ;
+      rs:resultVariable  "product" ;
+      rs:resultVariable  "sum" ;
+      rs:resultVariable  "difference" ;
+      rs:solution   [ rs:binding    [ rs:variable   "product" ;
+                                      rs:value      "4294967294.0"^^<http://www.w3.org/2001/XMLSchema#decimal>
+                                    ] ; 
+                      rs:binding    [ rs:variable   "sum" ;
+                                      rs:value      "2147483648.0"^^<http://www.w3.org/2001/XMLSchema#decimal>
+                                    ] ; 
+                      rs:binding    [ rs:variable   "difference" ;
+                                      rs:value      "-2147483649.0"^^<http://www.w3.org/2001/XMLSchema#decimal>
+                                    ] 
+      ] .

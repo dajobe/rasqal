@@ -1,0 +1,4 @@
+SELECT (1.0e0 / 0.5e0 AS ?quotient) (ABS(-0.5e0) AS ?abs)
+       (ROUND(0.4e0) AS ?round) (CEIL(0.4e0) AS ?ceil)
+       (FLOOR(0.6e0) AS ?floor)
+WHERE {}

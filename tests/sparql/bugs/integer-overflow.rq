@@ -1,0 +1,3 @@
+SELECT (2147483647 * 2 AS ?product) (2147483647 + 1 AS ?sum)
+       (-2147483647 - 2 AS ?difference)
+WHERE {}

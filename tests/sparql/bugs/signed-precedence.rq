@@ -1,0 +1,3 @@
+SELECT (1 +2 *3 AS ?a) (3 -1 AS ?b) (10 -2 *3 AS ?c)
+       (8 -2 *3 /2 +1 AS ?d)
+WHERE {}

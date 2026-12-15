@@ -1,0 +1,6 @@
+PREFIX : <http://example.org/>
+
+SELECT ?s
+WHERE {
+  ?s :p "1~"^^<http://www.w3.org/2001/XMLSchema#int>
+}

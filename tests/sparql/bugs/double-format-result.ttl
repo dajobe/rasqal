@@ -1,0 +1,22 @@
+@prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
+@prefix rs:      <http://www.w3.org/2001/sw/DataAccess/tests/result-set#> .
+@prefix rdf:     <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+[]    rdf:type      rs:ResultSet ;
+      rs:resultVariable  "big" ;
+      rs:resultVariable  "small" ;
+      rs:resultVariable  "digits" ;
+      rs:resultVariable  "inf" ;
+      rs:solution   [ rs:binding    [ rs:variable   "big" ;
+                                      rs:value      "1.5E100"^^<http://www.w3.org/2001/XMLSchema#double>
+                                    ] ; 
+                      rs:binding    [ rs:variable   "small" ;
+                                      rs:value      "-1.5E-100"^^<http://www.w3.org/2001/XMLSchema#double>
+                                    ] ; 
+                      rs:binding    [ rs:variable   "digits" ;
+                                      rs:value      "1.03092783505155E-1"^^<http://www.w3.org/2001/XMLSchema#double>
+                                    ] ; 
+                      rs:binding    [ rs:variable   "inf" ;
+                                      rs:value      "INF"^^<http://www.w3.org/2001/XMLSchema#double>
+                                    ] 
+      ] .

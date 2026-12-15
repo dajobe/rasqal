@@ -52,5 +52,86 @@
         mf:result  <519-result.ttl>
      ]
 
+     [  mf:name    "signed-add" ;
+        rdfs:comment
+            "Chain of signed numeric literals without spaces" ;
+        mf:action
+            [ qt:query  <signed-add.rq> ;
+              qt:data   <regress.ttl> ] ;
+        mf:result  <signed-add-result.ttl>
+     ]
+
+     [  mf:name    "signed-precedence" ;
+        rdfs:comment
+            "Signed numeric literals followed by multiply and divide" ;
+        mf:action
+            [ qt:query  <signed-precedence.rq> ;
+              qt:data   <regress.ttl> ] ;
+        mf:result  <signed-precedence-result.ttl>
+     ]
+
+     [  mf:name    "decimal-datatype" ;
+        rdfs:comment
+            "Decimal token with an explicit datatype" ;
+        mf:action
+            [ qt:query  <decimal-datatype.rq> ;
+              qt:data   <regress.ttl> ] ;
+        mf:result  <decimal-datatype-result.ttl>
+     ]
+
+     [  mf:name    "bad-int-literal" ;
+        rdfs:comment
+            "Integer subtype literal with an invalid lexical form" ;
+        mf:action
+            [ qt:query  <bad-int-literal.rq> ;
+              qt:data   <regress.ttl> ] ;
+        mf:result  <bad-int-literal-result.ttl>
+     ]
+
+     [  mf:name    "integer-overflow" ;
+        rdfs:comment
+            "Integer arithmetic beyond the int range becomes decimal" ;
+        mf:action
+            [ qt:query  <integer-overflow.rq> ;
+              qt:data   <regress.ttl> ] ;
+        mf:result  <integer-overflow-result.ttl>
+     ]
+
+     [  mf:name    "double-format" ;
+        rdfs:comment
+            "Canonical format of large, small, long and infinite doubles" ;
+        mf:action
+            [ qt:query  <double-format.rq> ;
+              qt:data   <regress.ttl> ] ;
+        mf:result  <double-format-result.ttl>
+     ]
+
+     [  mf:name    "double-fraction" ;
+        rdfs:comment
+            "Double arithmetic on values between -1 and 1" ;
+        mf:action
+            [ qt:query  <double-fraction.rq> ;
+              qt:data   <regress.ttl> ] ;
+        mf:result  <double-fraction-result.ttl>
+     ]
+
+     [  mf:name    "in-list" ;
+        rdfs:comment
+            "IN with a constant left side" ;
+        mf:action
+            [ qt:query  <in-list.rq> ;
+              qt:data   <regress.ttl> ] ;
+        mf:result  <in-list-result.ttl>
+     ]
+
+     [  mf:name    "concat-filter" ;
+        rdfs:comment
+            "Constant CONCAT of a non-string in a FILTER after BIND" ;
+        mf:action
+            [ qt:query  <concat-filter.rq> ;
+              qt:data   <regress.ttl> ] ;
+        mf:result  <concat-filter-result.ttl>
+     ]
+
     # End of tests
    ).
