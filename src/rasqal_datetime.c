@@ -686,7 +686,20 @@ rasqal_free_xsd_datetime(rasqal_xsd_datetime* dt)
 }
 
 
+/* Allow one digit per bit plus a sign, followed by -MM-DDThh:mm:ss,
+ * optional fractional seconds, timezone and the terminating NUL. */
+#define YEAR_BUFFER_LEN (sizeof(int) * CHAR_BIT + 1)
 #define TIMEZONE_BUFFER_LEN 6
+#define DATETIME_BUFFER_SIZE (YEAR_BUFFER_LEN + 15 + 7 + TIMEZONE_BUFFER_LEN + 1)
+
+
+static void
+rasqal_xsd_write_pair(char* p, unsigned int value)
+{
+  p[0] = RASQAL_GOOD_CAST(char, '0' + value / 10);
+  p[1] = RASQAL_GOOD_CAST(char, '0' + value % 10);
+}
+
 
 /*
  * rasqal_xsd_timezone_format:
@@ -697,7 +710,7 @@ rasqal_free_xsd_datetime(rasqal_xsd_datetime* dt)
  *
  * INTERNAL - format a timezone into the passed in buffer
  *
- * Return value: size of buffer or 0 on failure
+ * Return value: bytes written excluding NUL, or -1 on failure
  */
 static int
 rasqal_xsd_timezone_format(signed short timezone_minutes,
@@ -705,13 +718,12 @@ rasqal_xsd_timezone_format(signed short timezone_minutes,
                            char* buffer, size_t bufsize)
 {
   size_t tz_len;
-  
+
   if(!buffer || !bufsize)
     return -1;
-  
+
   if(have_tz == 'N') {
     tz_len = 0;
-
     buffer[0] = '\0';
   } else if(have_tz == 'Z') {
     tz_len = 1;
@@ -721,29 +733,16 @@ rasqal_xsd_timezone_format(signed short timezone_minutes,
     buffer[0] = 'Z';
     buffer[1] = '\0';
   } else {
-    int mins;
-    int hours;
-    int digit;
+    unsigned int mins = RASQAL_GOOD_CAST(unsigned int, abs(timezone_minutes));
 
     tz_len = TIMEZONE_BUFFER_LEN;
-
     if(bufsize < (tz_len + 1))
       return -1;
 
-    mins = abs(timezone_minutes);
-    buffer[0] = (!mins || mins != timezone_minutes ? '-' : '+');
-
-    hours = (mins / 60);
-    digit = (hours / 10);
-    buffer[1] = RASQAL_GOOD_CAST(char, digit + '0');
-    buffer[2] = RASQAL_GOOD_CAST(char, hours - (digit * 10) + '0');
+    buffer[0] = timezone_minutes > 0 ? '+' : '-';
+    rasqal_xsd_write_pair(buffer + 1, mins / 60);
     buffer[3] = ':';
-
-    mins -= hours * 60;
-    buffer[4] = RASQAL_GOOD_CAST(char, (mins / 10) + '0');
-    mins -= mins * 10;
-    buffer[5] = RASQAL_GOOD_CAST(char, mins + '0');
-
+    rasqal_xsd_write_pair(buffer + 4, mins % 60);
     buffer[6] = '\0';
   }
 
@@ -751,39 +750,54 @@ rasqal_xsd_timezone_format(signed short timezone_minutes,
 }
 
 
-static int
-rasqal_xsd_format_microseconds(char* buffer, size_t bufsize, 
-                               unsigned int microseconds)
+/* xsd:dateTime pads the year to four digits.  Preserve the unpadded
+ * year used by the xsd:date formatter. */
+static char*
+rasqal_xsd_write_date(char* p, int year, unsigned int month, unsigned int day,
+                      int pad_year)
 {
-  int len = 0;
-  char *p;
-  unsigned int value;
-  unsigned int base = 10;
-  unsigned int multiplier;
+  if(year >= 1000 && year <= 9999) {
+    unsigned int y = RASQAL_GOOD_CAST(unsigned int, year);
+    rasqal_xsd_write_pair(p, y / 100);
+    rasqal_xsd_write_pair(p + 2, y % 100);
+    p += 4;
+  } else {
+    int width = pad_year ? (year < 0 ? 5 : 4) : 0;
+    int n = raptor_snprintf(p, YEAR_BUFFER_LEN + 1, "%0*d", width, year);
+    if(n <= 0 || RASQAL_GOOD_CAST(size_t, n) > YEAR_BUFFER_LEN)
+      return NULL;
+    p += n;
+  }
 
-  value = microseconds;
-  multiplier = 100000;
-  do {
-    value = value % multiplier;
-    multiplier /= base;
-    len++;
-  } while(value && multiplier);
+  p[0] = '-';
+  rasqal_xsd_write_pair(p + 1, month);
+  p[3] = '-';
+  rasqal_xsd_write_pair(p + 4, day);
+  return p + 6;
+}
 
-  if(!buffer || RASQAL_GOOD_CAST(int, bufsize) < (len + 1)) /* +1 for NUL */
-    return len;
 
-  value = microseconds;
-  multiplier = 100000;
-  p = buffer;
-  do {
-    unsigned digit = value / multiplier;
-    *p++ = RASQAL_GOOD_CAST(char, '0' + digit);
-    value = value % multiplier;
-    multiplier /= base;
-  } while(value && multiplier);
-  *p = '\0';
+static char*
+rasqal_xsd_finish_date(char* buffer, char* p, signed short timezone_minutes,
+                       char have_tz, size_t* len_p)
+{
+  int tz_len = rasqal_xsd_timezone_format(timezone_minutes, have_tz, p,
+                                          TIMEZONE_BUFFER_LEN + 1);
+  size_t len;
+  char* result;
 
-  return len;
+  if(tz_len < 0)
+    return NULL;
+
+  len = RASQAL_GOOD_CAST(size_t, p + tz_len - buffer);
+  result = RASQAL_MALLOC(char*, len + 1);
+  if(!result)
+    return NULL;
+  memcpy(result, buffer, len + 1);
+  if(len_p)
+    *len_p = len;
+
+  return result;
 }
 
 
@@ -804,14 +818,8 @@ char*
 rasqal_xsd_datetime_to_counted_string(const rasqal_xsd_datetime *dt,
                                       size_t *len_p)
 {
-  size_t len;
-  char *buffer = NULL;
-  char *p;
-  /* "[+-]HH:MM\0" */
-  char timezone_string[TIMEZONE_BUFFER_LEN + 1];
-  size_t year_len;
-  int tz_string_len;
-  size_t microseconds_len = 0;
+  char buffer[DATETIME_BUFFER_SIZE];
+  char* p;
 
   /*
    * http://www.w3.org/TR/xmlschema-2/#dateTime-canonical-representation
@@ -829,58 +837,32 @@ rasqal_xsd_datetime_to_counted_string(const rasqal_xsd_datetime *dt,
 
   if(!dt)
     return NULL;
-    
-  tz_string_len = rasqal_xsd_timezone_format(dt->timezone_minutes, dt->have_tz,
-                                             timezone_string,
-                                             TIMEZONE_BUFFER_LEN + 1);
-  if(tz_string_len < 0)
+
+  p = rasqal_xsd_write_date(buffer, dt->year, dt->month, dt->day, 1);
+  if(!p)
     return NULL;
 
-  year_len = rasqal_format_integer(NULL, 0, dt->year, 4, '0');
-  
-  len = year_len +
-        RASQAL_GOOD_CAST(size_t, 15) + /* "-MM-DDTHH:MM:SS" = 15 */
-        RASQAL_GOOD_CAST(size_t, tz_string_len);
-  if(dt->microseconds) {
-    microseconds_len = RASQAL_GOOD_CAST(size_t, rasqal_xsd_format_microseconds(NULL, 0,
-                                                                               RASQAL_GOOD_CAST(unsigned int, dt->microseconds)));
-    len += 1 /* . */ + microseconds_len;
-  }
-  
-  if(len_p)
-    *len_p = len;
-    
-  buffer = RASQAL_MALLOC(char*, len + 1);
-  if(!buffer)
-    return NULL;
-
-  p = buffer;
-  p += rasqal_format_integer(p, year_len + 1, dt->year, 4, '0');
-  *p++ = '-';
-  p += rasqal_format_integer(p, 2 + 1, dt->month, 2, '0');
-  *p++ = '-';
-  p += rasqal_format_integer(p, 2 + 1, dt->day, 2, '0');
-  *p++ = 'T';
-
-  p += rasqal_format_integer(p, 2 + 1, dt->hour, 2, '0');
-  *p++ = ':';
-  p += rasqal_format_integer(p, 2 + 1, dt->minute, 2, '0');
-  *p++ = ':';
-  p += rasqal_format_integer(p, 2 + 1, dt->second, 2, '0');
+  p[0] = 'T';
+  rasqal_xsd_write_pair(p + 1, RASQAL_GOOD_CAST(unsigned int, dt->hour));
+  p[3] = ':';
+  rasqal_xsd_write_pair(p + 4, RASQAL_GOOD_CAST(unsigned int, dt->minute));
+  p[6] = ':';
+  rasqal_xsd_write_pair(p + 7, RASQAL_GOOD_CAST(unsigned int, dt->second));
+  p += 9;
 
   if(dt->microseconds) {
+    unsigned int us = RASQAL_GOOD_CAST(unsigned int, dt->microseconds);
     *p++ = '.';
-    p += rasqal_xsd_format_microseconds(p, microseconds_len + 1,
-                                        RASQAL_GOOD_CAST(unsigned int, dt->microseconds));
-  }
-  if(tz_string_len) {
-    memcpy(p, timezone_string, RASQAL_GOOD_CAST(size_t, tz_string_len));
-    p += tz_string_len;
+    rasqal_xsd_write_pair(p, us / 10000);
+    rasqal_xsd_write_pair(p + 2, (us / 100) % 100);
+    rasqal_xsd_write_pair(p + 4, us % 100);
+    p += 6;
+    while(p[-1] == '0')
+      p--;
   }
 
-  *p = '\0';
-
-  return buffer;
+  return rasqal_xsd_finish_date(buffer, p, dt->timezone_minutes, dt->have_tz,
+                                len_p);
 }
 
 
@@ -1094,9 +1076,6 @@ PRAGMA_IGNORE_WARNING_END
 }
 
 
-/* xsd:date formatted length excluding formatted year length */
-#define DATE_BUFFER_LEN_NO_YEAR 6
-
 /**
  * rasqal_xsd_date_to_counted_string:
  * @date: date struct
@@ -1113,16 +1092,9 @@ PRAGMA_IGNORE_WARNING_END
 char*
 rasqal_xsd_date_to_counted_string(const rasqal_xsd_date *date, size_t *len_p)
 {
-  char *buffer = NULL;
-  size_t len;
-  char *p;
-  int value;
-  unsigned int d;
-  size_t year_len;
-  /* "[+-]HH:MM\0" */
-  char timezone_string[TIMEZONE_BUFFER_LEN + 1];
-  int tz_string_len;
-  
+  char buffer[DATETIME_BUFFER_SIZE];
+  char* p;
+
   /* http://www.w3.org/TR/xmlschema-2/#date-canonical-representation
    *
    * "the date portion of the canonical representation (the entire
@@ -1137,56 +1109,13 @@ rasqal_xsd_date_to_counted_string(const rasqal_xsd_date *date, size_t *len_p)
 
   if(!date)
     return NULL;
-    
-  tz_string_len = rasqal_xsd_timezone_format(date->timezone_minutes,
-                                             date->have_tz,
-                                             timezone_string,
-                                             TIMEZONE_BUFFER_LEN + 1);
-  if(tz_string_len < 0)
+
+  p = rasqal_xsd_write_date(buffer, date->year, date->month, date->day, 0);
+  if(!p)
     return NULL;
 
-  year_len = rasqal_format_integer(NULL, 0, date->year, -1, '\0');
-
-  len = year_len + DATE_BUFFER_LEN_NO_YEAR + RASQAL_GOOD_CAST(size_t, tz_string_len);
-  
-  if(len_p)
-    *len_p = len;
-  
-  buffer = RASQAL_MALLOC(char*, len + 1);
-  if(!buffer)
-    return NULL;
-
-  p = buffer;
-
-  /* value is year; length can vary */
-  p += rasqal_format_integer(p, year_len + 1, date->year, -1, '\0');
-
-  *p++ = '-';
-
-  /* value is 2-digit month */
-  value = date->month;
-  d = RASQAL_GOOD_CAST(unsigned int, (value / 10));
-  *p++ = RASQAL_GOOD_CAST(char, d + '0');
-  value -= RASQAL_GOOD_CAST(int, d * 10);
-  *p++ = RASQAL_GOOD_CAST(char, value + '0');
-
-  *p++ = '-';
-
-  /* value is 2-digit day */
-  value = date->day;
-  d = RASQAL_GOOD_CAST(unsigned int, (value / 10));
-  *p++ = RASQAL_GOOD_CAST(char, d + '0');
-  value -= RASQAL_GOOD_CAST(int, d * 10);
-  *p++ = RASQAL_GOOD_CAST(char, value + '0');
-
-  if(tz_string_len) {
-    memcpy(p, timezone_string, RASQAL_GOOD_CAST(size_t, tz_string_len));
-    p += tz_string_len;
-  }
-
-  *p = '\0';
-
-  return buffer;
+  return rasqal_xsd_finish_date(buffer, p, date->timezone_minutes,
+                                date->have_tz, len_p);
 }
 
 
@@ -1700,6 +1629,74 @@ int main(int argc, char *argv[]);
   }
 
 static int
+check_counted_string(char* s, size_t len, const char* expected)
+{
+  int failed = !s || len != strlen(expected) || strcmp(s, expected);
+  if(failed)
+    fprintf(stderr, "Expected '%s', got '%s' (length %lu)\n",
+            expected, s ? s : "(null)", (unsigned long)len);
+  if(s)
+    rasqal_free_memory(s);
+  return failed;
+}
+
+
+static int
+test_counted_date_strings(void)
+{
+  static const struct {
+    int year;
+    const char* date;
+    const char* datetime;
+  } cases[] = {
+    { 0, "0-01-02", "0000-01-02T00:03:04Z" },
+    { 1, "1-01-02", "0001-01-02T00:03:04Z" },
+    { -1, "-1-01-02", "-0001-01-02T00:03:04Z" },
+    { 999, "999-01-02", "0999-01-02T00:03:04Z" },
+    { 1000, "1000-01-02", "1000-01-02T00:03:04Z" },
+    { 9999, "9999-01-02", "9999-01-02T00:03:04Z" },
+    { 10000, "10000-01-02", "10000-01-02T00:03:04Z" },
+    { -10000, "-10000-01-02", "-10000-01-02T00:03:04Z" }
+  };
+  rasqal_xsd_date date = { 0 };
+  rasqal_xsd_datetime dt = { 0 };
+  size_t i;
+  size_t len = 0;
+  char* s;
+  int failed = 0;
+
+  /* Test the formatter directly since the parser rejects year zero. */
+  date.month = dt.month = 1;
+  date.day = dt.day = 2;
+  date.have_tz = 'N';
+  dt.have_tz = 'Z';
+  dt.minute = 3;
+  dt.second = 4;
+  for(i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    date.year = dt.year = cases[i].year;
+    s = rasqal_xsd_date_to_counted_string(&date, &len);
+    failed |= check_counted_string(s, len, cases[i].date);
+    s = rasqal_xsd_datetime_to_counted_string(&dt, &len);
+    failed |= check_counted_string(s, len, cases[i].datetime);
+  }
+
+  dt.year = 2026;
+  dt.microseconds = 123000;
+  dt.have_tz = 'Y';
+  dt.timezone_minutes = 330;
+  s = rasqal_xsd_datetime_to_counted_string(&dt, &len);
+  failed |= check_counted_string(s, len, "2026-01-02T00:03:04.123+05:30");
+
+  dt.microseconds = 1;
+  dt.timezone_minutes = -225;
+  s = rasqal_xsd_datetime_to_counted_string(&dt, &len);
+  failed |= check_counted_string(s, len, "2026-01-02T00:03:04.000001-03:45");
+
+  return failed;
+}
+
+
+static int
 test_datetime_parse_and_normalize(const char *datetime_string,
                                   rasqal_xsd_datetime *result)
 {
@@ -1929,6 +1926,7 @@ main(int argc, char *argv[])
   rasqal_xsd_date d;
 
   world = rasqal_new_world();
+  MYASSERT(!test_counted_date_strings());
   
   /* days_per_month */
   

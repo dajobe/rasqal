@@ -2353,9 +2353,6 @@ int rasqal_digest_md5_buffer(const unsigned char *output,
                              const unsigned char *input, size_t len);
 #endif
 
-/* snprintf.c */
-size_t rasqal_format_integer(char* buffer, size_t bufsize, int integer, int width, char padding);
-
 /* Safe casts: widening a value */
 #define RASQAL_GOOD_CAST(t, v) (t)(v)
 
