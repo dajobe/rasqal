@@ -364,7 +364,7 @@ sparql_property_list_append(rasqal_formula** property_list_p,
 /* SPARQL 1.1 */
 %token GROUP HAVING
 %token COUNT SUM AVG MIN MAX GROUP_CONCAT SAMPLE SEPARATOR
-%token DELETE INSERT WITH CLEAR CREATE SILENT DATA DROP LOAD INTO DEFAULT
+%token DELETE INSERT WITH USING CLEAR CREATE SILENT DATA DROP LOAD INTO DEFAULT
 %token TO ADD MOVE COPY ALL
 %token COALESCE
 %token AS IF
@@ -446,7 +446,7 @@ sparql_property_list_append(rasqal_formula** property_list_p,
     ConstructTemplate OrderConditionList GroupConditionList
     HavingConditionList
     GraphNodeListNotEmpty SelectExpressionListTail
-    ModifyTemplateList
+    ModifyTemplateList InsertClause InsertClauseOpt UsingClauseList
     IriRefList
     ParamsOpt
     ExpressionList
@@ -462,11 +462,11 @@ sparql_property_list_append(rasqal_formula** property_list_p,
 
 %type
   <data_graph>
-    DatasetClause DefaultGraphClause NamedGraphClause
+    DatasetClause DefaultGraphClause NamedGraphClause UsingClause
 
 %type
   <update>
-    GraphTriples
+    GraphTriples ModifyTemplates ModifyHead Modify
 
 %type
   <formula>
@@ -613,7 +613,7 @@ sparql_property_list_append(rasqal_formula** property_list_p,
   if($$)
     rasqal_free_data_graph($$);
 }
-DatasetClause DefaultGraphClause NamedGraphClause
+DatasetClause DefaultGraphClause NamedGraphClause UsingClause
 
 %destructor {
   if($$)
@@ -747,6 +747,26 @@ UpdateOperation: DeleteQuery
 | InsertQuery
 {
   rq->verb = RASQAL_QUERY_VERB_INSERT;
+}
+| Modify
+{
+  rasqal_sparql_query_language* sparql;
+  sparql = (rasqal_sparql_query_language*)rq->context;
+  if(!sparql->sparql11_update) {
+    rasqal_free_update_operation($1);
+    sparql_syntax_error(rq, "Modify requires SPARQL 1.1 Update");
+    YYERROR;
+  }
+
+  rq->verb = RASQAL_QUERY_VERB_UPDATE;
+  if(!$1->graph_uri && !$1->using_graphs) {
+    if(!$1->insert_templates)
+      rq->verb = RASQAL_QUERY_VERB_DELETE;
+    else if(!$1->delete_templates)
+      rq->verb = RASQAL_QUERY_VERB_INSERT;
+  }
+  if(rasqal_query_add_update_operation(rq, $1))
+    YYERROR_MSG("Modify: cannot add update operation");
 }
 | UpdateQuery
 {
@@ -1461,38 +1481,6 @@ DeleteQuery: DELETE DatasetClauseList WhereClauseOpt
 
   rq->query_graph_pattern = $3;
 }
-| DELETE '{' ModifyTemplateList '}' WhereClause
-{
-  rasqal_sparql_query_language* sparql;
-  rasqal_update_operation* update;
-
-  sparql = (rasqal_sparql_query_language*)(rq->context);
-
-  if(!sparql->sparql11_update) {
-    sparql_syntax_error(rq,
-                        "DELETE can only be used with a SPARQL 1.1 Update");
-    YYERROR;
-  }
-
-  /* SPARQL 1.1 (Draft) update:
-   * deleting via template + query - not inline atomic triples 
-   */
-
-  update = rasqal_new_update_operation(RASQAL_UPDATE_TYPE_UPDATE,
-                                       NULL /* graph_uri */,
-                                       NULL /* document_uri */,
-                                       NULL /* insert templates */,
-                                       $3 /* delete templates */,
-                                       $5 /* where */,
-                                       0 /* flags */,
-                                       RASQAL_UPDATE_GRAPH_ONE /* applies */);
-  if(!update) {
-    YYERROR_MSG("DeleteQuery: rasqal_new_update_operation failed");
-  } else {
-    if(rasqal_query_add_update_operation(rq, update))
-      YYERROR_MSG("DeleteQuery: rasqal_query_add_update_operation failed");
-  }
-}
 | DELETE DATA '{' GraphTriples '}'
 {
   rasqal_sparql_query_language* sparql;
@@ -1674,36 +1662,6 @@ InsertQuery: INSERT DatasetClauseList WhereClauseOpt
 
   rq->query_graph_pattern = $3;
 }
-| INSERT '{' ModifyTemplateList '}' WhereClauseOpt
-{
-  rasqal_sparql_query_language* sparql;
-  rasqal_update_operation* update;
-
-  sparql = (rasqal_sparql_query_language*)(rq->context);
-
-  if(!sparql->sparql11_update) {
-    sparql_syntax_error(rq,
-                        "INSERT can only be used with a SPARQL 1.1 Update");
-    YYERROR;
-  }
-  
-  /* inserting via template + query - not inline atomic triples */
-
-  update = rasqal_new_update_operation(RASQAL_UPDATE_TYPE_UPDATE,
-                                       NULL /* graph_uri */,
-                                       NULL /* document_uri */,
-                                       $3 /* insert templates */,
-                                       NULL /* delete templates */,
-                                       $5 /* where */,
-                                       0 /* flags */,
-                                       RASQAL_UPDATE_GRAPH_ONE /* applies */);
-  if(!update) {
-    YYERROR_MSG("InsertQuery: rasqal_new_update_operation failed");
-  } else {
-    if(rasqal_query_add_update_operation(rq, update))
-      YYERROR_MSG("InsertQuery: rasqal_query_add_update_operation failed");
-  }
-}
 | INSERT DATA '{' GraphTriples '}'
 {
   rasqal_sparql_query_language* sparql;
@@ -1724,135 +1682,148 @@ InsertQuery: INSERT DatasetClauseList WhereClauseOpt
 ;
 
 
-UpdateQuery: WITH URI_LITERAL 
-  DELETE '{' ModifyTemplateList '}' 
-  INSERT '{' ModifyTemplateList '}'
-  WhereClauseOpt
+/* SPARQL 1.1 Update: Modify */
+Modify: ModifyHead WHERE GroupGraphPattern
 {
-  rasqal_sparql_query_language* sparql;
-  rasqal_update_operation* update;
-
-  sparql = (rasqal_sparql_query_language*)(rq->context);
-
-  if(!sparql->sparql11_update) {
-    sparql_syntax_error(rq,
-                        "WITH can only be used with a SPARQL 1.1 Update");
+  $$ = $1;
+  $$->where = $3;
+}
+| ModifyHead UsingClauseList WHERE GroupGraphPattern
+{
+  $$ = $1;
+  $$->using_graphs = $2;
+  $$->where = $4;
+}
+/* Earlier drafts allowed a bare pattern or, for INSERT and WITH,
+ * no pattern at all.  Require WHERE for the new combined form. */
+| ModifyHead GroupGraphPattern
+{
+  $$ = $1;
+  $$->where = $2;
+  if(!$1->graph_uri && $1->delete_templates && $1->insert_templates) {
+    rasqal_free_update_operation($1);
+    sparql_syntax_error(rq, "DELETE INSERT requires WHERE");
     YYERROR;
   }
-  
-  if($2) {
-    rasqal_literal* origin_literal;
-
-    origin_literal = rasqal_new_uri_literal(rq->world, $2);
-    $2 = NULL;
-
-    rasqal_triples_sequence_set_origin(/* dest */ NULL, $9, origin_literal);
-    rasqal_triples_sequence_set_origin(/* dest */ NULL, $5, origin_literal);
-
-    rasqal_free_literal(origin_literal);
-  }
-
-  /* after this $5, $9 and $12 are owned by update */
-  update = rasqal_new_update_operation(RASQAL_UPDATE_TYPE_UPDATE,
-                                       NULL /* graph uri */, 
-                                       NULL /* document uri */,
-                                       $9 /* insert templates */,
-                                       $5 /* delete templates */,
-                                       $11 /* where */,
-                                       0 /* flags */,
-                                       RASQAL_UPDATE_GRAPH_ONE /* applies */);
-  if(!update) {
-    YYERROR_MSG("UpdateQuery 1: rasqal_new_update_operation failed");
-  } else {
-    if(rasqal_query_add_update_operation(rq, update))
-      YYERROR_MSG("UpdateQuery 1: rasqal_query_add_update_operation failed");
-  }
 }
-| WITH URI_LITERAL 
-  DELETE '{' ModifyTemplateList '}' 
-  WhereClauseOpt
+| ModifyHead
 {
-  rasqal_sparql_query_language* sparql;
-  rasqal_update_operation* update;
-
-  sparql = (rasqal_sparql_query_language*)(rq->context);
-
-  if(!sparql->sparql11_update) {
-    sparql_syntax_error(rq,
-                        "WITH can only be used with a SPARQL 1.1 Update");
+  $$ = $1;
+  if(!$1->graph_uri && $1->delete_templates) {
+    rasqal_free_update_operation($1);
+    sparql_syntax_error(rq, "DELETE template requires a WHERE clause");
     YYERROR;
   }
-  
-  if($2) {
-    rasqal_literal* origin_literal;
-    
-    origin_literal = rasqal_new_uri_literal(rq->world, $2);
-    $2 = NULL;
-
-    rasqal_triples_sequence_set_origin(/* dest */ NULL, $5, origin_literal);
-
-    rasqal_free_literal(origin_literal);
-  }
-  
-  /* after this $5 and $7 are owned by update */
-  update = rasqal_new_update_operation(RASQAL_UPDATE_TYPE_UPDATE,
-                                       NULL /* graph uri */, 
-                                       NULL /* document uri */,
-                                       NULL /* insert templates */,
-                                       $5 /* delete templates */,
-                                       $7 /* where */,
-                                       0 /* flags */,
-                                       RASQAL_UPDATE_GRAPH_ONE /* applies */);
-  if(!update) {
-    YYERROR_MSG("UpdateQuery 2: rasqal_new_update_operation failed");
-  } else {
-    if(rasqal_query_add_update_operation(rq, update))
-      YYERROR_MSG("UpdateQuery 2: rasqal_query_add_update_operation failed");
-  }
 }
-| WITH URI_LITERAL 
-  INSERT '{' ModifyTemplateList '}' 
-  WhereClauseOpt
+;
+
+
+ModifyHead: ModifyTemplates
 {
-  rasqal_sparql_query_language* sparql;
-  rasqal_update_operation* update;
+  $$ = $1;
+}
+| WITH IRIref ModifyTemplates
+{
+  raptor_sequence* templates[2];
+  int i;
 
-  sparql = (rasqal_sparql_query_language*)(rq->context);
-
-  if(!sparql->sparql11_update) {
-    sparql_syntax_error(rq,
-                        "WITH can only be used with a SPARQL 1.1 Update");
-    YYERROR;
+  $$ = $3;
+  $$->graph_uri = raptor_uri_copy(rasqal_literal_as_uri($2));
+  /* WITH supplies the target only for triples outside GRAPH blocks. */
+  templates[0] = $$->delete_templates;
+  templates[1] = $$->insert_templates;
+  for(i = 0; i < 2; i++) {
+    int j;
+    if(!templates[i])
+      continue;
+    for(j = 0; j < raptor_sequence_size(templates[i]); j++) {
+      rasqal_triple* t = (rasqal_triple*)raptor_sequence_get_at(templates[i], j);
+      if(!t->origin)
+        t->origin = rasqal_new_literal_from_literal($2);
+    }
   }
+  rasqal_free_literal($2);
+}
+;
 
-  if($2) {
-    rasqal_literal* origin_literal;
-    
-    origin_literal = rasqal_new_uri_literal(rq->world, $2);
-    $2 = NULL;
 
-    rasqal_triples_sequence_set_origin(/* dest */ NULL, $5, origin_literal);
-
-    rasqal_free_literal(origin_literal);
-  }
-
-  /* after this $5 and $7 are owned by update */
-  update = rasqal_new_update_operation(RASQAL_UPDATE_TYPE_UPDATE,
-                                       NULL /* graph uri */, 
-                                       NULL /* document uri */,
-                                       $5 /* insert templates */,
-                                       NULL /* delete templates */,
-                                       $7 /* where */,
-                                       0 /* flags */,
-                                       RASQAL_UPDATE_GRAPH_ONE /* applies */);
-  if(!update) {
-    YYERROR_MSG("UpdateQuery 3: rasqal_new_update_operation failed");
-  } else {
-    if(rasqal_query_add_update_operation(rq, update))
-      YYERROR_MSG("UpdateQuery 3: rasqal_query_add_update_operation failed");
+ModifyTemplates: DELETE '{' ModifyTemplateList '}' InsertClauseOpt
+{
+  $$ = rasqal_new_update_operation(RASQAL_UPDATE_TYPE_UPDATE, NULL, NULL,
+                                   $5, $3, NULL, 0, RASQAL_UPDATE_GRAPH_ONE);
+  if(!$$) {
+    raptor_free_sequence($3);
+    if($5)
+      raptor_free_sequence($5);
+    YYERROR_MSG("ModifyTemplates: cannot create DELETE operation");
   }
 }
-| WITH URI_LITERAL 
+| InsertClause
+{
+  $$ = rasqal_new_update_operation(RASQAL_UPDATE_TYPE_UPDATE, NULL, NULL,
+                                   $1, NULL, NULL, 0, RASQAL_UPDATE_GRAPH_ONE);
+  if(!$$) {
+    raptor_free_sequence($1);
+    YYERROR_MSG("ModifyTemplates: cannot create INSERT operation");
+  }
+}
+;
+
+
+InsertClauseOpt: InsertClause
+{
+  $$ = $1;
+}
+| /* empty */
+{
+  $$ = NULL;
+}
+;
+
+
+InsertClause: INSERT '{' ModifyTemplateList '}'
+{
+  $$ = $3;
+}
+;
+
+
+UsingClauseList: UsingClause
+{
+  $$ = raptor_new_sequence((raptor_data_free_handler)rasqal_free_data_graph,
+                           (raptor_data_print_handler)rasqal_data_graph_print);
+  if(!$$) {
+    rasqal_free_data_graph($1);
+    YYERROR_MSG("UsingClauseList: cannot create dataset");
+  }
+  if(raptor_sequence_push($$, $1)) {
+    raptor_free_sequence($$);
+    YYERROR_MSG("UsingClauseList: cannot add graph");
+  }
+}
+| UsingClauseList UsingClause
+{
+  $$ = $1;
+  if(raptor_sequence_push($$, $2)) {
+    raptor_free_sequence($$);
+    YYERROR_MSG("UsingClauseList: cannot add graph");
+  }
+}
+;
+
+
+UsingClause: USING DefaultGraphClause
+{
+  $$ = $2;
+}
+| USING NamedGraphClause
+{
+  $$ = $2;
+}
+;
+
+
+UpdateQuery: WITH IRIref
   INSERT DATA '{' GraphTriples '}'
 {
   rasqal_sparql_query_language* sparql;
@@ -1860,13 +1831,16 @@ UpdateQuery: WITH URI_LITERAL
   sparql = (rasqal_sparql_query_language*)(rq->context);
 
   if(!sparql->sparql11_update) {
+    rasqal_free_literal($2);
+    rasqal_free_update_operation($6);
     sparql_syntax_error(rq,
                         "WITH can only be used with a SPARQL 1.1 Update");
     YYERROR;
   }
 
   /* inserting inline atomic triples (no variables) - not via template */
-  $6->graph_uri = $2; /* graph uri */
+  $6->graph_uri = raptor_uri_copy(rasqal_literal_as_uri($2));
+  rasqal_free_literal($2);
   $6->type = RASQAL_UPDATE_TYPE_UPDATE;
   $6->flags |= RASQAL_UPDATE_FLAGS_DATA;
 

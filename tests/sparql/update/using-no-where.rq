@@ -1,0 +1,1 @@
+INSERT { ?s ?p ?o } USING NAMED <http://example.org/g>

@@ -1062,6 +1062,8 @@ typedef enum {
  * @where: optional where template (insert/delete)
  * @flags: update flags - bit-or of flags defined in #rasqal_update_flags
  * @applies: the graph(s) that the update operation applies to, or @graph_uri if #RASQAL_UPDATE_GRAPH_ONE
+ * @using_graphs: optional sequence of #rasqal_data_graph for the WHERE
+ *   dataset, in USING and USING NAMED clause order
  *
  * Update operation - changing the dataset
  *
@@ -1091,6 +1093,8 @@ typedef struct {
   int flags;
 
   rasqal_update_graph_applies applies;
+
+  raptor_sequence* using_graphs;
 } rasqal_update_operation;
 
 

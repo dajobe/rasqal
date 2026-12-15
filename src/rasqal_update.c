@@ -127,6 +127,7 @@ rasqal_new_update_operation(rasqal_update_type type,
   update->where = where;
   update->flags = flags;
   update->applies = applies;
+  update->using_graphs = NULL;
   
   return update;
 }
@@ -155,6 +156,8 @@ rasqal_free_update_operation(rasqal_update_operation *update)
     raptor_free_sequence(update->delete_templates);
   if(update->where)
     rasqal_free_graph_pattern(update->where);
+  if(update->using_graphs)
+    raptor_free_sequence(update->using_graphs);
 
   RASQAL_FREE(update_operation, update);
 }
@@ -208,6 +211,10 @@ rasqal_update_operation_print(rasqal_update_operation *update, FILE* stream)
   if(update->delete_templates) {
     fputs(", delete-templates=", stream);
     raptor_sequence_print(update->delete_templates, stream);
+  }
+  if(update->using_graphs) {
+    fputs(", using=", stream);
+    raptor_sequence_print(update->using_graphs, stream);
   }
   if(update->where) {
     fputs(", where=", stream);

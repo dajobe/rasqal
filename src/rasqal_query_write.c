@@ -1160,6 +1160,9 @@ rasqal_query_write_sparql_20060406(raptor_iostream *iostr,
       int is_always_2_args = (update->type >= RASQAL_UPDATE_TYPE_ADD &&
                               update->type <= RASQAL_UPDATE_TYPE_COPY);
       
+      if(i)
+        raptor_iostream_string_write(";\n", iostr);
+
       if(update->type == RASQAL_UPDATE_TYPE_UPDATE) {
         /* update operations:
          * WITH ... INSERT { template } DELETE { template } WHERE { template }
@@ -1188,6 +1191,18 @@ rasqal_query_write_sparql_20060406(raptor_iostream *iostr,
                                                 update->insert_templates,
                                                 0);
           raptor_iostream_write_byte('\n', iostr);
+        }
+        if(update->using_graphs) {
+          int j;
+          for(j = 0; j < raptor_sequence_size(update->using_graphs); j++) {
+            rasqal_data_graph* dg;
+            dg = (rasqal_data_graph*)raptor_sequence_get_at(update->using_graphs, j);
+            raptor_iostream_string_write("USING ", iostr);
+            if(dg->flags & RASQAL_DATA_GRAPH_NAMED)
+              raptor_iostream_string_write("NAMED ", iostr);
+            rasqal_query_write_sparql_uri(&wc, iostr, dg->uri);
+            raptor_iostream_write_byte('\n', iostr);
+          }
         }
         if(update->where) {
           raptor_iostream_counted_string_write("WHERE ", 6, iostr);

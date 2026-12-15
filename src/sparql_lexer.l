@@ -395,6 +395,7 @@ EXPONENT [eE][+-]?[0-9]+
 [Ss][Aa][Mm][Ee][Tt][Ee][Rr][Mm] { return SAMETERM; }
 [Cc][Oo][Aa][Ll][Ee][Ss][Cc][Ee] { return COALESCE; }
 [Ww][Ii][Tt][Hh] { return WITH; }
+[Uu][Ss][Ii][Nn][Gg] { return USING; }
 [Cc][Ll][Ee][Aa][Rr] { return CLEAR; }
 [Cc][Rr][Ee][Aa][Tt][Ee] { return CREATE; }
 [Ss][Ii][Ll][Ee][Nn][Tt] { return SILENT; }
@@ -1585,6 +1586,8 @@ sparql_token_print(rasqal_world* world, int token, YYSTYPE *lval)
 
     case WITH:
       return "WITH";
+    case USING:
+      return "USING";
 
     case CLEAR:
       return "CLEAR";

@@ -10,4 +10,14 @@
             mf:action <bad-1.rq> ;
             mf:name "bad-1.rq"
         ]
-    ) . 
+        [
+            a mf:NegativeSyntaxTest11 ;
+            mf:action <delete-insert-no-where.rq> ;
+            mf:name "DELETE INSERT requires WHERE"
+        ]
+        [
+            a mf:NegativeSyntaxTest11 ;
+            mf:action <using-no-where.rq> ;
+            mf:name "USING requires WHERE"
+        ]
+    ) .

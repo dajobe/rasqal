@@ -148,6 +148,91 @@ test_bound_variables_index(void)
 }
 
 
+static int
+check_modify(rasqal_query* query)
+{
+  rasqal_update_operation *both, *del, *ins;
+  rasqal_data_graph *a, *b, *c;
+  rasqal_triple* triple;
+
+  both = rasqal_query_get_update_operation(query, 0);
+  del = rasqal_query_get_update_operation(query, 1);
+  ins = rasqal_query_get_update_operation(query, 2);
+  if(!both || !both->delete_templates || !both->insert_templates ||
+     !both->where || both->graph_uri || both->using_graphs ||
+     !del || !del->delete_templates || del->insert_templates || !del->where ||
+     !ins || !ins->insert_templates || ins->delete_templates || !ins->where ||
+     rasqal_query_get_update_operation(query, 3))
+    return 1;
+
+  if(!del->graph_uri ||
+     strcmp((const char*)raptor_uri_as_string(del->graph_uri),
+            "http://example.org/target") ||
+     !del->using_graphs || raptor_sequence_size(del->using_graphs) != 2 ||
+     !ins->using_graphs || raptor_sequence_size(ins->using_graphs) != 1)
+    return 1;
+  triple = (rasqal_triple*)raptor_sequence_get_at(del->delete_templates, 0);
+  if(!triple || !triple->origin ||
+     strcmp((const char*)rasqal_literal_as_string(triple->origin),
+            "http://example.org/explicit"))
+    return 1;
+
+  a = (rasqal_data_graph*)raptor_sequence_get_at(del->using_graphs, 0);
+  b = (rasqal_data_graph*)raptor_sequence_get_at(del->using_graphs, 1);
+  c = (rasqal_data_graph*)raptor_sequence_get_at(ins->using_graphs, 0);
+  return !a || a->flags != RASQAL_DATA_GRAPH_BACKGROUND ||
+         strcmp((const char*)raptor_uri_as_string(a->uri), "http://example.org/a") ||
+         !b || b->flags != RASQAL_DATA_GRAPH_NAMED || !b->name_uri ||
+         strcmp((const char*)raptor_uri_as_string(b->name_uri), "http://example.org/b") ||
+         !c || c->flags != RASQAL_DATA_GRAPH_BACKGROUND ||
+         strcmp((const char*)raptor_uri_as_string(c->uri), "http://example.org/c");
+}
+
+
+static int
+test_modify(rasqal_world* world)
+{
+  static const unsigned char request[] =
+    "PREFIX : <http://example.org/> "
+    "DELETE { ?s :p ?o } INSERT { ?o :p ?s } WHERE { ?s :p ?o }; "
+    "WITH :target DELETE { GRAPH :explicit { ?s :p ?o } } "
+    "USING :a USING NAMED :b "
+    "WHERE { ?s :p ?o }; "
+    "INSERT { ?s :p ?o } USING :c WHERE { ?s :p ?o }";
+  rasqal_query* query = rasqal_new_query(world, "sparql11-update", NULL);
+  raptor_iostream* iostr;
+  void* output = NULL;
+  int rc = 1;
+
+  if(!query)
+    return 1;
+  if(rasqal_query_prepare(query, request, NULL) || check_modify(query))
+    goto tidy;
+
+  iostr = raptor_new_iostream_to_string(world->raptor_world_ptr, &output,
+                                        NULL, rasqal_alloc_memory);
+  if(!iostr)
+    goto tidy;
+  rc = rasqal_query_write(iostr, query, NULL, NULL);
+  raptor_free_iostream(iostr);
+  if(rc || !output) {
+    rc = 1;
+    goto tidy;
+  }
+  rasqal_free_query(query);
+  query = rasqal_new_query(world, "sparql11-update", NULL);
+  rc = !query || rasqal_query_prepare(query, (const unsigned char*)output, NULL) ||
+       check_modify(query);
+
+  tidy:
+  if(output)
+    rasqal_free_memory(output);
+  if(query)
+    rasqal_free_query(query);
+  return rc;
+}
+
+
 int
 main(int argc, char **argv) {
   const char *program = rasqal_basename(argv[0]);
@@ -169,6 +254,12 @@ main(int argc, char **argv) {
   if(!world || rasqal_world_open(world)) {
     fprintf(stderr, "%s: rasqal_world init failed\n", program);
     return(1);
+  }
+
+  if(test_modify(world)) {
+    fprintf(stderr, "%s: SPARQL Update Modify test failed\n", program);
+    rc = 1;
+    goto tidy;
   }
 
   if(test_bound_variables_index()) {
