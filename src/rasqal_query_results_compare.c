@@ -1396,6 +1396,11 @@ rasqal_query_results_compare_signature_part_compare(const void* a,
   return strcmp((char*)part_a, (char*)part_b);
 }
 
+#endif /* not STANDALONE */
+
+
+#ifdef STANDALONE
+
 /* Standalone test program for Query Results Compare Module */
 
 int
