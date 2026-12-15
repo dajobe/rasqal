@@ -1555,6 +1555,46 @@ rasqal_literal_as_boolean(rasqal_literal* l, int *error_p)
 
 
 /*
+ * rasqal_double_is_zero:
+ * @d: double
+ *
+ * INTERNAL - Check if a double is positive or negative zero
+ *
+ * Return value: non-0 if @d is zero
+ */
+static int
+rasqal_double_is_zero(double d)
+{
+  return fpclassify(d) == FP_ZERO;
+}
+
+
+/*
+ * rasqal_double_as_integer:
+ * @d: double
+ * @error_p: pointer to error flag (or NULL)
+ *
+ * INTERNAL - Convert a double to an int by truncation
+ *
+ * Sets the error flag for NaN, infinities and values outside the
+ * range of an int, for which the C conversion is undefined.
+ *
+ * Return value: integer value or 0 on failure
+ */
+static int
+rasqal_double_as_integer(double d, int *error_p)
+{
+  if(isnan(d) || d <= (double)INT_MIN - 1.0 || d >= (double)INT_MAX + 1.0) {
+    if(error_p)
+      *error_p = 1;
+    return 0;
+  }
+
+  return RASQAL_FLOATING_AS_INT(d);
+}
+
+
+/*
  * rasqal_literal_as_integer
  * @l: #rasqal_literal object
  * @error_p: pointer to error flag
@@ -1587,7 +1627,7 @@ rasqal_literal_as_integer(rasqal_literal* l, int *error_p)
 
     case RASQAL_LITERAL_DOUBLE:
     case RASQAL_LITERAL_FLOAT:
-      return RASQAL_FLOATING_AS_INT(l->value.floating);
+      return rasqal_double_as_integer(l->value.floating, error_p);
 
     case RASQAL_LITERAL_DECIMAL:
       {
@@ -1618,14 +1658,13 @@ rasqal_literal_as_integer(rasqal_literal* l, int *error_p)
         long_i = strtol(RASQAL_GOOD_CAST(const char*, l->string), &eptr, 10);
         /* If formatted correctly and no under or overflow */
         if(RASQAL_GOOD_CAST(unsigned char*, eptr) != l->string && *eptr=='\0' &&
-           errno != ERANGE)
-          /* FIXME may lose precision or be out of range from long to int */
-          return RASQAL_BAD_CAST(int, long_i);
+           errno != ERANGE && long_i >= INT_MIN && long_i <= INT_MAX)
+          return RASQAL_GOOD_CAST(int, long_i);
 
         eptr = NULL;
         d = strtod(RASQAL_GOOD_CAST(const char*, l->string), &eptr);
         if(RASQAL_GOOD_CAST(unsigned char*, eptr) != l->string && *eptr=='\0')
-          return RASQAL_FLOATING_AS_INT(d);
+          return rasqal_double_as_integer(d, error_p);
       }
       if(error_p)
         *error_p = 1;
@@ -3264,7 +3303,7 @@ rasqal_literal_ebv(rasqal_literal* l)
   } else if(((l->type == RASQAL_LITERAL_INTEGER || l->type == RASQAL_LITERAL_INTEGER_SUBTYPE) && !l->value.integer) ||
             ((l->type == RASQAL_LITERAL_DOUBLE || 
               l->type == RASQAL_LITERAL_FLOAT) &&
-             !RASQAL_FLOATING_AS_INT(l->value.floating))
+             rasqal_double_is_zero(l->value.floating))
             ) {
     /* ... The operand is any numeric type with a value of 0. */
     b = 0;
@@ -3577,6 +3616,7 @@ rasqal_literal*
 rasqal_literal_add(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
 {
   int i;
+  long long ll;
   double d;
   rasqal_xsd_decimal* dec;
   int error = 0;
@@ -3595,13 +3635,18 @@ rasqal_literal_add(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
       i = rasqal_literal_as_integer(l1, &error);
       if(error)
         break;
-      i = i + rasqal_literal_as_integer(l2, &error);
+      ll = RASQAL_GOOD_CAST(long long, i) + rasqal_literal_as_integer(l2, &error);
       if(error)
         break;
 
-      result = rasqal_new_integer_literal(l1->world, RASQAL_LITERAL_INTEGER, i);
-      break;
-      
+      if(ll >= INT_MIN && ll <= INT_MAX) {
+        result = rasqal_new_integer_literal(l1->world, RASQAL_LITERAL_INTEGER,
+                                            RASQAL_GOOD_CAST(int, ll));
+        break;
+      }
+      /* Result does not fit in an int so calculate it as a decimal */
+      FALLTHROUGH_IS_OK
+
     case RASQAL_LITERAL_INTEGER_SUBTYPE:
       /* Per W3C SPARQL tests, operations on integer subtypes produce
        * xsd:decimal result (the common ancestor type in the decimal tree).
@@ -3682,6 +3727,7 @@ rasqal_literal*
 rasqal_literal_subtract(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
 {
   int i;
+  long long ll;
   double d;
   rasqal_xsd_decimal* dec;
   int error = 0;
@@ -3700,12 +3746,17 @@ rasqal_literal_subtract(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
       i = rasqal_literal_as_integer(l1, &error);
       if(error)
         break;
-      i = i - rasqal_literal_as_integer(l2, &error);
+      ll = RASQAL_GOOD_CAST(long long, i) - rasqal_literal_as_integer(l2, &error);
       if(error)
         break;
-      result = rasqal_new_integer_literal(l1->world, RASQAL_LITERAL_INTEGER, i);
-      break;
-      
+      if(ll >= INT_MIN && ll <= INT_MAX) {
+        result = rasqal_new_integer_literal(l1->world, RASQAL_LITERAL_INTEGER,
+                                            RASQAL_GOOD_CAST(int, ll));
+        break;
+      }
+      /* Result does not fit in an int so calculate it as a decimal */
+      FALLTHROUGH_IS_OK
+
     case RASQAL_LITERAL_INTEGER_SUBTYPE:
       /* Per W3C SPARQL tests, operations on integer subtypes produce
        * xsd:decimal result.
@@ -3786,6 +3837,7 @@ rasqal_literal*
 rasqal_literal_multiply(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
 {
   int i;
+  long long ll;
   double d;
   rasqal_xsd_decimal* dec;
   int error = 0;
@@ -3804,12 +3856,17 @@ rasqal_literal_multiply(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
       i = rasqal_literal_as_integer(l1, &error);
       if(error)
         break;
-      i = i * rasqal_literal_as_integer(l2, &error);
+      ll = RASQAL_GOOD_CAST(long long, i) * rasqal_literal_as_integer(l2, &error);
       if(error)
         break;
-      result = rasqal_new_integer_literal(l1->world, RASQAL_LITERAL_INTEGER, i);
-      break;
-      
+      if(ll >= INT_MIN && ll <= INT_MAX) {
+        result = rasqal_new_integer_literal(l1->world, RASQAL_LITERAL_INTEGER,
+                                            RASQAL_GOOD_CAST(int, ll));
+        break;
+      }
+      /* Result does not fit in an int so calculate it as a decimal */
+      FALLTHROUGH_IS_OK
+
     case RASQAL_LITERAL_INTEGER_SUBTYPE:
       /* Per W3C SPARQL tests, operations on integer subtypes produce
        * xsd:decimal result.
@@ -3906,7 +3963,7 @@ rasqal_literal_divide(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
     case RASQAL_LITERAL_FLOAT:
     case RASQAL_LITERAL_DOUBLE:
       d2 = rasqal_literal_as_double(l2, &error);
-      if(!RASQAL_FLOATING_AS_INT(d2))
+      if(!error && rasqal_double_is_zero(d2))
         /* division by zero error */
         error = 1;
       if(error)
@@ -3990,6 +4047,12 @@ rasqal_literal_negate(rasqal_literal* l, int *error_p)
       i = rasqal_literal_as_integer(l, &error);
       if(error)
         break;
+      if(i == INT_MIN) {
+        /* Does not fit in an int so becomes a decimal */
+        result = rasqal_new_numeric_literal(l->world, RASQAL_LITERAL_INTEGER,
+                                            -RASQAL_GOOD_CAST(double, i));
+        break;
+      }
       i = -i;
       result = rasqal_new_integer_literal(l->world, RASQAL_LITERAL_INTEGER, i);
       break;
@@ -3997,8 +4060,8 @@ rasqal_literal_negate(rasqal_literal* l, int *error_p)
     case RASQAL_LITERAL_FLOAT:
     case RASQAL_LITERAL_DOUBLE:
       d = rasqal_literal_as_double(l, &error);
-      if(!RASQAL_FLOATING_AS_INT(d))
-        error = 1;
+      if(error)
+        break;
       d = -d;
       result = rasqal_new_numeric_literal(l->world, l->type, d);
       break;
@@ -4059,6 +4122,12 @@ rasqal_literal_abs(rasqal_literal* l, int *error_p)
       if(error)
         break;
 
+      if(i == INT_MIN) {
+        /* Does not fit in an int so becomes a decimal */
+        result = rasqal_new_numeric_literal(l->world, RASQAL_LITERAL_INTEGER,
+                                            -RASQAL_GOOD_CAST(double, i));
+        break;
+      }
       i = abs(i);
       result = rasqal_new_integer_literal(l->world, RASQAL_LITERAL_INTEGER, i);
       break;
@@ -4066,8 +4135,8 @@ rasqal_literal_abs(rasqal_literal* l, int *error_p)
     case RASQAL_LITERAL_FLOAT:
     case RASQAL_LITERAL_DOUBLE:
       d = rasqal_literal_as_double(l, &error);
-      if(!RASQAL_FLOATING_AS_INT(d))
-        error = 1;
+      if(error)
+        break;
 
       d = fabs(d);
       result = rasqal_new_numeric_literal(l->world, l->type, d);
@@ -4131,8 +4200,8 @@ rasqal_literal_round(rasqal_literal* l, int *error_p)
     case RASQAL_LITERAL_FLOAT:
     case RASQAL_LITERAL_DOUBLE:
       d = rasqal_literal_as_double(l, &error);
-      if(!RASQAL_FLOATING_AS_INT(d))
-        error = 1;
+      if(error)
+        break;
 
       d = round(d);
       result = rasqal_new_numeric_literal(l->world, l->type, d);
@@ -4196,8 +4265,8 @@ rasqal_literal_ceil(rasqal_literal* l, int *error_p)
     case RASQAL_LITERAL_FLOAT:
     case RASQAL_LITERAL_DOUBLE:
       d = rasqal_literal_as_double(l, &error);
-      if(!RASQAL_FLOATING_AS_INT(d))
-        error = 1;
+      if(error)
+        break;
 
       d = ceil(d);
       result = rasqal_new_numeric_literal(l->world, l->type, d);
@@ -4261,8 +4330,8 @@ rasqal_literal_floor(rasqal_literal* l, int *error_p)
     case RASQAL_LITERAL_FLOAT:
     case RASQAL_LITERAL_DOUBLE:
       d = rasqal_literal_as_double(l, &error);
-      if(!RASQAL_FLOATING_AS_INT(d))
-        error = 1;
+      if(error)
+        break;
 
       d = floor(d);
       result = rasqal_new_numeric_literal(l->world, l->type, d);

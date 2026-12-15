@@ -36,6 +36,10 @@
 #include <stdlib.h>
 #endif
 #include <stdarg.h>
+/* for isnan() and isinf() */
+#ifdef HAVE_MATH_H
+#include <math.h>
+#endif
 #ifdef HAVE_LIMITS_H
 #include <limits.h>
 #endif
@@ -411,67 +415,73 @@ rasqal_xsd_format_float(float f, size_t *len_p)
 unsigned char*
 rasqal_xsd_format_double(double d, size_t *len_p)
 {
-  unsigned int e_index = 0;
-  char have_trailing_zero = 0;
-  size_t trailing_zero_start = 0;
-  unsigned int exponent_start;
-  size_t len = 0;
-  unsigned char* buf = NULL;
+  /* Enough for sign, digit, '.', 14 digits, 'E', sign, exponent digits
+   * and NUL with room to spare
+   */
+  char tmp[40];
+  const char* mantissa_end;
+  const char* exponent;
+  const char* p;
+  int exponent_is_negative = 0;
+  size_t mantissa_len;
+  size_t exponent_len;
+  size_t len;
+  unsigned char* buf;
+  unsigned char* out;
 
-  len = 20;
+  if(isnan(d) || isinf(d)) {
+    /* XSD special values have no mantissa or exponent */
+    const char* special = isnan(d) ? "NaN" : ((d < 0) ? "-INF" : "INF");
+
+    len = strlen(special);
+    buf = RASQAL_MALLOC(unsigned char*, len + 1);
+    if(!buf)
+      return NULL;
+    memcpy(buf, special, len + 1);
+    if(len_p)
+      *len_p = len;
+    return buf;
+  }
+
+  snprintf(tmp, sizeof(tmp), "%1.14E", d);
+
+  p = strchr(tmp, 'E');
+  if(!p)
+    return NULL;
+
+  /* Remove the mantissa's trailing zeros but keep one digit after '.' */
+  mantissa_end = p;
+  while(mantissa_end > tmp && mantissa_end[-1] == '0')
+    mantissa_end--;
+  if(mantissa_end > tmp && mantissa_end[-1] == '.')
+    mantissa_end++;
+  mantissa_len = RASQAL_GOOD_CAST(size_t, mantissa_end - tmp);
+
+  /* Remove the exponent's '+' sign and leading zeros but keep one digit */
+  exponent = p + 1;
+  if(*exponent == '-') {
+    exponent_is_negative = 1;
+    exponent++;
+  } else if(*exponent == '+')
+    exponent++;
+  while(*exponent == '0' && exponent[1])
+    exponent++;
+  exponent_len = strlen(exponent);
+
+  len = mantissa_len + 1 + RASQAL_GOOD_CAST(size_t, exponent_is_negative) +
+        exponent_len;
   buf = RASQAL_MALLOC(unsigned char*, len + 1);
   if(!buf)
     return NULL;
-  
-  /* snprintf needs the length + 1 because it writes a \0 too */
-  snprintf(RASQAL_GOOD_CAST(char*, buf), len + 1, "%1.14E", d);
 
-  /* find the 'e' and start of mantissa trailing zeros */
+  out = buf;
+  memcpy(out, tmp, mantissa_len);
+  out += mantissa_len;
+  *out++ = 'E';
+  if(exponent_is_negative)
+    *out++ = '-';
+  memcpy(out, exponent, exponent_len + 1);
 
-  for( ; buf[e_index]; ++e_index) {
-    if(e_index > 0 && buf[e_index] == '0' && buf[e_index - 1] != '0') {
-      trailing_zero_start = e_index;
-      have_trailing_zero = 1;
-    }
-    
-    else if(buf[e_index] == 'E')
-      break;
-  }
-
-  if(have_trailing_zero) {
-    if(buf[trailing_zero_start - 1] == '.')
-      ++trailing_zero_start;
-
-    /* write an 'E' where the trailing zeros started */
-    buf[trailing_zero_start] = 'E';
-    if(buf[e_index + 1] == '-') {
-      buf[trailing_zero_start + 1] = '-';
-      ++trailing_zero_start;
-    }
-  } else {
-    buf[e_index] = 'E';
-    trailing_zero_start = e_index + 1;
-    have_trailing_zero = 1;
-  }
-  
-  exponent_start = e_index + 2;
-  while(buf[exponent_start] == '0')
-    ++exponent_start;
-
-  if(have_trailing_zero) {
-    len = strlen(RASQAL_GOOD_CAST(const char*, buf));
-    if(exponent_start == len) {
-      len = trailing_zero_start + 2;
-      buf[len - 1] = '0';
-      buf[len] = '\0';
-    } else {
-      /* copy the exponent (minus leading zeros) after the new E */
-      memmove(buf + trailing_zero_start + 1, buf + exponent_start,
-              len - exponent_start + 1);
-      len = strlen(RASQAL_GOOD_CAST(const char*, buf));
-    }
-  }
-  
   if(len_p)
     *len_p = len;
 
