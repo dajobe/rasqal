@@ -2240,9 +2240,9 @@ rasqal_algebra_remove_znodes(rasqal_query* query, rasqal_algebra_node* node,
 }
 
 
+/* Collect bound variables in variables table order for CONSTRUCT. */
 static raptor_sequence*
-rasqal_algebra_get_variables_mentioned_in(rasqal_query* query,
-                                          int row_index)
+rasqal_algebra_get_bound_variables(rasqal_query* query)
 {
   raptor_sequence* seq; /* sequence of rasqal_variable* */
   int i;
@@ -2253,22 +2253,23 @@ rasqal_algebra_get_variables_mentioned_in(rasqal_query* query,
   if(!seq)
     return NULL;
 
-  /* For CONSTRUCT queries, get all variables from the query's variables table */
   size = rasqal_variables_table_get_total_variables_count(query->vars_table);
 
+  rasqal_query_begin_bound_variables_index(query);
   for(i = 0; i < size; i++) {
     rasqal_variable* v;
 
     v = rasqal_variables_table_get(query->vars_table, i);
-    if(!v)
+    if(!v || !rasqal_query_variable_is_bound(query, v))
       continue;
 
-    /* For CONSTRUCT queries, include all variables that are bound in
-     * the query */
-    if(rasqal_query_variable_is_bound(query, v)) {
-      raptor_sequence_push(seq, rasqal_new_variable_from_variable(v));
+    if(raptor_sequence_push(seq, rasqal_new_variable_from_variable(v))) {
+      raptor_free_sequence(seq);
+      seq = NULL;
+      break;
     }
   }
+  rasqal_query_end_bound_variables_index(query);
 
   return seq;
 }
@@ -2942,56 +2943,32 @@ rasqal_algebra_query_add_projection(rasqal_query* query,
  * @query: #rasqal_query to read from
  * @node: node to apply projection to
  *
- * Add a query projection for a CONSTRUCT to the query algebra structure
+ * Project all variables bound in the query for CONSTRUCT.
  *
- * Return value: non-0 on failure
+ * Return value: new project node or NULL on failure
  */
 rasqal_algebra_node*
 rasqal_algebra_query_add_construct_projection(rasqal_query* query,
                                               rasqal_algebra_node* node)
 {
-  int vars_size = 0;
-  raptor_sequence* seq = NULL;  /* sequence of rasqal_variable* */
-  raptor_sequence* vars_seq;
-  int i;
-  
-  /* project all variables mentioned in CONSTRUCT */
-  seq = rasqal_algebra_get_variables_mentioned_in(query, 
-                                                  RASQAL_VAR_USE_MAP_OFFSET_VERBS);
+  raptor_sequence* seq = rasqal_algebra_get_bound_variables(query);
+
   if(!seq) {
     rasqal_free_algebra_node(node);
     return NULL;
   }
-  
-  vars_size = raptor_sequence_size(seq);
-  
-  vars_seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable,
-                                 (raptor_data_print_handler)rasqal_variable_print);
-  if(!vars_seq) {
-    rasqal_free_algebra_node(node);
-    return NULL;
-  }
-  
-  for(i = 0; i < vars_size; i++) {
-    rasqal_variable* v;
 
-    v = (rasqal_variable*)raptor_sequence_get_at(seq, i);
-    v = rasqal_new_variable_from_variable(v);
-    raptor_sequence_push(vars_seq, v);
-  }
-  
-  node = rasqal_new_project_algebra_node(query, node, vars_seq);
-  
+  node = rasqal_new_project_algebra_node(query, node, seq);
+
 #ifdef RASQAL_DEBUG
-  if(rasqal_get_debug_level() >= 2) {
+  if(node && rasqal_get_debug_level() >= 2) {
     RASQAL_DEBUG1("modified after adding construct project node, algebra node now:\n  ");
     rasqal_algebra_node_print(node, stderr);
     fputs("\n", stderr);
   }
 #endif
-    raptor_free_sequence(seq);
 
-    return node;
+  return node;
 }
 
 
