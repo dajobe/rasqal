@@ -291,6 +291,11 @@ struct rasqal_variables_table_s {
   raptor_sequence* anon_variables_sequence;
   int anon_variables_count;
 
+  /* Index of all variables by type and name for lookups.  Shared
+   * pointers into @variables_sequence and @anon_variables_sequence.
+   */
+  raptor_avltree* variables_index;
+
   /* array of variable names.  The array is allocated here but the
    * pointers are into the #variables_sequence above.  It is only
    * allocated if rasqal_variables_table_get_names() is called
@@ -299,6 +304,30 @@ struct rasqal_variables_table_s {
   const unsigned char** variable_names;
 };
 
+
+
+/*
+ * rasqal_variable_compare_by_type_name:
+ * @a: pointer to first #rasqal_variable
+ * @b: pointer to second #rasqal_variable
+ *
+ * INTERNAL - Compare two variables by type and then by name, for the
+ * variables table index
+ *
+ * Return value: <0, 0 or >0 like strcmp()
+ */
+static int
+rasqal_variable_compare_by_type_name(const void* a, const void* b)
+{
+  const rasqal_variable* var_a = (const rasqal_variable*)a;
+  const rasqal_variable* var_b = (const rasqal_variable*)b;
+
+  if(var_a->type != var_b->type)
+    return (var_a->type < var_b->type) ? -1 : 1;
+
+  return strcmp(RASQAL_GOOD_CAST(const char*, var_a->name),
+                RASQAL_GOOD_CAST(const char*, var_b->name));
+}
 
 
 /**
@@ -329,6 +358,12 @@ rasqal_new_variables_table(rasqal_world* world)
   vt->anon_variables_sequence = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable,
                                                     (raptor_data_print_handler)rasqal_variable_print);
   if(!vt->anon_variables_sequence)
+    goto tidy;
+
+  /* index does not own the variables so has no free handler */
+  vt->variables_index = raptor_new_avltree(rasqal_variable_compare_by_type_name,
+                                           NULL, 0);
+  if(!vt->variables_index)
     goto tidy;
 
   vt->variable_names = NULL;
@@ -369,6 +404,9 @@ rasqal_free_variables_table(rasqal_variables_table* vt)
   if(vt->variables)
     RASQAL_FREE(vararray, vt->variables);
 
+  if(vt->variables_index)
+    raptor_free_avltree(vt->variables_index);
+
   if(vt->anon_variables_sequence)
     raptor_free_sequence(vt->anon_variables_sequence);
 
@@ -389,9 +427,9 @@ rasqal_free_variables_table(rasqal_variables_table* vt)
  *
  * Constructor - Add an existing variable to the variables table
  *
- * The variables table @vt takes a reference to @variable.  This
- * function will fail if the variable is already in the table.  Use
- * rasqal_variables_table_contains() to check before calling.
+ * The variables table @vt takes a reference to @variable on success.
+ * Its type and name form the index key and must remain unchanged while
+ * it is in the table.  Adding the same type and name twice fails.
  *
  * Return value: non-0 on failure (such as name already exists)
  **/
@@ -421,14 +459,17 @@ rasqal_variables_table_add_variable(rasqal_variables_table* vt,
       return 1;
   }
   
-  if(rasqal_variables_table_contains(vt, variable->type, variable->name))
-    /* variable with this name already present - error */
-    return 1;
-  
   /* add a new v reference for the variables table's sequence */
   variable = rasqal_new_variable_from_variable(variable);
   if(raptor_sequence_push(seq, variable))
     return 1;
+
+  /* The index rejects duplicates without replacing the original. */
+  if(raptor_avltree_add(vt->variables_index, variable)) {
+    raptor_sequence_pop(seq);
+    rasqal_free_variable(variable);
+    return 1;
+  }
 
   variable->offset = (*count_p);
 
@@ -467,9 +508,10 @@ rasqal_variables_table_add_variable(rasqal_variables_table* vt,
  *
  * Constructor - Create a new variable and add it to the variables table
  * 
- * The @name and @value fields are copied.  If a variable with the
- * name already exists, that is returned and the new @value is
- * ignored.
+ * The @name and @value fields are copied.  If a variable with the same
+ * type and name already exists, it is returned and the new @value is
+ * ignored.  The returned variable's type and name must remain unchanged
+ * while it is in the table.
  *
  * Return value: a new #rasqal_variable or NULL on failure.
  **/
@@ -517,9 +559,10 @@ rasqal_variables_table_add2(rasqal_variables_table* vt,
 
 
   failed:
+  /* releases the only reference, with any name and value */
   if(v)
-    RASQAL_FREE(rasqal_variable*, v);
-  
+    rasqal_free_variable(v);
+
   return NULL;
 }
 
@@ -595,15 +638,14 @@ rasqal_variables_table_get_value(rasqal_variables_table* vt, int idx)
 /**
  * rasqal_variables_table_get_by_name:
  * @vt: the variables table
- * @type: the variable type to match or #RASQAL_VARIABLE_TYPE_UNKNOWN for any.
- * @name: the variable type
+ * @type: the variable type to match
+ * @name: the variable name to match
  *
  * Lookup a variable by type and name in the variables table.
  *
- * Note that looking up for any type #RASQAL_VARIABLE_TYPE_UNKNOWN
- * may a name match but for any type so in cases where the query has
- * both a named and anonymous (extensional) variable, an arbitrary one
- * will be returned.
+ * Both type and name must match.  #RASQAL_VARIABLE_TYPE_UNKNOWN never
+ * matches.  The returned variable's type and name must remain unchanged
+ * while it is in the table.
  *
  * Return value: a shared pointer to the #rasqal_variable or NULL if not found
  **/
@@ -612,16 +654,17 @@ rasqal_variables_table_get_by_name(rasqal_variables_table* vt,
                                    rasqal_variable_type type,
                                    const unsigned char *name)
 {
-  int i;
-  rasqal_variable* v;
+  rasqal_variable key;
 
-  for(i = 0; (v = rasqal_variables_table_get(vt, i)); i++) {
-    if(((type != RASQAL_VARIABLE_TYPE_UNKNOWN) && v->type == type) &&
-       !strcmp(RASQAL_GOOD_CAST(const char*, v->name),
-               RASQAL_GOOD_CAST(const char*, name)))
-      return v;
-  }
-  return NULL;
+  if(type == RASQAL_VARIABLE_TYPE_UNKNOWN || !name)
+    return NULL;
+
+  /* only the fields used by rasqal_variable_compare_by_type_name() */
+  memset(&key, '\0', sizeof(key));
+  key.type = type;
+  key.name = name;
+
+  return (rasqal_variable*)raptor_avltree_search(vt->variables_index, &key);
 }
 
 
@@ -822,6 +865,154 @@ rasqal_variables_table_get_order(rasqal_variables_table* vt)
 int main(int argc, char *argv[]);
 
 
+/* Enough variables that a broken index ordering would show */
+#define LOOKUP_VARS_COUNT 1000
+
+
+/*
+ * test_variables_table_lookups:
+ * @program: program name
+ * @world: rasqal world
+ *
+ * Add named and anonymous variables sharing the same names and check
+ * lookups by type and name, offsets and duplicate handling.
+ *
+ * Return value: non-0 on failure
+ */
+static int
+test_variables_table_lookups(const char* program, rasqal_world* world)
+{
+  rasqal_variables_table* vt;
+  rasqal_variable** normal_vars;
+  rasqal_variable** anon_vars;
+  rasqal_variable* v;
+  char name[32];
+  const unsigned char* uname = RASQAL_GOOD_CAST(const unsigned char*, name);
+  int i;
+  int rc = 1;
+
+  vt = rasqal_new_variables_table(world);
+  normal_vars = RASQAL_CALLOC(rasqal_variable**, LOOKUP_VARS_COUNT,
+                              sizeof(rasqal_variable*));
+  anon_vars = RASQAL_CALLOC(rasqal_variable**, LOOKUP_VARS_COUNT,
+                            sizeof(rasqal_variable*));
+  if(!vt || !normal_vars || !anon_vars) {
+    fprintf(stderr, "%s: Failed to make lookup test table\n", program);
+    goto tidy;
+  }
+
+  /* Interleave adds so normal variable adds move anonymous offsets */
+  for(i = 0; i < LOOKUP_VARS_COUNT; i++) {
+    raptor_snprintf(name, sizeof(name), "v%d", (i * 7919) % LOOKUP_VARS_COUNT);
+    normal_vars[i] = rasqal_variables_table_add2(vt,
+                                                 RASQAL_VARIABLE_TYPE_NORMAL,
+                                                 uname, 0, NULL);
+    anon_vars[i] = rasqal_variables_table_add2(vt,
+                                               RASQAL_VARIABLE_TYPE_ANONYMOUS,
+                                               uname, 0, NULL);
+    if(!normal_vars[i] || !anon_vars[i] || normal_vars[i] == anon_vars[i]) {
+      fprintf(stderr, "%s: Failed to add normal and anonymous %s\n",
+              program, name);
+      goto tidy;
+    }
+  }
+
+  if(rasqal_variables_table_get_named_variables_count(vt) != LOOKUP_VARS_COUNT ||
+     rasqal_variables_table_get_anonymous_variables_count(vt) != LOOKUP_VARS_COUNT) {
+    fprintf(stderr, "%s: Got %d named and %d anonymous variables, expected %d\n",
+            program, rasqal_variables_table_get_named_variables_count(vt),
+            rasqal_variables_table_get_anonymous_variables_count(vt),
+            LOOKUP_VARS_COUNT);
+    goto tidy;
+  }
+
+  for(i = 0; i < LOOKUP_VARS_COUNT; i++) {
+    raptor_snprintf(name, sizeof(name), "v%d", (i * 7919) % LOOKUP_VARS_COUNT);
+
+    if(rasqal_variables_table_get_by_name(vt, RASQAL_VARIABLE_TYPE_NORMAL,
+                                          uname) != normal_vars[i] ||
+       rasqal_variables_table_get_by_name(vt, RASQAL_VARIABLE_TYPE_ANONYMOUS,
+                                          uname) != anon_vars[i]) {
+      fprintf(stderr, "%s: Lookup of %s returned the wrong variable\n",
+              program, name);
+      goto tidy;
+    }
+
+    /* Unknown type never matches */
+    if(rasqal_variables_table_get_by_name(vt, RASQAL_VARIABLE_TYPE_UNKNOWN,
+                                          uname)) {
+      fprintf(stderr, "%s: Lookup of %s with unknown type matched\n",
+              program, name);
+      goto tidy;
+    }
+
+    /* Named variables come first, then anonymous ones */
+    if(normal_vars[i]->offset != i ||
+       anon_vars[i]->offset != LOOKUP_VARS_COUNT + i ||
+       rasqal_variables_table_get(vt, normal_vars[i]->offset) != normal_vars[i] ||
+       rasqal_variables_table_get(vt, anon_vars[i]->offset) != anon_vars[i]) {
+      fprintf(stderr, "%s: %s has offsets %d and %d, expected %d and %d\n",
+              program, name, normal_vars[i]->offset, anon_vars[i]->offset,
+              i, LOOKUP_VARS_COUNT + i);
+      goto tidy;
+    }
+
+    /* Adding an existing name returns the existing variable */
+    v = rasqal_variables_table_add2(vt, RASQAL_VARIABLE_TYPE_NORMAL, uname,
+                                    0, NULL);
+    if(v != normal_vars[i]) {
+      fprintf(stderr, "%s: Re-adding %s did not return the existing variable\n",
+              program, name);
+      if(v)
+        rasqal_free_variable(v);
+      goto tidy;
+    }
+    rasqal_free_variable(v);
+
+    if(!rasqal_variables_table_add_variable(vt, anon_vars[i])) {
+      fprintf(stderr, "%s: Adding duplicate variable %s succeeded\n",
+              program, name);
+      goto tidy;
+    }
+  }
+
+  if(rasqal_variables_table_get_total_variables_count(vt) != 2 * LOOKUP_VARS_COUNT) {
+    fprintf(stderr, "%s: Duplicate adds changed the variable count\n",
+            program);
+    goto tidy;
+  }
+
+  if(rasqal_variables_table_contains(vt, RASQAL_VARIABLE_TYPE_NORMAL,
+                                     RASQAL_GOOD_CAST(const unsigned char*,
+                                                      "missing"))) {
+    fprintf(stderr, "%s: Found a variable that was never added\n", program);
+    goto tidy;
+  }
+
+  rc = 0;
+
+  tidy:
+  if(normal_vars) {
+    for(i = 0; i < LOOKUP_VARS_COUNT; i++) {
+      if(normal_vars[i])
+        rasqal_free_variable(normal_vars[i]);
+    }
+    RASQAL_FREE(rasqal_variable**, normal_vars);
+  }
+  if(anon_vars) {
+    for(i = 0; i < LOOKUP_VARS_COUNT; i++) {
+      if(anon_vars[i])
+        rasqal_free_variable(anon_vars[i]);
+    }
+    RASQAL_FREE(rasqal_variable**, anon_vars);
+  }
+  if(vt)
+    rasqal_free_variables_table(vt);
+
+  return rc;
+}
+
+
 int
 main(int argc, char *argv[]) 
 {
@@ -830,7 +1021,7 @@ main(int argc, char *argv[])
   rasqal_variables_table* vt = NULL;
 #define NUM_VARS 3
   const char* var_names[NUM_VARS] = {"normal-null", "normal-value", "anon"};
-  rasqal_variable* vars[NUM_VARS];
+  rasqal_variable* vars[NUM_VARS] = { NULL };
   rasqal_literal *value = NULL;
   int i;
   int rc = 0;
@@ -887,6 +1078,11 @@ main(int argc, char *argv[])
     goto tidy;
   }
   /* vars[2] now owned by vt */
+
+  if(test_variables_table_lookups(program, world)) {
+    rc = 1;
+    goto tidy;
+  }
   
   tidy:
   for(i = 0; i < NUM_VARS; i++) {
