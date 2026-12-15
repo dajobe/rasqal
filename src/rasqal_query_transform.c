@@ -423,7 +423,6 @@ rasqal_query_check_unused_variables(rasqal_query* query)
                                 v->name);
     }
   }
-
   return 0;
 }
 
@@ -1109,6 +1108,107 @@ rasqal_query_enumerate_graph_patterns(rasqal_query *query)
 }
 
 
+/*
+ * rasqal_query_compare_names:
+ * @a: first name
+ * @b: second name
+ *
+ * INTERNAL - Compare two variable names for an AVL tree set of names
+ *
+ * Return value: <0, 0 or >0 like strcmp()
+ */
+static int
+rasqal_query_compare_names(const void* a, const void* b)
+{
+  return strcmp(RASQAL_GOOD_CAST(const char*, a),
+                RASQAL_GOOD_CAST(const char*, b));
+}
+
+
+/*
+ * rasqal_query_new_projection_names:
+ * @projection: projection (or NULL)
+ *
+ * INTERNAL - Make a set of the names of the projection variables
+ *
+ * Return value: new set of shared name pointers or NULL if there is no
+ * projection or on failure
+ */
+static raptor_avltree*
+rasqal_query_new_projection_names(rasqal_projection* projection)
+{
+  raptor_avltree* names;
+  int size;
+  int i;
+
+  if(!projection || !projection->variables)
+    return NULL;
+
+  names = raptor_new_avltree(rasqal_query_compare_names,
+                             /* free_handler */ NULL, /* flags */ 0);
+  if(!names)
+    return NULL;
+
+  size = raptor_sequence_size(projection->variables);
+  for(i = 0; i < size; i++) {
+    rasqal_variable* proj_var;
+
+    proj_var = (rasqal_variable*)raptor_sequence_get_at(projection->variables, i);
+    if(!proj_var || !proj_var->name)
+      continue;
+
+    /* >0 means the name is already present */
+    if(raptor_avltree_add(names, RASQAL_GOOD_CAST(void*, proj_var->name)) < 0) {
+      raptor_free_avltree(names);
+      return NULL;
+    }
+  }
+
+  return names;
+}
+
+
+/*
+ * rasqal_query_projection_has_name:
+ * @projection: projection (or NULL)
+ * @names: set from rasqal_query_new_projection_names() (or NULL)
+ * @name: variable name
+ *
+ * INTERNAL - Check if a projection has a variable called @name
+ *
+ * Uses @names when present, otherwise scans @projection.
+ *
+ * Return value: non-0 if present
+ */
+static int
+rasqal_query_projection_has_name(rasqal_projection* projection,
+                                 raptor_avltree* names,
+                                 const unsigned char* name)
+{
+  int size;
+  int i;
+
+  if(names)
+    return (raptor_avltree_search(names, name) != NULL);
+
+  if(!projection || !projection->variables)
+    return 0;
+
+  size = raptor_sequence_size(projection->variables);
+  for(i = 0; i < size; i++) {
+    rasqal_variable* proj_var;
+
+    proj_var = (rasqal_variable*)raptor_sequence_get_at(projection->variables, i);
+    if(proj_var && proj_var->name &&
+       !strcmp(RASQAL_GOOD_CAST(const char*, name),
+               RASQAL_GOOD_CAST(const char*, proj_var->name)))
+      return 1;
+  }
+
+  return 0;
+}
+
+
 /**
  * rasqal_query_build_variables_use:
  * @query: query
@@ -1126,6 +1226,9 @@ rasqal_query_build_variables_use(rasqal_query* query,
 {
   /* Simple validation using scope system */
   int i;
+  raptor_avltree* projection_names;
+
+  rasqal_query_begin_bound_variables_index(query);
 
 #ifdef RASQAL_DEBUG
   if(rasqal_get_debug_level() >= 2) {
@@ -1135,108 +1238,80 @@ rasqal_query_build_variables_use(rasqal_query* query,
   }
 #endif
 
+  /* on failure this is NULL and the projection is scanned */
+  projection_names = rasqal_query_new_projection_names(projection);
+
   for(i = 0; 1; i++) {
     rasqal_variable* v = rasqal_variables_table_get(query->vars_table, i);
+    int is_bound;
+    int in_projection;
+
     if(!v)
       break;
 
+    is_bound = rasqal_query_variable_is_bound(query, v);
+    in_projection = rasqal_query_projection_has_name(projection,
+                                                     projection_names,
+                                                     v->name);
+
     /* Check if variable is bound but not used in projection */
-    if(rasqal_query_variable_is_bound(query, v)) {
-      /* Check if variable is in projection */
-      int in_projection = 0;
-      if(projection && projection->variables) {
-        int proj_size = raptor_sequence_size(projection->variables);
-        int j;
-        for(j = 0; j < proj_size; j++) {
-          rasqal_variable* proj_var = (rasqal_variable*)raptor_sequence_get_at(projection->variables, j);
-          if(proj_var && !strcmp((const char*)v->name, (const char*)proj_var->name)) {
-            in_projection = 1;
-            break;
-          }
-        }
+    if(is_bound && !in_projection) {
+      /* SCOPE-AWARE VALIDATION: Check if variable is used in other
+       * query parts */
+      int used_elsewhere = 0;
+
+      /* Check if variable is used in FILTER expressions or complex
+       * graph patterns */
+      if(query->query_graph_pattern) {
+        /* Only check non-basic graph patterns (FILTER, EXISTS,
+         * etc.) for "used elsewhere" */
+        used_elsewhere = rasqal_helper_gp_tree_uses_variable_excluding_basic(query->query_graph_pattern, v);
       }
-      
-      if(!in_projection) {
-        /* SCOPE-AWARE VALIDATION: Check if variable is used in other
-         * query parts */
-        int used_elsewhere = 0;
 
-        /* Check if variable is used in FILTER expressions or complex
-         * graph patterns */
-        if(query->query_graph_pattern) {
-          /* Only check non-basic graph patterns (FILTER, EXISTS,
-           * etc.) for "used elsewhere" */
-          used_elsewhere = rasqal_helper_gp_tree_uses_variable_excluding_basic(query->query_graph_pattern, v);
-        }
-
-        /* Check if variable is used in ORDER BY, GROUP BY, HAVING clauses */
-        if(!used_elsewhere) {
-          raptor_sequence* order_seq = rasqal_query_get_order_conditions_sequence(query);
-          if(order_seq) {
-            int j, size = raptor_sequence_size(order_seq);
-            for(j = 0; j < size; j++) {
-              rasqal_expression* expr = (rasqal_expression*)raptor_sequence_get_at(order_seq, j);
-              if(expr && rasqal_expression_mentions_variable(expr, v)) {
-                used_elsewhere = 1;
-                break;
-              }
+      /* Check if the variable is used in ORDER BY. */
+      if(!used_elsewhere) {
+        raptor_sequence* order_seq = rasqal_query_get_order_conditions_sequence(query);
+        if(order_seq) {
+          int j, size = raptor_sequence_size(order_seq);
+          for(j = 0; j < size; j++) {
+            rasqal_expression* expr = (rasqal_expression*)raptor_sequence_get_at(order_seq, j);
+            if(expr && rasqal_expression_mentions_variable(expr, v)) {
+              used_elsewhere = 1;
+              break;
             }
           }
         }
+      }
 
-        /* Only warn if variable is truly unused */
-        if(!used_elsewhere) {
+      /* Only warn if variable is truly unused */
+      if(!used_elsewhere) {
         rasqal_log_warning_simple(query->world,
                                   RASQAL_WARNING_LEVEL_VARIABLE_UNUSED,
                                   &query->locator,
-                                  "Variable %s was bound but is unused in the query", 
+                                  "Variable %s was bound but is unused in the query",
                                   v->name);
-        }
       }
     }
 
-    /* Check if variable is selected but never bound */
-    if(!rasqal_query_variable_is_bound(query, v)) {
-      /* Check if variable is in projection */
-      int in_projection = 0;
-      if(projection && projection->variables) {
-        int proj_size = raptor_sequence_size(projection->variables);
-        int j;
-        for(j = 0; j < proj_size; j++) {
-          rasqal_variable* proj_var;
-          proj_var = (rasqal_variable*)raptor_sequence_get_at(projection->variables, j);
-          if(proj_var && !strcmp((const char*)v->name,
-                                 (const char*)proj_var->name)) {
-            in_projection = 1;
-            break;
-          }
-        }
-      }
-
-      if(in_projection) {
-        /* SCOPE-AWARE VALIDATION: Check if variable is bound elsewhere */
-        int bound_elsewhere = 0;
-
-        /* Check if variable is bound in graph patterns (triples, etc.) */
-        if(query->query_graph_pattern) {
-          bound_elsewhere = rasqal_graph_pattern_variable_bound_below(query->query_graph_pattern, v);
-        }
-
-        /* ORDER BY, GROUP BY, HAVING clauses typically don't bind variables,
-         * they use existing variables. The main binding happens in graph patterns. */
-
-        /* Only warn if variable is truly unbound */
-        if(!bound_elsewhere) {
-          rasqal_log_warning_simple(query->world,
-                                    RASQAL_WARNING_LEVEL_SELECTED_NEVER_BOUND,
-                                    &query->locator,
-                                    "Variable %s was selected but is never bound in the query",
-                                    v->name);
-        }
-      }
+    /* Check if variable is selected but never bound.  Being bound in
+     * the query graph pattern is the same test as is_bound above;
+     * ORDER BY, GROUP BY and HAVING use variables but do not bind
+     * them.
+     */
+    if(!is_bound && in_projection) {
+      rasqal_log_warning_simple(query->world,
+                                RASQAL_WARNING_LEVEL_SELECTED_NEVER_BOUND,
+                                &query->locator,
+                                "Variable %s was selected but is never bound in the query",
+                                v->name);
     }
   }
-  
+
+  if(projection_names)
+    raptor_free_avltree(projection_names);
+
+  rasqal_query_end_bound_variables_index(query);
+
   return 0;
 }
 
@@ -1649,9 +1724,11 @@ rasqal_query_prepare_common(rasqal_query *query)
     if(rc)
       goto done;
 
+    /* These checks change only the projection, so share one triples index. */
+    rasqal_query_begin_bound_variables_index(query);
     rc = rasqal_query_build_variables_use(query, projection);
     if(rc)
-      goto done;
+      goto end_index;
 
     /* Remove variables not visible at root scope from SELECT * projection
      * This is critical for BIND scoping: variables bound inside isolated
@@ -1706,13 +1783,11 @@ rasqal_query_prepare_common(rasqal_query *query)
 
     /* warn if any of the selected named variables are not in a triple */
     rc = rasqal_query_check_unused_variables(query);
-    if(rc)
-      goto done;
 
-  }
-
-
-  rc = 0;
+    end_index:
+    rasqal_query_end_bound_variables_index(query);
+  } else
+    rc = 0;
 
   done:
   return rc;
