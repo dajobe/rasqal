@@ -1093,6 +1093,14 @@ rasqal_world_get_now_timeval(rasqal_world* world)
 }
 
 
+/* Assumes the platform provides a total order on object pointers. */
+int
+rasqal_avltree_compare_pointers(const void* a, const void* b)
+{
+  return (a > b) - (a < b);
+}
+
+
 #if RASQAL_RAPTOR_VERSION < 20017
 /*
  * rasqal_sequence_join:

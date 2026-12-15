@@ -1369,6 +1369,7 @@ char* rasqal_vsnprintf(const char* message, va_list arguments);
 unsigned char* rasqal_world_generate_bnodeid(rasqal_world* world, unsigned char *user_bnodeid);
 int rasqal_world_reset_now(rasqal_world* world);
 struct timeval* rasqal_world_get_now_timeval(rasqal_world* world);
+int rasqal_avltree_compare_pointers(const void* a, const void* b);
 
 /* Repeated small joins are quadratic in Raptor 2.0.15 and 2.0.16.
  * https://github.com/dajobe/raptor/issues/140

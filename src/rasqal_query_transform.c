@@ -281,6 +281,7 @@ rasqal_query_expand_wildcards(rasqal_query* rq, rasqal_projection* projection)
 /**
  * rasqal_query_remove_duplicate_select_vars:
  * @rq: query
+ * @projection: SELECT projection
  *
  * INTERNAL - remove duplicate variables in SELECT sequence and warn
  *
@@ -293,10 +294,10 @@ rasqal_query_remove_duplicate_select_vars(rasqal_query* rq,
                                           rasqal_projection* projection)
 {
   int i;
-  int modified = 0;
   int size;
   raptor_sequence* seq;
-  raptor_sequence* new_seq;
+  raptor_sequence* new_seq = NULL;
+  raptor_avltree* seen;
 
   if(!projection)
     return 1;
@@ -306,14 +307,13 @@ rasqal_query_remove_duplicate_select_vars(rasqal_query* rq,
     return 0;
 
   size = raptor_sequence_size(seq);
-  if(!size)
+  if(size < 2)
     return 0;
 
-  new_seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable,
-                                (raptor_data_print_handler)rasqal_variable_print);
-  if(!new_seq)
+  seen = raptor_new_avltree(rasqal_avltree_compare_pointers, NULL, 0);
+  if(!seen)
     return 1;
-  
+
 #ifdef RASQAL_DEBUG
   if(rasqal_get_debug_level() >= 2) {
     RASQAL_DEBUG1("bound variables before deduping: ");
@@ -323,50 +323,66 @@ rasqal_query_remove_duplicate_select_vars(rasqal_query* rq,
 #endif
 
   for(i = 0; i < size; i++) {
-    int j;
     rasqal_variable *v;
-    int warned = 0;
-    
+    int duplicate;
+
     v = (rasqal_variable*)raptor_sequence_get_at(seq, i);
     if(!v)
       continue;
 
-    for(j = 0; j < i; j++) {
-      rasqal_variable *v2;
-      v2 = (rasqal_variable*)raptor_sequence_get_at(seq, j);
-      
-      if(v == v2) {
-        if(!warned) {
-          rasqal_log_warning_simple(rq->world,
-                                    RASQAL_WARNING_LEVEL_DUPLICATE_VARIABLE,
-                                    &rq->locator,
-                                    "Variable %s duplicated in SELECT.", 
-                                    v->name);
-          warned = 1;
+    duplicate = raptor_avltree_add(seen, v);
+    if(duplicate < 0)
+      goto failed;
+
+    if(duplicate) {
+      /* Copy the unique prefix only when the first duplicate is found. */
+      if(!new_seq) {
+        int j;
+        new_seq = raptor_new_sequence(
+          (raptor_data_free_handler)rasqal_free_variable,
+          (raptor_data_print_handler)rasqal_variable_print);
+        if(!new_seq)
+          goto failed;
+        for(j = 0; j < i; j++) {
+          rasqal_variable* prev;
+          prev = (rasqal_variable*)raptor_sequence_get_at(seq, j);
+          if(prev && raptor_sequence_push(new_seq,
+                                         rasqal_new_variable_from_variable(prev)))
+            goto failed;
         }
       }
-    }
-    if(!warned) {
-      v = rasqal_new_variable_from_variable(v);
-      raptor_sequence_push(new_seq, v);
-      modified = 1;
+
+      rasqal_log_warning_simple(rq->world,
+                                RASQAL_WARNING_LEVEL_DUPLICATE_VARIABLE,
+                                &rq->locator,
+                                "Variable %s duplicated in SELECT.",
+                                v->name);
+    } else if(new_seq) {
+      if(raptor_sequence_push(new_seq, rasqal_new_variable_from_variable(v)))
+        goto failed;
     }
   }
-  
-  if(modified) {
+
+  raptor_free_avltree(seen);
+  if(!new_seq)
+    return 0;
+
 #ifdef RASQAL_DEBUG
   if(rasqal_get_debug_level() >= 2) {
-    RASQAL_DEBUG1("bound variables after deduping: "); 
+    RASQAL_DEBUG1("bound variables after deduping: ");
     raptor_sequence_print(new_seq, RASQAL_DEBUG_FH);
-    fputs("\n", RASQAL_DEBUG_FH); 
+    fputs("\n", RASQAL_DEBUG_FH);
   }
 #endif
-    raptor_free_sequence(projection->variables);
-    projection->variables = new_seq;
-  } else
-    raptor_free_sequence(new_seq);
-
+  raptor_free_sequence(seq);
+  projection->variables = new_seq;
   return 0;
+
+  failed:
+  raptor_free_avltree(seen);
+  if(new_seq)
+    raptor_free_sequence(new_seq);
+  return 1;
 }
 
 
