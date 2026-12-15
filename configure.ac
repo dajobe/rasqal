@@ -28,6 +28,7 @@ AC_CONFIG_SRCDIR([src/rasqal_general.c])
 AC_CONFIG_HEADERS([src/rasqal_config.h])
 AC_CONFIG_AUX_DIR(build)
 AC_CONFIG_MACRO_DIR(build)
+AC_USE_SYSTEM_EXTENSIONS
 AM_INIT_AUTOMAKE([1.11 check-news std-options -Wobsolete -Wportability -Wsyntax -Wunsupported -Wextra-portability])
 
 AM_MAINTAINER_MODE
@@ -428,39 +429,11 @@ AC_SUBST(RASQAL_VERSION_DECIMAL)
 
 dnl Checks for library functions.
 AC_CHECK_FUNCS(getopt getopt_long stricmp strcasecmp initstate_r initstate random_r random rand_r rand srand gettimeofday)
-
-AC_MSG_CHECKING(whether gmtime_r is available)
-have_gmtime_r=no
-AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#ifdef HAVE_TIME_H
-#include <time.h>
-#endif
-#ifdef HAVE_SYS_TIME_H
-#include <sys/time.h>
-#endif
-]], [[gmtime_r();]])],
-  [AC_MSG_RESULT(yes)
-   have_gmtime_r=yes
-   AC_DEFINE([HAVE_GMTIME_R], [1], [Have the gmtime_r function])],
-  [AC_MSG_RESULT(no)])
-
-AC_MSG_CHECKING(whether timegm is available)
-have_timegm=no
-AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#ifdef HAVE_TIME_H
-#include <time.h>
-#endif
-#ifdef HAVE_SYS_TIME_H
-#include <sys/time.h>
-#endif
-]], [[timegm();]])],
-  [AC_MSG_RESULT(yes)]
-   have_timegm=yes
-   AC_DEFINE([HAVE_GMTIME_R], [1], [Have the timegm function])],
-  [AC_MSG_RESULT(no)])
-
+AC_CHECK_FUNCS([gmtime_r timegm])
 
 AM_CONDITIONAL(STRCASECMP, test $ac_cv_func_stricmp = no -a $ac_cv_func_strcasecmp = no)
 AM_CONDITIONAL(GETOPT, test $ac_cv_func_getopt = no -a $ac_cv_func_getopt_long = no)
-AM_CONDITIONAL(TIMEGM, test $have_timegm = no)
+AM_CONDITIONAL(TIMEGM, test "$ac_cv_func_timegm" = no)
 dnl Windows only version
 AM_CONDITIONAL(GETTIMEOFDAY, test $ac_cv_func_gettimeofday = no)
 

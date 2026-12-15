@@ -82,6 +82,14 @@ script:
   - |
     env | sort
     ./autogen.sh --disable-gtk-doc
+    # The fallback conversions also pass the dateTime tests. Check that
+    # configure actually selected both native functions on these hosts.
+    case "$TRAVIS_OS_NAME" in
+      linux|osx)
+        grep -qx '#define HAVE_GMTIME_R 1' src/rasqal_config.h || exit 1
+        grep -qx '#define HAVE_TIMEGM 1' src/rasqal_config.h || exit 1
+        ;;
+    esac
     if [ "$BUILD_CMAKE" = yes ]; then
       mkdir -p work && cd work && cmake .. && make && ctest
     else

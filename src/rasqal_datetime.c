@@ -2220,6 +2220,21 @@ main(int argc, char *argv[])
   MYASSERT(test_datetime_compare(world, "2011-01-02T00:00:00Z", "2011-01-02T00:00:00Z", 0));
 
 
+  /* Check each UTC conversion independently. A round trip alone can
+   * hide matching errors in the two directions. */
+  MYASSERT(!rasqal_xsd_datetime_set_from_unixtime(&dt, 0));
+  MYASSERT(dt.year == 1970 && dt.month == 1 && dt.day == 1);
+  MYASSERT(!dt.hour && !dt.minute && !dt.second && !dt.microseconds);
+  MYASSERT(dt.have_tz == 'Z' && !dt.timezone_minutes);
+
+  dt.year = 2000;
+  dt.month = 2;
+  dt.day = 29;
+  dt.hour = 12;
+  dt.minute = 34;
+  dt.second = 56;
+  MYASSERT(rasqal_xsd_datetime_get_as_unixtime(&dt) == 951827696);
+
   if(1) {
     struct timeval my_tv;
     time_t secs;
