@@ -343,7 +343,7 @@ rasqal_union_rowsource_read_all_rows(rasqal_rowsource* rowsource,
     rasqal_row_set_rowsource(row, rowsource);
   }
 
-  if(raptor_sequence_join(seq1, seq2)) {
+  if(rasqal_sequence_join(seq1, seq2)) {
     raptor_free_sequence(seq1);
     seq1 = NULL;
   }

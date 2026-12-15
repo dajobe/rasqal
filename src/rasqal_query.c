@@ -626,7 +626,7 @@ rasqal_query_add_data_graphs(rasqal_query* query,
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(query, rasqal_query, 1);
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(data_graphs, raptor_sequence, 1);
 
-  rc = raptor_sequence_join(query->data_graphs, data_graphs);
+  rc = rasqal_sequence_join(query->data_graphs, data_graphs);
   raptor_free_sequence(data_graphs);
 
   return rc;

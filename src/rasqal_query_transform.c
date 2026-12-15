@@ -1838,7 +1838,7 @@ rasqal_graph_patterns_join(rasqal_graph_pattern *dest_gp,
         return -1;
     }
 
-    rc = raptor_sequence_join(dest_gp->graph_patterns, src_gp->graph_patterns);
+    rc = rasqal_sequence_join(dest_gp->graph_patterns, src_gp->graph_patterns);
     if(rc)
       return rc;
   }

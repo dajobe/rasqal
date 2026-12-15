@@ -1189,7 +1189,7 @@ rasqal_new_basic_graph_pattern_from_formula_exists(rasqal_query* query,
     /* Copy formula triples to the separate EXISTS triples sequence */
     triple_pattern_size = raptor_sequence_size(formula_triples);
     
-    if(raptor_sequence_join(exists_triples, formula_triples)) {
+    if(rasqal_sequence_join(exists_triples, formula_triples)) {
       raptor_free_sequence(exists_triples);
       rasqal_free_formula(formula);
       return NULL;

@@ -4665,7 +4665,7 @@ AdExOpExpressionListOuter: AdExOpExpressionListOuter AdExOpExpressionListInner
   $$ = $1;
 
   if($2) {
-    if(raptor_sequence_join($$, $2)) {
+    if(rasqal_sequence_join($$, $2)) {
       raptor_free_sequence($2);
       raptor_free_sequence($$);
       $$ = NULL;
@@ -4723,42 +4723,90 @@ AdExOpExpressionListInner: '+' MultiplicativeExpression
   rasqal_expression *e;
   sparql_op_expr* oe;
 
-  $$ = $2;
-  if(!$$) {
-    $$ = raptor_new_sequence((raptor_data_free_handler)free_op_expr,
-                             (raptor_data_print_handler)print_op_expr);
-    if(!$$)
-      YYERROR_MSG("AdExOpExpressionListInner 2: failed to create sequence");
+  $$ = NULL;
+
+  /* The literal carries its own sign so it is always added.  Any
+   * following multiply and divide terms bind tighter and apply to
+   * the literal, not to the sum so far.
+   */
+  e = rasqal_new_literal_expression(rq->world, $1);
+  if($2) {
+    int i;
+    int size = raptor_sequence_size($2);
+
+    for(i = 0; e && i < size; i++) {
+      sparql_op_expr* op_expr = (sparql_op_expr*)raptor_sequence_get_at($2, i);
+      e = rasqal_new_2op_expression(rq->world, op_expr->op, e, op_expr->expr);
+      op_expr->expr = NULL;
+    }
+    raptor_free_sequence($2);
+  }
+  if(!e)
+    YYERROR_MSG("AdExOpExpressionListInner 3: cannot create NumericLiteralPositive expression");
+
+  oe = new_op_expr(RASQAL_EXPR_PLUS, e);
+  if(!oe) {
+    rasqal_free_expression(e);
+    YYERROR_MSG("AdExOpExpressionListInner 3: cannot create plus expr");
   }
 
-  e = rasqal_new_literal_expression(rq->world, $1);
-  if(!e)
-    YYERROR_MSG("AdExOpExpressionListInner 2: cannot create NumericLiteralPositive literal expression");
-  oe = new_op_expr(RASQAL_EXPR_PLUS, e);
-  if(!oe)
-    YYERROR_MSG("AdExOpExpressionListInner 2: cannot create plus expr");
-  raptor_sequence_shift($$, oe);
+  $$ = raptor_new_sequence((raptor_data_free_handler)free_op_expr,
+                           (raptor_data_print_handler)print_op_expr);
+  if(!$$) {
+    free_op_expr(oe);
+    YYERROR_MSG("AdExOpExpressionListInner 3: failed to create sequence");
+  }
+
+  if(raptor_sequence_push($$, oe)) {
+    raptor_free_sequence($$);
+    $$ = NULL;
+    YYERROR_MSG("AdExOpExpressionListInner 3: sequence push failed");
+  }
 }
 | NumericLiteralNegative AdExOpUnaryExpressionListOpt
 {
   rasqal_expression *e;
   sparql_op_expr* oe;
 
-  $$ = $2;
-  if(!$$) {
-    $$ = raptor_new_sequence((raptor_data_free_handler)free_op_expr,
-                             (raptor_data_print_handler)print_op_expr);
-    if(!$$)
-      YYERROR_MSG("AdExOpExpressionListInner 3: failed to create sequence");
+  $$ = NULL;
+
+  /* The literal carries its own sign so it is always added.  Any
+   * following multiply and divide terms bind tighter and apply to
+   * the literal, not to the sum so far.
+   */
+  e = rasqal_new_literal_expression(rq->world, $1);
+  if($2) {
+    int i;
+    int size = raptor_sequence_size($2);
+
+    for(i = 0; e && i < size; i++) {
+      sparql_op_expr* op_expr = (sparql_op_expr*)raptor_sequence_get_at($2, i);
+      e = rasqal_new_2op_expression(rq->world, op_expr->op, e, op_expr->expr);
+      op_expr->expr = NULL;
+    }
+    raptor_free_sequence($2);
+  }
+  if(!e)
+    YYERROR_MSG("AdExOpExpressionListInner 4: cannot create NumericLiteralNegative expression");
+
+  oe = new_op_expr(RASQAL_EXPR_PLUS, e);
+  if(!oe) {
+    rasqal_free_expression(e);
+    YYERROR_MSG("AdExOpExpressionListInner 4: cannot create plus expr");
   }
 
-  e = rasqal_new_literal_expression(rq->world, $1);
-  if(!e)
-    YYERROR_MSG("AdExOpExpressionListInner 3: cannot create NumericLiteralNegative literal expression");
-  oe = new_op_expr(RASQAL_EXPR_MINUS, e);
-  if(!oe)
-    YYERROR_MSG("AdExOpExpressionListInner 3: cannot create minus expr");
-  raptor_sequence_shift($$, oe);
+  $$ = raptor_new_sequence((raptor_data_free_handler)free_op_expr,
+                           (raptor_data_print_handler)print_op_expr);
+  if(!$$) {
+    free_op_expr(oe);
+    YYERROR_MSG("AdExOpExpressionListInner 4: failed to create sequence");
+  }
+
+  if(raptor_sequence_push($$, oe)) {
+    raptor_free_sequence($$);
+    $$ = NULL;
+    YYERROR_MSG("AdExOpExpressionListInner 4: sequence push failed");
+  }
 }
 ;
 
