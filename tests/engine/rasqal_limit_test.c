@@ -168,20 +168,20 @@ main(int argc, char **argv) {
         char lim[LIM_OFF_BUF_SIZE];
         char off[LIM_OFF_BUF_SIZE];
         if(test->limit >= 0)
-          snprintf(lim, LIM_OFF_BUF_SIZE, "LIMIT %d", test->limit);
+          raptor_snprintf(lim, LIM_OFF_BUF_SIZE, "LIMIT %d", test->limit);
         else
           *lim = '\0';
         if(test->offset >= 0)
-          snprintf(off, LIM_OFF_BUF_SIZE, "OFFSET %d", test->offset);
+          raptor_snprintf(off, LIM_OFF_BUF_SIZE, "OFFSET %d", test->offset);
         else
           *off = '\0';
         PRAGMA_IGNORE_WARNING_FORMAT_NONLITERAL_START
-        snprintf((char*)query_string, qs_len, query_format, data_string, lim, off);
+        raptor_snprintf((char*)query_string, qs_len, query_format, data_string, lim, off);
         PRAGMA_IGNORE_WARNING_END
       }
       else {
         PRAGMA_IGNORE_WARNING_FORMAT_NONLITERAL_START
-        snprintf((char*)query_string, qs_len, query_format, data_string);
+        raptor_snprintf((char*)query_string, qs_len, query_format, data_string);
         PRAGMA_IGNORE_WARNING_END
       }
       raptor_free_memory(data_string);

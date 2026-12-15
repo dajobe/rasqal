@@ -1377,7 +1377,6 @@ int rasqal_dataset_print(rasqal_dataset* ds, FILE *fh);
 
 
 /* rasqal_general.c */
-char* rasqal_vsnprintf(const char* message, va_list arguments);
 unsigned char* rasqal_world_generate_bnodeid(rasqal_world* world, unsigned char *user_bnodeid);
 int rasqal_world_reset_now(rasqal_world* world);
 struct timeval* rasqal_world_get_now_timeval(rasqal_world* world);
@@ -2354,7 +2353,7 @@ int rasqal_digest_md5_buffer(const unsigned char *output,
                              const unsigned char *input, size_t len);
 #endif
 
-/* snprint.c */
+/* snprintf.c */
 size_t rasqal_format_integer(char* buffer, size_t bufsize, int integer, int width, char padding);
 
 /* Safe casts: widening a value */

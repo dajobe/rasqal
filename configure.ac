@@ -427,7 +427,7 @@ AC_SUBST(RASQAL_VERSION_DECIMAL)
 
 
 dnl Checks for library functions.
-AC_CHECK_FUNCS(getopt getopt_long stricmp strcasecmp vsnprintf initstate_r initstate random_r random rand_r rand srand gettimeofday)
+AC_CHECK_FUNCS(getopt getopt_long stricmp strcasecmp initstate_r initstate random_r random rand_r rand srand gettimeofday)
 
 AC_MSG_CHECKING(whether gmtime_r is available)
 have_gmtime_r=no
@@ -527,6 +527,36 @@ AC_SUBST(RAPTOR2_LIBS)
 RAPTOR_VERSION_DEC=`echo $RAPTOR_VERSION | $AWK -F. '{printf("%d\n", 10000*$1 + 100*$2 + $3)};'`
 AC_SUBST(RAPTOR_VERSION_DEC)
 AC_SUBST(RAPTOR_MIN_VERSION)
+
+dnl Older Raptor releases keep this helper private and format zero as a
+dnl space.  Require a public declaration and test the linked implementation.
+AC_CACHE_CHECK([for a working public raptor_format_integer],
+  [rasqal_cv_raptor_format_integer], [
+  save_CPPFLAGS="$CPPFLAGS"
+  save_LIBS="$LIBS"
+  CPPFLAGS="$CPPFLAGS $RAPTOR2_CFLAGS"
+  LIBS="$RAPTOR2_LIBS $LIBS"
+  AC_RUN_IFELSE([AC_LANG_PROGRAM([[
+#include <raptor.h>
+#include <string.h>
+  ]], [[
+    char buffer[4];
+    size_t (*format_integer)(char*, size_t, int, unsigned int, int, char)
+      = raptor_format_integer;
+    return format_integer(buffer, sizeof(buffer), 0, 10, -1, '\0') != 1 ||
+           strcmp(buffer, "0") ||
+           format_integer(buffer, sizeof(buffer), 0, 10, 3, ' ') != 3 ||
+           strcmp(buffer, "  0");
+  ]])], [rasqal_cv_raptor_format_integer=yes],
+        [rasqal_cv_raptor_format_integer=no],
+        [rasqal_cv_raptor_format_integer=no])
+  CPPFLAGS="$save_CPPFLAGS"
+  LIBS="$save_LIBS"
+])
+if test "$rasqal_cv_raptor_format_integer" = yes; then
+  AC_DEFINE([HAVE_WORKING_RAPTOR_FORMAT_INTEGER], [1],
+            [Define if Raptor provides a working public integer formatter])
+fi
 
 dnl Checks for regex libraries
 have_regex_pcre2=0

@@ -43,11 +43,6 @@ extern "C" {
 #define HAVE_STRICMP 1
 
 /* MS names for these functions */
-// next line breaks build on wntmsci12
-//#define vsnprintf _vsnprintf
-#if _MSC_VER < 1900 // older than VC 2015
-#define snprintf _snprintf
-#endif
 #define access _access
 #define stricmp _stricmp
 #define strnicmp _strnicmp
@@ -92,8 +87,6 @@ int rasqal_gettimeofday(struct timeval *tv, struct timezone *tz);
 #undef GROUP
 #endif
 
-
-#define HAVE_C99_VSNPRINTF 1
 
 /* for access() which is POSIX but doesn't seem to have the defines in VC */
 #ifndef R_OK

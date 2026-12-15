@@ -377,7 +377,7 @@ rasqal_xsd_decimal_get_long(rasqal_xsd_decimal* dec, int* error_p)
 }
 
 #ifdef RASQAL_DECIMAL_C99
-#define DECIMAL_SNPRINTF snprintf
+#define DECIMAL_SNPRINTF raptor_snprintf
 #define DECIMAL_FMT "%DDf"
 #endif
 #ifdef RASQAL_DECIMAL_MPFR
@@ -389,7 +389,7 @@ rasqal_xsd_decimal_get_long(rasqal_xsd_decimal* dec, int* error_p)
 #define DECIMAL_FMT "%%.%uFf"
 #endif
 #ifdef RASQAL_DECIMAL_NONE
-#define DECIMAL_SNPRINTF snprintf
+#define DECIMAL_SNPRINTF raptor_snprintf
 #define DECIMAL_FMT "%%.%uf"
 #endif
 
@@ -427,13 +427,13 @@ rasqal_xsd_decimal_as_string(rasqal_xsd_decimal* dec)
     return NULL;
 
   /* NOTE: Never seen a sprintf that supports _Decimal yet */
-  snprintf(s, len, "%DDf", dec->raw);
+  raptor_snprintf(s, len, "%DDf", dec->raw);
   len = strlen(s);
 #else
   /* construct a format string */
-  snprintf(fmt, sizeof(fmt), DECIMAL_FMT, dec->precision_digits);
+  raptor_snprintf(fmt, sizeof(fmt), DECIMAL_FMT, dec->precision_digits);
     
-  /* decimal snprintf with no buffer to get buffer length */
+  /* Ask the decimal backend for the required buffer length. */
 PRAGMA_IGNORE_WARNING_FORMAT_NONLITERAL_START
   len = RASQAL_GOOD_CAST(size_t, DECIMAL_SNPRINTF(NULL, 0, fmt, dec->raw));
 PRAGMA_IGNORE_WARNING_END

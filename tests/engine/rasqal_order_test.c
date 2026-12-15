@@ -121,8 +121,8 @@ main(int argc, char **argv) {
     qs_len = strlen((const char*)data_dir_string) + strlen(animals) + strlen(query_format);
     query_string = RASQAL_MALLOC(unsigned char*, qs_len + 1);
     PRAGMA_IGNORE_WARNING_FORMAT_NONLITERAL_START
-    snprintf((char*)query_string, qs_len, query_format, data_dir_string, animals,
-             limit, offset);
+    raptor_snprintf((char*)query_string, qs_len, query_format, data_dir_string,
+                    animals, limit, offset);
     PRAGMA_IGNORE_WARNING_END
     raptor_free_memory(data_dir_string);
 

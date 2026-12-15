@@ -569,8 +569,8 @@ rasqal_query_results_compare_bindings_internal(rasqal_query_results_compare* com
   /* Compare variable counts */
   if(first_count != second_count) {
     char expected_str[32], actual_str[32];
-    snprintf(expected_str, sizeof(expected_str), "%d", first_count);
-    snprintf(actual_str, sizeof(actual_str), "%d", second_count);
+    raptor_snprintf(expected_str, sizeof(expected_str), "%d", first_count);
+    raptor_snprintf(actual_str, sizeof(actual_str), "%d", second_count);
     rasqal_query_results_compare_add_difference(compare,
       "Variable count mismatch", expected_str, actual_str);
     equal = 0;
@@ -583,7 +583,7 @@ rasqal_query_results_compare_bindings_internal(rasqal_query_results_compare* com
 
     if(!first_var || !second_var) {
       char index_str[32];
-      snprintf(index_str, sizeof(index_str), "%d", i);
+      raptor_snprintf(index_str, sizeof(index_str), "%d", i);
       rasqal_query_results_compare_add_difference(compare,
         "Cannot get variable at index", index_str, NULL);
       equal = 0;
@@ -604,8 +604,8 @@ rasqal_query_results_compare_bindings_internal(rasqal_query_results_compare* com
   /* Compare bindings counts */
   if(first_bindings_count != second_bindings_count) {
     char expected_str[32], actual_str[32];
-    snprintf(expected_str, sizeof(expected_str), "%d", first_bindings_count);
-    snprintf(actual_str, sizeof(actual_str), "%d", second_bindings_count);
+    raptor_snprintf(expected_str, sizeof(expected_str), "%d", first_bindings_count);
+    raptor_snprintf(actual_str, sizeof(actual_str), "%d", second_bindings_count);
     rasqal_query_results_compare_add_difference(compare,
       "Bindings count mismatch", expected_str, actual_str);
     equal = 0;
@@ -832,7 +832,7 @@ rasqal_query_results_compare_get_blank_node_signature(raptor_term* bnode, rasqal
         size_t len = strlen("S:") + strlen((char*)pred_str) + 1 + strlen((char*)obj_str) + 1;
         part = RASQAL_MALLOC(unsigned char*, len);
         if(part) {
-          snprintf((char*)part, len, "S:%s:%s", pred_str, obj_str);
+          raptor_snprintf((char*)part, len, "S:%s:%s", pred_str, obj_str);
         }
       }
 
@@ -850,7 +850,7 @@ rasqal_query_results_compare_get_blank_node_signature(raptor_term* bnode, rasqal
         size_t len = strlen("O:") + strlen((char*)subj_str) + 1 + strlen((char*)pred_str) + 1;
         part = RASQAL_MALLOC(unsigned char*, len);
         if(part) {
-          snprintf((char*)part, len, "O:%s:%s", subj_str, pred_str);
+          raptor_snprintf((char*)part, len, "O:%s:%s", subj_str, pred_str);
         }
       }
 
@@ -1143,8 +1143,8 @@ compare_row_sequences(raptor_sequence* first_rows,
   /* Check if row counts match */
   if(first_count != second_count) {
     char expected_str[32], actual_str[32];
-    snprintf(expected_str, sizeof(expected_str), "%d", first_count);
-    snprintf(actual_str, sizeof(actual_str), "%d", second_count);
+    raptor_snprintf(expected_str, sizeof(expected_str), "%d", first_count);
+    raptor_snprintf(actual_str, sizeof(actual_str), "%d", second_count);
     rasqal_query_results_compare_add_difference(compare,
       "Row count mismatch", expected_str, actual_str);
     return 0;
@@ -1161,7 +1161,7 @@ compare_row_sequences(raptor_sequence* first_rows,
 
     if(!first_row || !second_row) {
       char index_str[32];
-      snprintf(index_str, sizeof(index_str), "%d", i);
+      raptor_snprintf(index_str, sizeof(index_str), "%d", i);
       rasqal_query_results_compare_add_difference(compare,
         "Cannot get row at index", index_str, NULL);
       equal = 0;
@@ -1207,8 +1207,8 @@ compare_single_row_compare_blank_nodes(rasqal_literal* first,
           (const char*)var_names[column_index] : "unknown";
 
         char expected_str[256], actual_str[256];
-        snprintf(expected_str, sizeof(expected_str), "%s=%s", var_name, first->string);
-        snprintf(actual_str, sizeof(actual_str), "%s=%s", var_name, second->string);
+        raptor_snprintf(expected_str, sizeof(expected_str), "%s=%s", var_name, first->string);
+        raptor_snprintf(actual_str, sizeof(actual_str), "%s=%s", var_name, second->string);
         rasqal_query_results_compare_add_difference(compare,
           "Blank node ID mismatch", expected_str, actual_str);
         return 0;
@@ -1223,13 +1223,13 @@ compare_single_row_compare_blank_nodes(rasqal_literal* first,
 
       if(!first_term || !second_term) {
         char index_str[32];
-        snprintf(index_str, sizeof(index_str), "%d", column_index);
+        raptor_snprintf(index_str, sizeof(index_str), "%d", column_index);
         rasqal_query_results_compare_add_difference(compare,
           "Cannot convert blank node literals to terms at column", index_str, NULL);
         equal = 0;
       } else if(!rasqal_query_results_compare_blank_node_structure(first_term, second_term, compare)) {
         char index_str[32];
-        snprintf(index_str, sizeof(index_str), "%d", column_index);
+        raptor_snprintf(index_str, sizeof(index_str), "%d", column_index);
         rasqal_query_results_compare_add_difference(compare,
           "Structural blank node mismatch at column", index_str, NULL);
         equal = 0;
@@ -1294,8 +1294,8 @@ compare_single_row(rasqal_row* first_row, rasqal_row* second_row, int var_count,
         (const char*)var_names[j] : "unknown";
 
       char expected_str[256], actual_str[256];
-      snprintf(expected_str, sizeof(expected_str), "%s='%s'", var_name, first_value ? "non-NULL" : "NULL");
-      snprintf(actual_str, sizeof(actual_str), "%s='%s'", var_name, second_value ? "non-NULL" : "NULL");
+      raptor_snprintf(expected_str, sizeof(expected_str), "%s='%s'", var_name, first_value ? "non-NULL" : "NULL");
+      raptor_snprintf(actual_str, sizeof(actual_str), "%s='%s'", var_name, second_value ? "non-NULL" : "NULL");
       rasqal_query_results_compare_add_difference(compare,
         "NULL vs non-NULL value", expected_str, actual_str);
       equal = 0;
@@ -1324,8 +1324,8 @@ compare_single_row(rasqal_row* first_row, rasqal_row* second_row, int var_count,
             (const char*)var_names[j] : "unknown";
 
           char expected_str[256], actual_str[256];
-          snprintf(expected_str, sizeof(expected_str), "%s='%s'", var_name, (char*)first_str ? (char*)first_str : "NULL");
-          snprintf(actual_str, sizeof(actual_str), "%s='%s'", var_name, (char*)second_str ? (char*)second_str : "NULL");
+          raptor_snprintf(expected_str, sizeof(expected_str), "%s='%s'", var_name, (char*)first_str ? (char*)first_str : "NULL");
+          raptor_snprintf(actual_str, sizeof(actual_str), "%s='%s'", var_name, (char*)second_str ? (char*)second_str : "NULL");
           rasqal_query_results_compare_add_difference(compare,
             "String value mismatch", expected_str, actual_str);
           equal = 0;
@@ -1347,8 +1347,8 @@ compare_single_row(rasqal_row* first_row, rasqal_row* second_row, int var_count,
           (const char*)var_names[j] : "unknown";
 
         char expected_str[256], actual_str[256];
-        snprintf(expected_str, sizeof(expected_str), "%s='%s'", var_name, first_str ? first_str : "NULL");
-        snprintf(actual_str, sizeof(actual_str), "%s='%s'", var_name, second_str ? second_str : "NULL");
+        raptor_snprintf(expected_str, sizeof(expected_str), "%s='%s'", var_name, first_str ? first_str : "NULL");
+        raptor_snprintf(actual_str, sizeof(actual_str), "%s='%s'", var_name, second_str ? second_str : "NULL");
         rasqal_query_results_compare_add_difference(compare,
           "Value mismatch", expected_str, actual_str);
         equal = 0;

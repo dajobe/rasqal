@@ -42,13 +42,13 @@
 
 #ifndef STANDALONE
 
-static const char digits[] = "0123456789abcdefghijklmnopqrstuvwxyz";
-
 /**
  * rasqal_format_integer:
  * @buffer: buffer (or NULL)
  * @bufsize: size of above (or 0)
  * @integer: integer value to format
+ * @width: minimum field width, or -1 for no padding
+ * @padding: padding character, or NUL for a space
  *
  * INTERNAL - Format an integer as a decimal into a buffer or
  * calculate the size needed.
@@ -64,6 +64,10 @@ size_t
 rasqal_format_integer(char* buffer, size_t bufsize, int integer,
                       int width, char padding)
 {
+#ifdef HAVE_WORKING_RAPTOR_FORMAT_INTEGER
+  return raptor_format_integer(buffer, bufsize, integer, 10, width, padding);
+#else
+  static const char digits[] = "0123456789";
   size_t len = 1;
   char *p;
   unsigned int value;
@@ -107,6 +111,7 @@ rasqal_format_integer(char* buffer, size_t bufsize, int integer,
     *buffer = '-';
 
   return len;
+#endif
 }
 
 #else
@@ -132,9 +137,12 @@ main(void)
 
   for(i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
     char buffer[16] = "";
-    size_t len = rasqal_format_integer(buffer, sizeof(buffer), tests[i].value,
-                                       tests[i].width, tests[i].padding);
-    if(len != strlen(tests[i].expected) || strcmp(buffer, tests[i].expected)) {
+    size_t len = strlen(tests[i].expected);
+    if(rasqal_format_integer(NULL, 0, tests[i].value, tests[i].width,
+                             tests[i].padding) != len ||
+       rasqal_format_integer(buffer, len + 1, tests[i].value, tests[i].width,
+                             tests[i].padding) != len ||
+       memcmp(buffer, tests[i].expected, len + 1)) {
       fprintf(stderr, "Formatting %d with width %d gave '%s', expected '%s'\n",
               tests[i].value, tests[i].width, buffer, tests[i].expected);
       failures++;

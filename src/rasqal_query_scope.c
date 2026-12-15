@@ -101,8 +101,8 @@ rasqal_new_query_scope(rasqal_query* query, int scope_type, rasqal_query_scope* 
     scope_name_size = (int)strlen(scope_type_names[scope_type]) + 1 + 10 + 1; /* name + _ + id + \0 */
     scope_name = RASQAL_MALLOC(char*, scope_name_size);
     if(scope_name) {
-      snprintf(scope_name, scope_name_size, "%s_%d",
-               scope_type_names[scope_type], scope->scope_id);
+      raptor_snprintf(scope_name, scope_name_size, "%s_%d",
+                      scope_type_names[scope_type], scope->scope_id);
     }
   }
 
@@ -113,7 +113,7 @@ rasqal_new_query_scope(rasqal_query* query, int scope_type, rasqal_query_scope* 
     scope_name_size = 20; /* "SCOPE_" + digits + \0 */
     scope_name = RASQAL_MALLOC(char*, scope_name_size);
     if(scope_name) {
-      snprintf(scope_name, scope_name_size, "SCOPE_%d", scope->scope_id);
+      raptor_snprintf(scope_name, scope_name_size, "SCOPE_%d", scope->scope_id);
       scope->scope_name = scope_name;
     }
   }

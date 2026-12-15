@@ -1799,58 +1799,56 @@ sparql_token_print(rasqal_world* world, int token, YYSTYPE *lval)
     case INTEGER_LITERAL:
     case INTEGER_POSITIVE_LITERAL:
     case INTEGER_NEGATIVE_LITERAL:
-      snprintf(buffer, ST_BUFFER_LEN, "INTEGER_LITERAL(%d)", lval->literal->value.integer);
+      raptor_snprintf(buffer, ST_BUFFER_LEN, "INTEGER_LITERAL(%d)", lval->literal->value.integer);
       return buffer;
 
     case DOUBLE_LITERAL:
     case DOUBLE_POSITIVE_LITERAL:
     case DOUBLE_NEGATIVE_LITERAL:
-      snprintf(buffer, ST_BUFFER_LEN, "DOUBLE_LITERAL(%g)", lval->floating);
+      raptor_snprintf(buffer, ST_BUFFER_LEN, "DOUBLE_LITERAL(%g)", lval->floating);
       return buffer;
 
     case STRING:
-      snprintf(buffer, ST_BUFFER_LEN, "STRING(\"%s\")", lval->name);
+      raptor_snprintf(buffer, ST_BUFFER_LEN, "STRING(\"%s\")", lval->name);
       return buffer;
 
     case BOOLEAN_LITERAL:
       return (lval->literal->value.integer ? "BOOLEAN_LITERAL(true)" : "BOOLEAN_LITERAL(false)");
 
     case URI_LITERAL:
-      snprintf(buffer, ST_BUFFER_LEN, "URI_LITERAL(%s)",
-               raptor_uri_as_string(lval->uri)
-              );
+      raptor_snprintf(buffer, ST_BUFFER_LEN, "URI_LITERAL(%s)",
+                      raptor_uri_as_string(lval->uri));
       return buffer;
 
     case QNAME_LITERAL:
-      snprintf(buffer, ST_BUFFER_LEN, "QNAME_LITERAL(%s)", lval->name);
+      raptor_snprintf(buffer, ST_BUFFER_LEN, "QNAME_LITERAL(%s)", lval->name);
       return buffer;
 
     case URI_LITERAL_BRACE:
-      snprintf(buffer, ST_BUFFER_LEN, "URI_LITERAL_BRACE(%s)",
-               raptor_uri_as_string(lval->uri)
-              );
+      raptor_snprintf(buffer, ST_BUFFER_LEN, "URI_LITERAL_BRACE(%s)",
+                      raptor_uri_as_string(lval->uri));
       return buffer;
 
     case QNAME_LITERAL_BRACE:
-      snprintf(buffer, ST_BUFFER_LEN, "QNAME_LITERAL_BRACE(%s)", lval->name);
+      raptor_snprintf(buffer, ST_BUFFER_LEN, "QNAME_LITERAL_BRACE(%s)", lval->name);
       return buffer;
 
     case IDENTIFIER:
-      snprintf(buffer, ST_BUFFER_LEN, "IDENTIFIER(%s)", lval->name);
+      raptor_snprintf(buffer, ST_BUFFER_LEN, "IDENTIFIER(%s)", lval->name);
       return buffer;
 
     case BLANK_LITERAL:
-      snprintf(buffer, ST_BUFFER_LEN, "BLANK_LITERAL(%s)", lval->name);
+      raptor_snprintf(buffer, ST_BUFFER_LEN, "BLANK_LITERAL(%s)", lval->name);
       return buffer;
 
     case DECIMAL_LITERAL:
     case DECIMAL_POSITIVE_LITERAL:
     case DECIMAL_NEGATIVE_LITERAL:
-      snprintf(buffer, ST_BUFFER_LEN, "DECIMAL_LITERAL(%s)", lval->literal->string);
+      raptor_snprintf(buffer, ST_BUFFER_LEN, "DECIMAL_LITERAL(%s)", lval->literal->string);
       return buffer;
 
     case LANGTAG:
-      snprintf(buffer, ST_BUFFER_LEN, "LANGTAG(%s)", lval->name);
+      raptor_snprintf(buffer, ST_BUFFER_LEN, "LANGTAG(%s)", lval->name);
       return buffer;
 
     case HATHAT:

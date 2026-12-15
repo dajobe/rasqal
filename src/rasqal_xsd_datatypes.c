@@ -365,8 +365,8 @@ rasqal_xsd_format_integer(int i, size_t *len_p)
   string = RASQAL_MALLOC(unsigned char*, INTEGER_BUFFER_SIZE + 1);
   if(!string)
     return NULL;
-  /* snprintf() takes as length the buffer size including NUL */
-  snprintf(RASQAL_GOOD_CAST(char*, string), INTEGER_BUFFER_SIZE + 1, "%d", i);
+  /* raptor_snprintf() takes as length the buffer size including NUL */
+  raptor_snprintf(RASQAL_GOOD_CAST(char*, string), INTEGER_BUFFER_SIZE + 1, "%d", i);
   if(len_p)
     *len_p = strlen(RASQAL_GOOD_CAST(const char*, string));
 
@@ -393,9 +393,9 @@ rasqal_xsd_format_float(float f, size_t *len_p)
   string = RASQAL_MALLOC(unsigned char*, FLOAT_BUFFER_SIZE + 1);
   if(!string)
     return NULL;
-  /* snprintf() takes as length the buffer size including NUL */
+  /* raptor_snprintf() takes as length the buffer size including NUL */
   /* FIXME: %1g may not be the nearest to XSD xsd:float canonical format */
-  snprintf(RASQAL_GOOD_CAST(char*, string), FLOAT_BUFFER_SIZE + 1, "%1g", (double)f);
+  raptor_snprintf(RASQAL_GOOD_CAST(char*, string), FLOAT_BUFFER_SIZE + 1, "%1g", (double)f);
   if(len_p)
     *len_p = strlen(RASQAL_GOOD_CAST(const char*, string));
 
@@ -443,7 +443,7 @@ rasqal_xsd_format_double(double d, size_t *len_p)
     return buf;
   }
 
-  snprintf(tmp, sizeof(tmp), "%1.14E", d);
+  raptor_snprintf(tmp, sizeof(tmp), "%1.14E", d);
 
   p = strchr(tmp, 'E');
   if(!p)
