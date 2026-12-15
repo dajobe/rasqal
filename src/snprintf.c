@@ -40,6 +40,8 @@
 #include "rasqal_internal.h"
 
 
+#ifndef STANDALONE
+
 static const char digits[] = "0123456789abcdefghijklmnopqrstuvwxyz";
 
 /**
@@ -94,15 +96,52 @@ rasqal_format_integer(char* buffer, size_t bufsize, int integer,
     value = RASQAL_GOOD_CAST(unsigned int, integer);
 
   p = &buffer[len];
-  *p-- = '\0';
-  while(value  > 0 && p >= buffer) {
-    *p-- = digits[value % base];
+  *p = '\0';
+  do {
+    *--p = digits[value % base];
     value /= base;
-  }
-  while(p >= buffer)
-    *p-- = padding;
+  } while(value > 0);
+  while(p > buffer)
+    *--p = padding;
   if(integer < 0)
     *buffer = '-';
 
   return len;
 }
+
+#else
+
+int
+main(void)
+{
+  static const struct {
+    int value;
+    int width;
+    char padding;
+    const char* expected;
+  } tests[] = {
+    { 0, -1, '\0', "0" },
+    { 0, 0, '\0', "0" },
+    { 0, 3, '\0', "  0" },
+    { 0, 3, '0', "000" },
+    { 42, 0, '\0', "42" },
+    { -42, 0, '\0', "-42" }
+  };
+  size_t i;
+  int failures = 0;
+
+  for(i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+    char buffer[16] = "";
+    size_t len = rasqal_format_integer(buffer, sizeof(buffer), tests[i].value,
+                                       tests[i].width, tests[i].padding);
+    if(len != strlen(tests[i].expected) || strcmp(buffer, tests[i].expected)) {
+      fprintf(stderr, "Formatting %d with width %d gave '%s', expected '%s'\n",
+              tests[i].value, tests[i].width, buffer, tests[i].expected);
+      failures++;
+    }
+  }
+
+  return failures;
+}
+
+#endif

@@ -40,6 +40,7 @@ TESTS_ENVIRONMENT= \
 TESTS=rasqal_algebra_test$(EXEEXT) \
 rasqal_expr_test$(EXEEXT)	\
 rasqal_expr_exists_test$(EXEEXT) strcasecmp_test$(EXEEXT) \
+snprintf_test$(EXEEXT) \
 rasqal_decimal_test$(EXEEXT) rasqal_datetime_test$(EXEEXT)	\
 rasqal_variable_test$(EXEEXT) rasqal_rowsource_empty_test$(EXEEXT) \
 rasqal_rowsource_exists_test$(EXEEXT) \
@@ -263,6 +264,10 @@ rasqal_expr_exists_test_LDADD = librasqal.la
 strcasecmp_test_SOURCES = strcasecmp.c
 strcasecmp_test_CPPFLAGS = -DSTANDALONE
 strcasecmp_test_LDADD = librasqal.la
+
+snprintf_test_SOURCES = snprintf.c
+snprintf_test_CPPFLAGS = -DSTANDALONE
+snprintf_test_LDADD = librasqal.la
 
 rasqal_query_test_SOURCES = rasqal_query_test.c
 rasqal_query_test_CPPFLAGS = -DSTANDALONE
