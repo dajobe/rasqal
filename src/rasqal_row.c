@@ -651,8 +651,10 @@ rasqal_row_expand_size(rasqal_row *row, int size)
   nvalues = RASQAL_CALLOC(rasqal_literal**, RASQAL_GOOD_CAST(size_t, size), sizeof(rasqal_literal*));
   if(!nvalues)
     return 1;
-  memcpy(nvalues, row->values, RASQAL_GOOD_CAST(size_t, sizeof(rasqal_literal*) * RASQAL_GOOD_CAST(size_t, row->size)));
-  RASQAL_FREE(array, row->values);
+  if(row->values) {
+    memcpy(nvalues, row->values, RASQAL_GOOD_CAST(size_t, sizeof(rasqal_literal*) * RASQAL_GOOD_CAST(size_t, row->size)));
+    RASQAL_FREE(array, row->values);
+  }
   row->values = nvalues;
   
   row->size = size;

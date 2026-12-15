@@ -675,7 +675,9 @@ rasqal_sparql_xml_sax2_start_element_handler(void *user_data,
       break;
       
     case STATE_binding:
-      con->result_offset = rasqal_rowsource_get_variable_offset_by_name(con->rowsource, RASQAL_GOOD_CAST(const unsigned char*, con->name));
+      con->result_offset = -1;
+      if(con->name)
+        con->result_offset = rasqal_rowsource_get_variable_offset_by_name(con->rowsource, RASQAL_GOOD_CAST(const unsigned char*, con->name));
       break;
       
     case STATE_sparql:
@@ -790,16 +792,18 @@ rasqal_sparql_xml_sax2_end_element_handler(void *user_data,
         char* language_str=NULL;
 
         lvalue = RASQAL_MALLOC(unsigned char*, value_len + 1);
-        if(!value_len)
-          *lvalue = '\0';
-        else
-          memcpy(lvalue, value, value_len + 1);
+        if(!lvalue)
+          break;
+        if(value_len)
+          memcpy(lvalue, value, value_len);
+        lvalue[value_len] = '\0';
         if(con->datatype)
           datatype_uri = raptor_new_uri(con->world->raptor_world_ptr, RASQAL_GOOD_CAST(const unsigned char*, con->datatype));
         if(con->language) {
           size_t language_len = strlen(con->language);
           language_str = RASQAL_MALLOC(char*, language_len + 1);
-          memcpy(language_str, con->language, language_len + 1);
+          if(language_str)
+            memcpy(language_str, con->language, language_len + 1);
         }
         l = rasqal_new_string_literal_node(con->world, lvalue, language_str,
                                            datatype_uri);
@@ -815,7 +819,11 @@ rasqal_sparql_xml_sax2_end_element_handler(void *user_data,
         rasqal_literal* l;
         unsigned char* lvalue;
         lvalue = RASQAL_MALLOC(unsigned char*, value_len + 1);
-        memcpy(lvalue, value, value_len + 1);
+        if(!lvalue)
+          break;
+        if(value_len)
+          memcpy(lvalue, value, value_len);
+        lvalue[value_len] = '\0';
         l = rasqal_new_simple_literal(con->world, RASQAL_LITERAL_BLANK, lvalue);
         rasqal_row_set_value_at(con->row, con->result_offset, l);
         rasqal_free_literal(l);
@@ -828,7 +836,11 @@ rasqal_sparql_xml_sax2_end_element_handler(void *user_data,
       if(1) {
         raptor_uri* uri;
         rasqal_literal* l;
+        if(!value)
+          break;
         uri = raptor_new_uri(con->world->raptor_world_ptr, RASQAL_GOOD_CAST(const unsigned char*, value));
+        if(!uri)
+          break;
         l = rasqal_new_uri_literal(con->world, uri);
         rasqal_row_set_value_at(con->row, con->result_offset, l);
         rasqal_free_literal(l);
@@ -854,6 +866,13 @@ rasqal_sparql_xml_sax2_end_element_handler(void *user_data,
     default:
       break;
   }
+
+  /* These point into the attributes of an element that is about to
+   * be freed, so they must not be used by an enclosing element's end.
+   */
+  con->name = NULL;
+  con->datatype = NULL;
+  con->language = NULL;
 
   if(con->sb) {
     raptor_free_stringbuffer(con->sb);
@@ -924,7 +943,18 @@ rasqal_rowsource_sparql_xml_process(rasqal_rowsource_sparql_xml_context* con)
        raptor_sequence_size(con->results_sequence) > 0)
       break;
   }
-  
+
+  if(con->failed) {
+    /* Discard the rows read so far: each holds a reference to this
+     * rowsource, which could otherwise never be freed.
+     */
+    while(raptor_sequence_size(con->results_sequence) > 0)
+      rasqal_free_row((rasqal_row*)raptor_sequence_unshift(con->results_sequence));
+    if(con->row) {
+      rasqal_free_row(con->row);
+      con->row = NULL;
+    }
+  }
 }
 
 

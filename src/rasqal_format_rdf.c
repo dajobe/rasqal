@@ -680,7 +680,7 @@ rasqal_rowsource_rdf_process(rasqal_rowsource_rdf_context* con)
 #endif
 
       /* save row[?var] = ?val */
-      if(1) {
+      if(var_literal && value_literal) {
         const unsigned char* name;
         int offset;
         name = rasqal_literal_as_string(var_literal);

@@ -525,12 +525,14 @@ rasqal_rowsource_get_variable_offset_by_name(rasqal_rowsource *rowsource,
 
   rasqal_rowsource_ensure_variables(rowsource);
 
-  if(!rowsource->variables_sequence)
+  if(!rowsource->variables_sequence || !name)
     return -1;
   
   for(i=0; i < raptor_sequence_size(rowsource->variables_sequence); i++) {
     rasqal_variable* v;
     v = (rasqal_variable*)raptor_sequence_get_at(rowsource->variables_sequence, i);
+    if(!v || !v->name)
+      continue;
     if(!strcmp(RASQAL_GOOD_CAST(const char*, v->name),
                RASQAL_GOOD_CAST(const char*, name))) {
       offset = i;
