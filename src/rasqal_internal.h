@@ -1370,6 +1370,15 @@ unsigned char* rasqal_world_generate_bnodeid(rasqal_world* world, unsigned char 
 int rasqal_world_reset_now(rasqal_world* world);
 struct timeval* rasqal_world_get_now_timeval(rasqal_world* world);
 
+/* Repeated small joins are quadratic in Raptor 2.0.15 and 2.0.16.
+ * https://github.com/dajobe/raptor/issues/140
+ */
+#if RASQAL_RAPTOR_VERSION < 20017
+int rasqal_sequence_join(raptor_sequence* dest, raptor_sequence* src);
+#else
+#define rasqal_sequence_join raptor_sequence_join
+#endif
+
 
 typedef enum {
   /* Warnings in 0..100 range.  Warn if LEVEL < world->warning_level */

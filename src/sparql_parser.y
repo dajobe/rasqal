@@ -1628,7 +1628,7 @@ ModifyTemplateList: ModifyTemplateList ModifyTemplate
   $$ = $1;
 
   if($2) {
-    if(raptor_sequence_join($$, $2)) {
+    if(rasqal_sequence_join($$, $2)) {
       raptor_free_sequence($2);
       raptor_free_sequence($$);
       $$ = NULL;
@@ -3836,7 +3836,7 @@ ConstructTriplesList: ConstructTriplesList '.' TriplesSameSubject
       $$ = $3->triples;
       $3->triples = NULL;
     } else if($3->triples) {
-      if(raptor_sequence_join($$, $3->triples)) {
+      if(rasqal_sequence_join($$, $3->triples)) {
         rasqal_free_formula($3);
         raptor_free_sequence($$);
         $$ = NULL;
@@ -4222,7 +4222,7 @@ Collection: '(' GraphNodeListNotEmpty ')'
 
     /* Move existing formula triples */
     if(f->triples)
-      if(raptor_sequence_join($$->triples, f->triples))
+      if(rasqal_sequence_join($$->triples, f->triples))
         YYERR_MSG_GOTO(err_Collection, "Collection: sequence join failed");
 
     /* add new triples we needed */

@@ -1138,7 +1138,7 @@ rasqal_new_basic_graph_pattern_from_formula(rasqal_query* query,
     /* Move formula triples to end of main triples sequence */
     triple_pattern_size = raptor_sequence_size(formula_triples);
 
-    if(raptor_sequence_join(triples, formula_triples)) {
+    if(rasqal_sequence_join(triples, formula_triples)) {
       rasqal_free_formula(formula);
       return NULL;
     }
@@ -1383,7 +1383,7 @@ rasqal_new_basic_graph_pattern_from_triples(rasqal_query* query,
     /* Move triples to end of graph triples sequence */
     triple_pattern_size = raptor_sequence_size(triples);
 
-    if(raptor_sequence_join(graph_triples, triples)) {
+    if(rasqal_sequence_join(graph_triples, triples)) {
       raptor_free_sequence(triples);
       return NULL;
     }

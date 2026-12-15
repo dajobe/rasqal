@@ -1093,6 +1093,36 @@ rasqal_world_get_now_timeval(rasqal_world* world)
 }
 
 
+#if RASQAL_RAPTOR_VERSION < 20017
+/*
+ * rasqal_sequence_join:
+ * @dest: destination sequence
+ * @src: source sequence
+ *
+ * INTERNAL - Move all items from @src to the end of @dest
+ *
+ * Unlike raptor_sequence_join(), which grows @dest to the exact size
+ * needed on each call, this grows @dest geometrically so repeatedly
+ * appending to the same sequence takes linear time overall.
+ *
+ * On failure the failed item is freed by the @dest free handler, the
+ * items already moved stay in @dest and the rest stay in @src.
+ *
+ * Return value: non-0 on failure
+ */
+int
+rasqal_sequence_join(raptor_sequence* dest, raptor_sequence* src)
+{
+  while(raptor_sequence_size(src) > 0) {
+    if(raptor_sequence_push(dest, raptor_sequence_unshift(src)))
+      return 1;
+  }
+
+  return 0;
+}
+#endif
+
+
 /**
  * rasqal_world_set_warning_level:
  * @world: world
