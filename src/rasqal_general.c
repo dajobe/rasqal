@@ -831,8 +831,15 @@ rasqal_escaped_name_to_utf8_string(const unsigned char *src, size_t len,
           break;
         }
           
-        dest += raptor_unicode_utf8_string_put_char(unichar, dest,
-                                                    RASQAL_GOOD_CAST(size_t, endp - dest));
+        n = raptor_unicode_utf8_string_put_char(unichar, dest,
+                                                RASQAL_GOOD_CAST(size_t, endp - dest));
+        if(n < 0) {
+          if(error_handler)
+            error_handler(error_data, "Illegal Unicode character with code point #x%lX.", unichar);
+          RASQAL_FREE(char*, result);
+          return NULL;
+        }
+        dest += n;
         break;
 
       default:

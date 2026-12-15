@@ -653,6 +653,16 @@ EXPONENT [eE][+-]?[0-9]+
                 sparql_syntax_error(rq, "End of file in middle of ''' literal");
 }
 
+<LITERAL,LITERAL2><<EOF>>	{
+                BEGIN(INITIAL);
+                sparql_syntax_error(rq, "End of file in middle of long string literal");
+                if(rqe->sb) {
+                  raptor_free_stringbuffer(rqe->sb);
+                  rqe->sb = NULL;
+                }
+                yyterminate();
+}
+
 
 
 [Tt][Rr][Uu][Ee]	{ yylval->literal = rasqal_new_boolean_literal(rq->world, 1);
@@ -876,6 +886,13 @@ sparql_copy_qname(rasqal_query *rq, const unsigned char *text, size_t len)
   }
 
   p = RASQAL_GOOD_CAST(unsigned char*, strchr(RASQAL_GOOD_CAST(const char*, s), ':'));
+  if(!p) {
+    /* A malformed escape can consume the ':' during decoding */
+    sparql_syntax_error(rq, "Invalid SPARQL QName \"%s\"", s);
+    RASQAL_FREE(char*, s);
+    return NULL;
+  }
+
   if(!rasqal_sparql_name_check(s, p-s, SPARQL_NAME_CHECK_PREFIX))
     sparql_syntax_error(rq, "Invalid SPARQL prefix name \"%s\"", s);
   if(!rasqal_sparql_name_check(p+1, dest_len-((p+1)-s), SPARQL_NAME_CHECK_NCNAME))
@@ -887,6 +904,7 @@ sparql_copy_qname(rasqal_query *rq, const unsigned char *text, size_t len)
 #else /* not */
   if(!rq->namespaces) {
     sparql_syntax_error(rq, "SPARQL syntax error - no namespaces declared");
+    RASQAL_FREE(char*, s);
     return NULL;
   }
   
@@ -1051,7 +1069,16 @@ sparql_stringbuffer_append_sparql_string(rasqal_query* rq,
           return 1;
         }
           
-        d += raptor_unicode_utf8_string_put_char(unichar, d, len - (d - string));
+        n = raptor_unicode_utf8_string_put_char(unichar, d,
+                                                len - (d - string));
+        if(n < 0) {
+          sparql_syntax_error(rq,
+                              "Bad SPARQL string Unicode character with code point #x%lX.",
+                              unichar);
+          RASQAL_FREE(char*, string);
+          return 1;
+        }
+        d += n;
 
       } else {
         /* Ignore \x where x isn't the one of: \n \r \t \\ (delim) \u \U */

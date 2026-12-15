@@ -958,15 +958,26 @@ SelectTerm: Var
   if(!sparql->sparql11_query) {
     sparql_syntax_error(rq,
                         "SELECT ( expression ) AS Variable can only be used with SPARQL 1.1");
+    if($2)
+      rasqal_free_expression($2);
+    if($4)
+      rasqal_free_variable($4);
     YYERROR;
   } else if($2 && $4) {
     if(rasqal_expression_mentions_variable($2, $4)) {
       sparql_query_error_full(rq,
                               "Expression in SELECT ( expression ) AS %s contains the variable name '%s'",
                               $4->name, $4->name);
+      rasqal_free_expression($2);
+      rasqal_free_variable($4);
       YYERROR;
     } else {
       $$ = $4;
+      /* The same variable may be assigned twice; that is reported
+       * later but the earlier expression must not be lost
+       */
+      if($$->expression)
+        rasqal_free_expression($$->expression);
       $$->expression = $2;
     }
 
@@ -2482,6 +2493,8 @@ GroupCondition: BuiltInCall
                               $3->name, $3->name);
     } else {
       /* Expression AS Variable */
+      if($3->expression)
+        rasqal_free_expression($3->expression);
       $3->expression = $$;
       $$ = NULL;
       
@@ -2815,13 +2828,16 @@ DataBlockRowListOpt: DataBlockRowList
 DataBlockRowList: DataBlockRowList DataBlockRow
 {
   $$ = $1;
+  if(!$2) {
+    raptor_free_sequence($$);
+    $$ = NULL;
+    YYERROR_MSG("DataBlockRowList 1: no row");
+  }
+  $2->offset = raptor_sequence_size($$);
   if(raptor_sequence_push($$, $2)) {
     raptor_free_sequence($$);
     $$ = NULL;
     YYERROR_MSG("DataBlockRowList 1: sequence push failed");
-  } else {
-    int size = raptor_sequence_size($$);
-    $2->offset = size-1;
   }
 }
 | DataBlockRow
@@ -2876,7 +2892,10 @@ DataBlockRow: '(' DataBlockValueList ')'
 }
 | '(' ')'
 {
-  $$ = NULL;
+  /* A row with no values; only valid when there are no variables */
+  $$ = rasqal_new_row_for_size(rq->world, 0);
+  if(!$$)
+    YYERROR_MSG("DataBlockRow: cannot create empty row");
 }
 ;
 
@@ -2940,14 +2959,25 @@ RDFLiteral: STRING
 }
 | NumericLiteral HATHAT IRIref
 {
-  if($1) {
+  $$ = NULL;
+  if($1 && $1->string) {
     raptor_uri* dt_uri = raptor_uri_copy(rasqal_literal_as_uri($3));
-    const unsigned char *str = $1->string;
-    $1->string = NULL;
+    size_t len = strlen(RASQAL_GOOD_CAST(const char*, $1->string));
+    unsigned char *str;
 
-    $$ = rasqal_new_string_literal(rq->world, str,
-                                   NULL /* language */,
-                                   dt_uri, NULL /* dt_qname */);
+    /* Copy the lexical form: a decimal literal's string is owned by
+     * its decimal value and cannot be moved to the new literal.
+     */
+    str = RASQAL_MALLOC(unsigned char*, len + 1);
+    if(str) {
+      memcpy(str, $1->string, len);
+      str[len] = '\0';
+
+      $$ = rasqal_new_string_literal(rq->world, str,
+                                     NULL /* language */,
+                                     dt_uri, NULL /* dt_qname */);
+    } else if(dt_uri)
+      raptor_free_uri(dt_uri);
   }
   rasqal_free_literal($3);
   rasqal_free_literal($1);
@@ -3511,6 +3541,26 @@ DataBlockValueListOpt: DataBlockValueList
 InlineDataFull: '(' VarListOpt ')' '{' DataBlockRowListOpt '}' 
 {
   if($2) {
+    if($5) {
+      int vars_size = raptor_sequence_size($2);
+      int rows_size = raptor_sequence_size($5);
+      int i;
+
+      /* Every row must have one value per variable */
+      for(i = 0; i < rows_size; i++) {
+        rasqal_row* row = (rasqal_row*)raptor_sequence_get_at($5, i);
+        if(!row || row->size != vars_size) {
+          sparql_syntax_error(rq,
+                              "VALUES row %d has %d values but there are %d variables",
+                              i + 1, row ? row->size : 0, vars_size);
+          raptor_free_sequence($2);
+          raptor_free_sequence($5);
+          $$ = NULL;
+          YYERROR;
+        }
+      }
+    }
+
     $$ = rasqal_new_bindings(rq, $2, $5);
     if(!$$)
       YYERROR_MSG("InlineDataFull: cannot create bindings");
@@ -4443,9 +4493,9 @@ VarName: IDENTIFIER
 {
   $$ = rasqal_variables_table_add2(rq->vars_table,
                                    RASQAL_VARIABLE_TYPE_NORMAL, $1, 0, NULL);
+  RASQAL_FREE(char*, $1);
   if(!$$)
     YYERROR_MSG("VarName: cannot create var");
-  RASQAL_FREE(char*, $1);
 }
 ;
 
@@ -5918,6 +5968,12 @@ sparql_parse(rasqal_query* rq)
 
   sparql_lexer_lex_destroy(rqe->scanner);
   rqe->scanner_set = 0;
+
+  /* An unterminated long string leaves its buffer behind */
+  if(rqe->sb) {
+    raptor_free_stringbuffer(rqe->sb);
+    rqe->sb = NULL;
+  }
 
   /* Parsing failed */
   if(rq->failed)
