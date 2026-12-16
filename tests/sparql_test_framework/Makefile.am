@@ -54,6 +54,7 @@ RUNNER_MODULES = \
 	runners/test_execution_handlers.py \
 	runners/orchestrator.py \
 	runners/query_executor.py \
+	runners/rdf_results.py \
 	runners/result_comparer.py \
 	runners/result_processor.py \
 	runners/sparql.py \

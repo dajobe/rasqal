@@ -268,6 +268,9 @@ class TestConfigBuilder:
         result_file = self.path_resolver.resolve_path(
             self.extractor.get_obj_val(entry_uri_full, f"<{Namespaces.MF}result>")
         )
+        # Legacy DAWG manifests declare mf:result without an explicit rdf:type.
+        if not query_type and result_file:
+            query_type = TestType.QUERY_EVALUATION_TEST.value
 
         return TestConfig(
             name=metadata["name"],

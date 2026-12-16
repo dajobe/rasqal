@@ -943,9 +943,10 @@ def run_single_test(
             # Handle case where roqet doesn't include variables that should be unbound
             from .xml_processor import normalize_expected_variables
 
-            expected_content = normalize_expected_variables(
-                expected_content, query_result.content
-            )
+            if query_result.format == "xml":
+                expected_content = normalize_expected_variables(
+                    expected_content, query_result.content
+                )
 
             # Compare results
             comparison_result = comparer.compare_results(
@@ -1307,9 +1308,10 @@ Examples:
                 # but not actually bound by triple patterns
                 from .xml_processor import normalize_expected_variables
 
-                expected_content = normalize_expected_variables(
-                    expected_content, query_result.content
-                )
+                if query_result.format == "xml":
+                    expected_content = normalize_expected_variables(
+                        expected_content, query_result.content
+                    )
 
                 # Compare results
                 comparison_result = comparer.compare_results(

@@ -21,12 +21,13 @@ complete terms and further detail along with the license texts for
 the licenses in COPYING.LIB, COPYING and LICENSE-2.0.txt respectively.
 """
 
+import json
 import logging
-import subprocess
 from pathlib import Path
-from typing import Optional, Dict, Any
+from typing import Optional
 
 from ..config import TestConfig
+from .rdf_results import RDF_FORMATS, equivalent, json_rows, rdf_rows, same_bindings, triples
 from ..utils import run_command, find_tool
 
 
@@ -78,6 +79,15 @@ class ResultComparer:
             if result_type == "graph":
                 return self.compare_graph_results(actual, expected, config)
             elif result_type == "bindings":
+                path = config.result_file
+                if path and path.suffix in RDF_FORMATS:
+                    match = same_bindings(rdf_rows(actual), rdf_rows(expected, path))
+                    return ComparisonResult(
+                        match, None if match else self._generate_simple_diff(actual, expected),
+                        comparison_method="rdf-bindings",
+                    )
+                if path and path.suffix == ".srj":
+                    return self.compare_srj_results(actual, expected, config)
                 # Check if the content is in SRX format
                 if actual.strip().startswith("<?xml") or expected.strip().startswith(
                     "<?xml"
@@ -86,6 +96,9 @@ class ResultComparer:
                 else:
                     return self.compare_bindings_results(actual, expected, config)
             elif result_type == "boolean":
+                if config.result_file and config.result_file.suffix == ".srj":
+                    actual = json.loads(actual)["boolean"]
+                    expected = json.loads(expected)["boolean"]
                 return self.compare_boolean_results(actual, expected)
             elif result_type == "srj":
                 return self.compare_srj_results(actual, expected, config)
@@ -106,13 +119,19 @@ class ResultComparer:
     ) -> ComparisonResult:
         """Compare graph results (N-Triples, Turtle, etc.)."""
         if self.use_rasqal_compare and self.rasqal_compare_path:
-            return self._compare_with_rasqal_compare(actual, expected, config)
-        else:
-            return self._compare_graphs_textually(actual, expected)
+            result = self._compare_with_rasqal_compare(actual, expected, config)
+            if result is not None:
+                return result
+        source = config.result_file if isinstance(config.result_file, Path) else None
+        match = equivalent(triples(actual), triples(expected, source))
+        return ComparisonResult(
+            match, None if match else self._generate_simple_diff(actual, expected),
+            comparison_method="rdf",
+        )
 
     def _compare_with_rasqal_compare(
         self, actual: str, expected: str, config: TestConfig
-    ) -> ComparisonResult:
+    ) -> Optional[ComparisonResult]:
         """Compare graphs using rasqal-compare tool."""
         try:
             # Create temporary files for comparison
@@ -142,35 +161,9 @@ class ResultComparer:
 
         except Exception as e:
             self.logger.warning(
-                f"rasqal-compare failed, falling back to textual comparison: {e}"
+                f"rasqal-compare failed, falling back to RDF comparison: {e}"
             )
-            return self._compare_graphs_textually(actual, expected)
-
-    def _compare_graphs_textually(self, actual: str, expected: str) -> ComparisonResult:
-        """Compare graphs using textual comparison."""
-        # Normalize whitespace and sort lines for comparison
-        actual_normalized = self._normalize_graph_content(actual)
-        expected_normalized = self._normalize_graph_content(expected)
-
-        is_match = actual_normalized == expected_normalized
-
-        if is_match:
-            return ComparisonResult(is_match=True, comparison_method="textual")
-        else:
-            # Generate simple diff output
-            diff_output = self._generate_simple_diff(
-                actual_normalized, expected_normalized
-            )
-            return ComparisonResult(
-                is_match=False, diff_output=diff_output, comparison_method="textual"
-            )
-
-    def _normalize_graph_content(self, content: str) -> str:
-        """Normalize graph content for comparison."""
-        # Split into lines, strip whitespace, filter empty lines, and sort
-        lines = [line.strip() for line in content.splitlines() if line.strip()]
-        lines.sort()
-        return "\n".join(lines)
+            return None
 
     def _generate_simple_diff(self, actual: str, expected: str) -> str:
         """Generate simple diff output for debugging."""
@@ -250,19 +243,11 @@ class ResultComparer:
     ) -> ComparisonResult:
         """Compare SRJ results."""
         try:
-            # Parse and normalize SRJ content
-            actual_normalized = self._normalize_srj_content(actual)
-            expected_normalized = self._normalize_srj_content(expected)
-
-            is_match = actual_normalized == expected_normalized
-
-            if is_match:
+            if same_bindings(json_rows(actual), json_rows(expected)):
                 return ComparisonResult(is_match=True, comparison_method="srj")
             else:
                 # Generate diff output
-                diff_output = self._generate_srj_diff(
-                    actual_normalized, expected_normalized
-                )
+                diff_output = self._generate_srj_diff(actual, expected)
                 return ComparisonResult(
                     is_match=False, diff_output=diff_output, comparison_method="srj"
                 )
@@ -328,14 +313,6 @@ class ResultComparer:
                 error_message=f"Error comparing SRX results: {e}",
                 comparison_method="srx",
             )
-
-    def _normalize_srj_content(self, content: str) -> str:
-        """Normalize SRJ content for comparison."""
-        # For SRJ, we'll do a simple text normalization
-        # In a more sophisticated implementation, this could parse JSON and normalize
-        lines = [line.strip() for line in content.splitlines() if line.strip()]
-        lines.sort()
-        return "\n".join(lines)
 
     def _normalize_srx_content(self, content: str) -> str:
         """Normalize SRX content for comparison."""

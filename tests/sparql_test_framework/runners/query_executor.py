@@ -21,12 +21,17 @@ complete terms and further detail along with the license texts for
 the licenses in COPYING.LIB, COPYING and LICENSE-2.0.txt respectively.
 """
 
+import csv
+import io
+import json
 import logging
+import xml.etree.ElementTree as ET
 import re
 from pathlib import Path
 from typing import List, Optional, Dict, Any
 
 from ..config import TestConfig
+from .rdf_results import RDF_FORMATS, rdf_rows, triples
 from ..utils import run_command, find_tool
 
 
@@ -122,11 +127,10 @@ class QueryExecutor:
             # Add result format - use provided format or default based on query type
             if result_format:
                 args.extend(["-r", result_format])
-            else:
-                # Fallback to default formats based on query type
-                if query_type.is_construct or query_type.is_describe:
-                    args.extend(["-r", "turtle"])
-                elif query_type.is_select:
+            # Leave graph queries at roqet's N-Triples default. Turtle can
+            # abbreviate typed literals and change their lexical forms.
+            elif not (query_type.is_construct or query_type.is_describe):
+                if query_type.is_select:
                     args.extend(["-r", "csv"])
                 elif query_type.is_ask:
                     args.extend(["-r", "srj"])
@@ -147,8 +151,7 @@ class QueryExecutor:
         if returncode not in [0, 2]:
             raise RuntimeError(f"roqet failed with exit code {returncode}: {stderr}")
 
-        # Count triples in result
-        triple_count = len([line for line in stdout.splitlines() if line.strip()])
+        triple_count = len(triples(stdout))
 
         # Add metadata about warnings and exit code
         metadata = {
@@ -179,8 +182,8 @@ class QueryExecutor:
         if returncode not in [0, 2]:
             raise RuntimeError(f"roqet failed with exit code {returncode}: {stderr}")
 
-        # Parse boolean result from SRJ output
-        boolean_value = self._parse_ask_result(stdout)
+        # Parse-only syntax checks produce no result document.
+        boolean_value = None if "-n" in args else self._parse_ask_result(stdout)
 
         # Add metadata about warnings and exit code
         metadata = {
@@ -258,12 +261,14 @@ class QueryExecutor:
             return "csv"  # Default format
 
         # Check file extension first
-        if config.result_file.suffix == ".ttl":
+        if config.result_file.suffix in RDF_FORMATS:
             return "turtle"
         elif config.result_file.suffix == ".srx":
             return "xml"
         elif config.result_file.suffix == ".srj":
             return "srj"
+        elif config.result_file.suffix == ".tsv":
+            return "tsv"
 
         # Read first few lines to detect format
         try:
@@ -308,14 +313,7 @@ class QueryExecutor:
 
     def _parse_ask_result(self, srj_output: str) -> bool:
         """Parse boolean result from SRJ output."""
-        # Simple parsing - look for "boolean" field in JSON
-        if '"boolean": true' in srj_output:
-            return True
-        elif '"boolean": false' in srj_output:
-            return False
-        else:
-            self.logger.warning("Could not parse boolean result from SRJ output")
-            return False
+        return json.loads(srj_output)["boolean"]
 
     def _extract_variables_from_query(self, query_content: str) -> List[str]:
         """Extract variable names from SELECT query."""
@@ -333,25 +331,18 @@ class QueryExecutor:
 
     def _count_bindings(self, output: str, format: str) -> int:
         """Count the number of bindings in the result."""
+        if not output.strip():
+            return 0
+        if format == "turtle":
+            return len(rdf_rows(output)[1])
         if format == "srj":
-            # Count bindings in SRJ output - look for actual binding objects
-            try:
-                # Try to parse as JSON first
-                import json
-
-                data = json.loads(output)
-                if "results" in data and "bindings" in data["results"]:
-                    return len(data["results"]["bindings"])
-            except:
-                pass
-            # Fallback: count lines with "bindings" in SRJ output
-            return len([line for line in output.splitlines() if '"bindings"' in line])
-        elif format == "csv":
-            # Count non-header lines in CSV output
-            lines = output.splitlines()
-            if len(lines) <= 1:  # Only header or empty
-                return 0
-            return len(lines) - 1  # Subtract header
-        else:
-            # Default: count non-empty lines
-            return len([line for line in output.splitlines() if line.strip()])
+            return len(json.loads(output)["results"]["bindings"])
+        if format == "xml":
+            return len(ET.fromstring(output).findall(".//{*}result"))
+        if format in ("csv", "tsv"):
+            rows = csv.reader(
+                io.StringIO(output), delimiter="," if format == "csv" else "\t"
+            )
+            next(rows, None)
+            return sum(1 for _ in rows)
+        raise ValueError(f"Unsupported result format: {format}")

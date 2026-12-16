@@ -134,27 +134,24 @@ class TestResultComparer(unittest.TestCase):
         self.assertEqual(result.comparison_method, "boolean")
         self.assertIn("Expected: False, Got: True", result.diff_output)
 
-    def test_compare_graph_results_textual_match(self):
-        """Test graph comparison with matching content."""
-        actual = "_:b1 <p> <o> .\n_:b2 <p> <o> ."
-        expected = "_:b2 <p> <o> .\n_:b1 <p> <o> ."
-
+    def test_graph_blank_node_bijection(self):
+        expected = "_:a <urn:p> _:b . _:b <urn:p> _:a ."
+        actual = "@prefix : <urn:> . _:x :p _:y . _:y :p _:x ."
         result = self.comparer.compare_graph_results(actual, expected, self.mock_config)
-
         self.assertTrue(result.is_match)
-        self.assertEqual(result.comparison_method, "textual")
 
-    def test_compare_graph_results_textual_mismatch(self):
-        """Test graph comparison with mismatched content."""
-        actual = "_:b1 <p> <o> .\n_:b2 <p> <o> ."
-        expected = "_:b1 <p> <o> .\n_:b3 <p> <o> ."
-
+        actual = "_:x <urn:p> _:x . _:y <urn:p> _:y ."
         result = self.comparer.compare_graph_results(actual, expected, self.mock_config)
-
         self.assertFalse(result.is_match)
-        self.assertEqual(result.comparison_method, "textual")
         self.assertIn("=== ACTUAL ===", result.diff_output)
         self.assertIn("=== EXPECTED ===", result.diff_output)
+
+    def test_graph_duplicate_triples(self):
+        triple = '<urn:s> <urn:p> "two words"@en .'
+        result = self.comparer.compare_graph_results(
+            triple + "\n" + triple, triple.replace("@en", "@EN"), self.mock_config
+        )
+        self.assertTrue(result.is_match)
 
     def test_compare_bindings_results_match(self):
         """Test bindings comparison with matching content."""
@@ -204,15 +201,6 @@ class TestResultComparer(unittest.TestCase):
         self.assertIn("=== ACTUAL SRJ ===", result.diff_output)
         self.assertIn("=== EXPECTED SRJ ===", result.diff_output)
 
-    def test_normalize_graph_content(self):
-        """Test graph content normalization."""
-        content = "  _:b1 <p> <o> .  \n\n_:b2 <p> <o> .  "
-        normalized = self.comparer._normalize_graph_content(content)
-
-        # Should be sorted and whitespace normalized
-        expected = "_:b1 <p> <o> .\n_:b2 <p> <o> ."
-        self.assertEqual(normalized, expected)
-
     def test_normalize_bindings_content(self):
         """Test bindings content normalization."""
         content = "  s,p,o  \n\n  1,2,3  \n  4,5,6  "
@@ -222,14 +210,17 @@ class TestResultComparer(unittest.TestCase):
         expected = "1,2,3\n4,5,6\ns,p,o"
         self.assertEqual(normalized, expected)
 
-    def test_normalize_srj_content(self):
-        """Test SRJ content normalization."""
-        content = '  {"head": {"vars": ["s"]}}  \n\n  {"results": {"bindings": []}}  '
-        normalized = self.comparer._normalize_srj_content(content)
-
-        # Should be sorted and whitespace normalized
-        expected = '{"head": {"vars": ["s"]}}\n{"results": {"bindings": []}}'
-        self.assertEqual(normalized, expected)
+    def test_json_blank_nodes_and_multiplicity(self):
+        row = '{"x":{"type":"bnode","value":"a"}}'
+        data = '{"head":{"vars":["x"]},"results":{"bindings":[%s]}}'
+        expected = data % (row + "," + row)
+        for rows, matches in [
+            (row, False),
+            (row + "," + row.replace('"a"', '"b"'), False),
+            ((row + "," + row).replace('"a"', '"b"'), True),
+        ]:
+            result = self.comparer.compare_srj_results(data % rows, expected, self.mock_config)
+            self.assertEqual(result.is_match, matches)
 
 
 class TestDebugOutputManager(unittest.TestCase):

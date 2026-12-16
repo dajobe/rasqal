@@ -22,6 +22,9 @@ the licenses in COPYING.LIB, COPYING and LICENSE-2.0.txt respectively.
 """
 
 import io
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -30,11 +33,92 @@ import os
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from test_base import SparqlTestFrameworkTestBase
+from sparql_test_framework.config import TestConfig
 from sparql_test_framework.runners import SparqlTestRunner
+from sparql_test_framework.manifest import ManifestParser
+from sparql_test_framework.runners.query_executor import QueryExecutor, QueryResult
+from sparql_test_framework.runners.rdf_results import rdf_rows, same_bindings
+from sparql_test_framework.test_types import Namespaces, TestResult, TestType
 
 
 class TestSparqlTestRunner(SparqlTestFrameworkTestBase):
     """Test the SparqlTestRunner class."""
+
+    def test_construct_boolean_lexical_form(self):
+        runner = SparqlTestRunner()
+        runner.args = SimpleNamespace(use_rasqal_compare=False)
+        runner.setup_components()
+        with TemporaryDirectory() as directory:
+            query = Path(directory) / "37.rq"
+            expected = Path(directory) / "37-result.ttl"
+            triple = '<urn:s> <urn:p> "1"^^<http://www.w3.org/2001/XMLSchema#boolean> .'
+            query.write_text("CONSTRUCT { " + triple + " } WHERE {}")
+            config = TestConfig(
+                "boolean-construct", query.as_uri(), query, TestResult.PASSED,
+                test_type=TestType.QUERY_EVALUATION_TEST.value, result_file=expected,
+            )
+            for graph, matches in [(triple, True), ("<urn:s> <urn:p> true .", False)]:
+                with self.subTest(graph=graph):
+                    expected.write_text(graph)
+                    summary = runner.run_single_test_with_components(config)
+                    self.assertEqual(summary["is_success"], matches, summary)
+
+    def test_untyped_manifest_compares_solutions(self):
+        prefix = f"@prefix rs: <{Namespaces.RS}> .\n"
+        header = '[] a rs:ResultSet ; rs:resultVariable "x"'
+        row = '[ rs:binding [ rs:variable "x" ; rs:value "a" ] ]'
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / "manifest.ttl"
+            manifest.write_text(f"""
+                @prefix mf: <{Namespaces.MF}> .
+                @prefix qt: <{Namespaces.QT}> .
+                <> a mf:Manifest ; mf:entries (
+                  [ mf:name "legacy" ; mf:action [ qt:query <query.rq> ] ;
+                    mf:result <expected.ttl> ]
+                ) .
+            """)
+            (root / "query.rq").write_text("SELECT ?x WHERE {}")
+            (root / "expected.ttl").write_text(
+                prefix + header + " ; rs:solution " + row + " ."
+            )
+            config, = ManifestParser(manifest).get_tests(root)
+            self.assertEqual(config.test_type, TestType.QUERY_EVALUATION_TEST.value)
+            runner = SparqlTestRunner()
+            runner.args = SimpleNamespace(use_rasqal_compare=False)
+            runner.setup_components()
+            for count in range(3):
+                with self.subTest(count=count):
+                    actual = prefix + header + (" ; rs:solution " + row) * count + " ."
+                    self.assertEqual(runner.query_executor._count_bindings(actual, "turtle"), count)
+                    result = QueryResult(actual, "bindings", format="turtle")
+                    with patch.object(runner.query_executor, "execute_query", return_value=result):
+                        summary = runner.run_single_test_with_components(config)
+                    self.assertEqual(summary["is_success"], count == 1, summary)
+
+    def test_binding_counts(self):
+        executor = QueryExecutor()
+        for fmt, content, count in [
+            ("csv", 'x\n"line one\nline two"\n', 1),
+            ("tsv", "?x\n", 0),
+            ("srj", '{"results":{"bindings":[{},{}]}}', 2),
+            ("xml", '<sparql xmlns="http://www.w3.org/2005/sparql-results#">'
+             '<head/><results><result/><result/></results></sparql>', 2),
+            ("turtle", f"@prefix rs: <{Namespaces.RS}> . [] a rs:ResultSet ; rs:solution [] .", 1),
+        ]:
+            with self.subTest(fmt=fmt):
+                self.assertEqual(executor._count_bindings(content, fmt), count)
+
+    def test_solution_indexes_control_order(self):
+        header = f'@prefix rs: <{Namespaces.RS}> . [] a rs:ResultSet ; rs:resultVariable "x" ; rs:solution '
+        first = '[ rs:binding [ rs:variable "x" ; rs:value "a" ] ]'
+        second = first.replace('"a"', '"b"')
+        actual = rdf_rows(header + second + ", " + first + " .")
+        expected = header + first + ", " + second + " ."
+        self.assertTrue(same_bindings(actual, rdf_rows(expected)))
+        indexed = expected.replace("[ rs:binding", "[ rs:index 1 ; rs:binding", 1)
+        indexed = indexed.replace("[ rs:binding", "[ rs:index 2 ; rs:binding")
+        self.assertFalse(same_bindings(actual, rdf_rows(indexed)))
 
     def test_sparql_runner_initialization(self):
         """Test SparqlTestRunner can be initialized."""
