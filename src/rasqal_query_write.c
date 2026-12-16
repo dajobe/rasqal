@@ -147,7 +147,6 @@ rasqal_query_write_sparql_literal(sparql_writer_context *wc,
       raptor_iostream_decimal_write(l->value.integer, iostr);
       break;
 
-    case RASQAL_LITERAL_BOOLEAN:
     case RASQAL_LITERAL_DOUBLE:
     case RASQAL_LITERAL_FLOAT:
     case RASQAL_LITERAL_DECIMAL:
@@ -158,6 +157,14 @@ rasqal_query_write_sparql_literal(sparql_writer_context *wc,
       rasqal_query_write_sparql_variable(wc, iostr, l->value.variable);
       break;
 
+    case RASQAL_LITERAL_BOOLEAN:
+      /* Bare 0 and 1 parse as integers, so retain their Boolean datatype. */
+      if(l->string == rasqal_xsd_boolean_true ||
+         l->string == rasqal_xsd_boolean_false) {
+        raptor_iostream_counted_string_write(l->string, l->string_len, iostr);
+        break;
+      }
+      /* FALLTHROUGH */
     case RASQAL_LITERAL_DATE:
     case RASQAL_LITERAL_DATETIME:
     case RASQAL_LITERAL_XSD_STRING:

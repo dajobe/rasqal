@@ -154,5 +154,11 @@
         dawgt:approval dawgt:NotApproved
       ]
 
+     [  mf:name "boolean-lexical-forms" ;
+        mf:action [ qt:data <boolean-0.n3> ;
+                    qt:query <boolean-lexical-forms.rq> ] ;
+        mf:result <boolean-lexical-forms-result.ttl>
+     ]
+
     # End of tests
    ).

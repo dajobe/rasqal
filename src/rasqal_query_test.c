@@ -190,23 +190,34 @@ check_modify(rasqal_query* query)
 
 
 static int
-test_modify(rasqal_world* world)
+check_boolean_terms(rasqal_query* query)
 {
-  static const unsigned char request[] =
-    "PREFIX : <http://example.org/> "
-    "DELETE { ?s :p ?o } INSERT { ?o :p ?s } WHERE { ?s :p ?o }; "
-    "WITH :target DELETE { GRAPH :explicit { ?s :p ?o } } "
-    "USING :a USING NAMED :b "
-    "WHERE { ?s :p ?o }; "
-    "INSERT { ?s :p ?o } USING :c WHERE { ?s :p ?o }";
-  rasqal_query* query = rasqal_new_query(world, "sparql11-update", NULL);
+  static const char* const forms[] = { "0", "1", "false", "true" };
+  int i;
+
+  for(i = 0; i < 4; i++) {
+    rasqal_triple* t = rasqal_query_get_triple(query, i);
+    if(!t || !t->object || t->object->type != RASQAL_LITERAL_BOOLEAN ||
+       strcmp((const char*)t->object->string, forms[i]))
+      return 1;
+  }
+  return 0;
+}
+
+
+static int
+test_query_round_trip(rasqal_world* world, const char* language,
+                      const unsigned char* request,
+                      int (*check)(rasqal_query*))
+{
+  rasqal_query* query = rasqal_new_query(world, language, NULL);
   raptor_iostream* iostr;
   void* output = NULL;
   int rc = 1;
 
   if(!query)
     return 1;
-  if(rasqal_query_prepare(query, request, NULL) || check_modify(query))
+  if(rasqal_query_prepare(query, request, NULL) || check(query))
     goto tidy;
 
   iostr = raptor_new_iostream_to_string(world->raptor_world_ptr, &output,
@@ -220,9 +231,9 @@ test_modify(rasqal_world* world)
     goto tidy;
   }
   rasqal_free_query(query);
-  query = rasqal_new_query(world, "sparql11-update", NULL);
+  query = rasqal_new_query(world, language, NULL);
   rc = !query || rasqal_query_prepare(query, (const unsigned char*)output, NULL) ||
-       check_modify(query);
+       check(query);
 
   tidy:
   if(output)
@@ -235,6 +246,17 @@ test_modify(rasqal_world* world)
 
 int
 main(int argc, char **argv) {
+  static const unsigned char modify[] =
+    "PREFIX : <http://example.org/> "
+    "DELETE { ?s :p ?o } INSERT { ?o :p ?s } WHERE { ?s :p ?o }; "
+    "WITH :target DELETE { GRAPH :explicit { ?s :p ?o } } "
+    "USING :a USING NAMED :b "
+    "WHERE { ?s :p ?o }; "
+    "INSERT { ?s :p ?o } USING :c WHERE { ?s :p ?o }";
+  static const unsigned char booleans[] =
+    "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
+    "SELECT * WHERE { ?s ?p \"0\"^^xsd:boolean . ?s ?p \"1\"^^xsd:boolean . "
+    "?s ?p false . ?s ?p true }";
   const char *program = rasqal_basename(argv[0]);
   rasqal_query *query = NULL;
   rasqal_query_results *results = NULL;
@@ -256,7 +278,13 @@ main(int argc, char **argv) {
     return(1);
   }
 
-  if(test_modify(world)) {
+  if(test_query_round_trip(world, "sparql", booleans, check_boolean_terms)) {
+    fprintf(stderr, "%s: Boolean round trip failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_query_round_trip(world, "sparql11-update", modify, check_modify)) {
     fprintf(stderr, "%s: SPARQL Update Modify test failed\n", program);
     rc = 1;
     goto tidy;

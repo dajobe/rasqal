@@ -732,13 +732,13 @@ retype:
     case RASQAL_LITERAL_BOOLEAN:
       i = rasqal_xsd_boolean_value_from_string(l->string);
       l->value.integer = i;
-      /* Always free passed in string if it is not our static objects
-       * to prevent memory leaks when converting from RDF data */
+      /* Preserve "0" and "1" for RDF term matching and STR(). */
+      if(!canonicalize && l->string_len == 1)
+        break;
+
       if(l->string != rasqal_xsd_boolean_true &&
          l->string != rasqal_xsd_boolean_false)
         RASQAL_FREE(char*, l->string);
-      /* Always replace with a static string to ensure all boolean
-       * literals use static strings */
       l->string = i ? rasqal_xsd_boolean_true : rasqal_xsd_boolean_false;
       l->string_len = i ? RASQAL_XSD_BOOLEAN_TRUE_LEN : RASQAL_XSD_BOOLEAN_FALSE_LEN;
       break;
@@ -1239,7 +1239,9 @@ rasqal_free_literal(rasqal_literal* l)
       break;
 
     case RASQAL_LITERAL_BOOLEAN:
-       /* static l->string for boolean, does not need freeing */
+      if(l->string && l->string != rasqal_xsd_boolean_true &&
+         l->string != rasqal_xsd_boolean_false)
+        RASQAL_FREE(char*, l->string);
       if(l->datatype)
         raptor_free_uri(l->datatype);
       break;
