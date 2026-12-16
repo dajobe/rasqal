@@ -1,0 +1,8 @@
+PREFIX : <http://example.org/>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT ?t ?f ?kt ?kf WHERE {
+  ?t :value "TRUE"^^xsd:boolean .
+  ?f :value "FALSE"^^xsd:boolean .
+  ?kt :value TRUE .
+  ?kf :value FALSE .
+}

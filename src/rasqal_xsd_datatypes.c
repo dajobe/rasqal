@@ -75,37 +75,18 @@ int rasqal_xsd_check_double_format(const unsigned char* string, int flags);
 int
 rasqal_xsd_boolean_value_from_string(const unsigned char* string)
 {
-  int integer = 0;
-
-  /* FIXME
-   * Strictly only {true, false, 1, 0} are allowed according to
-   * http://www.w3.org/TR/xmlschema-2/#boolean
-   */
-  if(!strcmp(RASQAL_GOOD_CAST(const char*, string), "true") ||
-     !strcmp(RASQAL_GOOD_CAST(const char*, string), "TRUE") ||
-     !strcmp(RASQAL_GOOD_CAST(const char*, string), "1"))
-    integer = 1;
-
-  return integer;
+  return !strcmp(RASQAL_GOOD_CAST(const char*, string), "true") ||
+         !strcmp(RASQAL_GOOD_CAST(const char*, string), "1");
 }
 
 
 static int
 rasqal_xsd_check_boolean_format(const unsigned char* string, int flags)
 {
-  /* FIXME
-   * Strictly only {true, false, 1, 0} are allowed according to
-   * http://www.w3.org/TR/xmlschema-2/#boolean
-   */
-  if(!strcmp(RASQAL_GOOD_CAST(const char*, string), "true") ||
-     !strcmp(RASQAL_GOOD_CAST(const char*, string), "TRUE") ||
-     !strcmp(RASQAL_GOOD_CAST(const char*, string), "1") ||
-     !strcmp(RASQAL_GOOD_CAST(const char*, string), "false") ||
-     !strcmp(RASQAL_GOOD_CAST(const char*, string), "FALSE") ||
-     !strcmp(RASQAL_GOOD_CAST(const char*, string), "0"))
-    return 1;
-
-  return 0;
+  /* XSD lexical forms are case-sensitive, unlike SPARQL keywords. */
+  return rasqal_xsd_boolean_value_from_string(string) ||
+         !strcmp(RASQAL_GOOD_CAST(const char*, string), "false") ||
+         !strcmp(RASQAL_GOOD_CAST(const char*, string), "0");
 }
 
 

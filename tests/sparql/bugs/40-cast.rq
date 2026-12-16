@@ -1,0 +1,7 @@
+PREFIX : <http://example.org/>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+
+SELECT ?s (STR(?v) AS ?lexical)
+       (xsd:boolean(STR(?v)) AS ?fromString)
+       (xsd:boolean(?v) AS ?fromTerm)
+WHERE { ?s :value ?v }

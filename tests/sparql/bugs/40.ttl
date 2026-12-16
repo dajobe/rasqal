@@ -1,0 +1,7 @@
+@prefix : <http://example.org/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+:upperTrue :value "TRUE"^^xsd:boolean .
+:upperFalse :value "FALSE"^^xsd:boolean .
+:lowerTrue :value true .
+:lowerFalse :value false .

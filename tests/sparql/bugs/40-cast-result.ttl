@@ -1,0 +1,22 @@
+@prefix : <http://example.org/> .
+@prefix rs: <http://www.w3.org/2001/sw/DataAccess/tests/result-set#> .
+
+[] a rs:ResultSet ;
+   rs:resultVariable "s", "lexical", "fromString", "fromTerm" ;
+   rs:solution [
+     rs:binding [ rs:variable "s" ; rs:value :upperTrue ],
+                [ rs:variable "lexical" ; rs:value "TRUE" ]
+   ], [
+     rs:binding [ rs:variable "s" ; rs:value :upperFalse ],
+                [ rs:variable "lexical" ; rs:value "FALSE" ]
+   ], [
+     rs:binding [ rs:variable "s" ; rs:value :lowerTrue ],
+                [ rs:variable "lexical" ; rs:value "true" ],
+                [ rs:variable "fromString" ; rs:value true ],
+                [ rs:variable "fromTerm" ; rs:value true ]
+   ], [
+     rs:binding [ rs:variable "s" ; rs:value :lowerFalse ],
+                [ rs:variable "lexical" ; rs:value "false" ],
+                [ rs:variable "fromString" ; rs:value false ],
+                [ rs:variable "fromTerm" ; rs:value false ]
+   ] .

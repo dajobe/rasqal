@@ -1,0 +1,5 @@
+PREFIX : <http://example.org/>
+SELECT ?t ?f WHERE {
+  :upperTrue :value ?t .
+  :upperFalse :value ?f .
+}

@@ -142,6 +142,33 @@
         mf:result  <39-result.ttl>
      ]
 
+     [  mf:name    "40" ;
+        rdfs:comment
+            "Uppercase xsd:boolean terms are distinct from Boolean keywords" ;
+        mf:action
+            [ qt:query  <40.rq> ;
+              qt:data   <40.ttl> ] ;
+        mf:result  <40-result.ttl>
+     ]
+
+     [  mf:name    "40-cast" ;
+        rdfs:comment
+            "Boolean casts reject uppercase strings and ill-typed Boolean terms" ;
+        mf:action
+            [ qt:query  <40-cast.rq> ;
+              qt:data   <40.ttl> ] ;
+        mf:result  <40-cast-result.ttl>
+     ]
+
+     [  mf:name    "40-ebv" ;
+        rdfs:comment
+            "Only the valid true Boolean passes FILTER" ;
+        mf:action
+            [ qt:query  <40-ebv.rq> ;
+              qt:data   <40.ttl> ] ;
+        mf:result  <40-ebv-result.ttl>
+     ]
+
      [  mf:name    "46" ;
         rdfs:comment
             "CONCAT preserves strings returned by computed arguments" ;

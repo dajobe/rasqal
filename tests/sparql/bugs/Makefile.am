@@ -23,7 +23,8 @@ MANIFEST_FILE= manifest.ttl
 
 EXTRA_DIST= \
 $(MANIFEST_FILE) 35.rq 35-result.tsv \
-36.rq 36-result.tsv
+36.rq 36-result.tsv \
+40-serialize.rq 40-serialize-result.tsv
 
 CLEANFILES=diff.out roqet.err roqet.out roqet.tmp result.out \
 	sparql-query-plan.ttl
@@ -49,6 +50,9 @@ check-local: build-roqet
 	@$(top_builddir)/utils/roqet$(EXEEXT) -q -W 0 -r tsv \
 		$(srcdir)/36.rq > roqet.out
 	@diff -u $(srcdir)/36-result.tsv roqet.out
+	@$(top_builddir)/utils/roqet$(EXEEXT) -q -W 0 -r tsv -D $(srcdir)/40.ttl \
+		$(srcdir)/40-serialize.rq > roqet.out
+	@diff -u $(srcdir)/40-serialize-result.tsv roqet.out
 
 get-testsuites-list:
 	@echo "sparql-query"
