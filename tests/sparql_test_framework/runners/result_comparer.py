@@ -360,7 +360,13 @@ class ResultComparer:
                     binding_elements = result.findall(
                         ".//{http://www.w3.org/2005/sparql-results#}binding"
                     )
-                    # Sort by variable name
+                    # Rasqal writes <unbound/> where SRX omits the binding.
+                    # Normalize both sides without changing projected names.
+                    unbound = "{http://www.w3.org/2005/sparql-results#}unbound"
+                    binding_elements = [
+                        binding for binding in binding_elements
+                        if binding.find(unbound) is None
+                    ]
                     binding_elements.sort(key=lambda binding: binding.get("name", ""))
                     # Clear and re-add sorted bindings
                     result.clear()

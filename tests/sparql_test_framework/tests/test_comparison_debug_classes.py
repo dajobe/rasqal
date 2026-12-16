@@ -85,6 +85,47 @@ class TestResultComparer(unittest.TestCase):
 
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
+    def test_srx_unbound_projection(self):
+        """An omitted binding still has a column and preserves other values."""
+        from sparql_test_framework.runners.xml_processor import (
+            normalize_expected_variables,
+        )
+
+        template = (
+            '<sparql xmlns="http://www.w3.org/2005/sparql-results#">'
+            '<head><variable name="x"/><variable name="z"/></head>'
+            '<results><result><binding name="x"><literal>one</literal></binding>'
+            '{}</result></results></sparql>'
+        )
+        unbound = template.format('<binding name="z"><unbound/></binding>')
+        omitted = template.format("")
+        bound = template.format('<binding name="z"><literal>two</literal></binding>')
+        missing = omitted.replace('<variable name="z"/>', "")
+
+        for actual, expected, matches in (
+            (unbound, omitted, True),
+            (omitted, unbound, True),
+            (unbound, omitted.replace("one", "two"), False),
+            (unbound, bound, False),
+            (bound, omitted, False),
+            (unbound, missing, False),
+        ):
+            with self.subTest(actual=actual, expected=expected):
+                normalized = normalize_expected_variables(expected, actual)
+                result = self.comparer.compare_srx_results(
+                    actual, normalized, self.mock_config
+                )
+                self.assertEqual(result.is_match, matches)
+
+        # The legacy normalizer drops missing columns and can rewrite all
+        # expected values as unbound. Check the strict comparator separately.
+        all_unbound = unbound.replace("<literal>one</literal>", "<unbound/>")
+        for actual, expected in ((missing, omitted), (all_unbound, bound)):
+            result = self.comparer.compare_srx_results(
+                actual, expected, self.mock_config
+            )
+            self.assertFalse(result.is_match)
+
     def test_init_without_rasqal_compare(self):
         """Test initialization without rasqal-compare."""
         comparer = ResultComparer(use_rasqal_compare=False)

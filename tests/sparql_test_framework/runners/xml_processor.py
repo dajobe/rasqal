@@ -140,12 +140,6 @@ class XMLNormalizer:
         if self._should_normalize_to_unbound(expected_results, actual_results):
             return self._normalize_expected_to_unbound(expected_root, expected_results)
 
-        # Check for unbound variable inclusion differences
-        if self._should_remove_unbound_variables(expected_results, actual_results):
-            return self._remove_unbound_variables_from_actual(
-                actual_root, expected_results, actual_results
-            )
-
         return ET.tostring(expected_root, encoding="unicode", method="xml")
 
     def _results_have_same_count(
@@ -200,64 +194,6 @@ class XMLNormalizer:
                 binding.append(unbound_elem)
 
         return ET.tostring(root, encoding="unicode", method="xml")
-
-    def _should_remove_unbound_variables(
-        self, expected_results: List[ET.Element], actual_results: List[ET.Element]
-    ) -> bool:
-        """Check if unbound variables should be removed from actual results."""
-        for actual_result, expected_result in zip(actual_results, expected_results):
-            actual_bindings = actual_result.findall(f".//{{{SPARQL_NS}}}binding")
-            expected_bindings = expected_result.findall(f".//{{{SPARQL_NS}}}binding")
-            if len(actual_bindings) > len(expected_bindings):
-                return True
-        return False
-
-    def _remove_unbound_variables_from_actual(
-        self,
-        actual_root: ET.Element,
-        expected_results: List[ET.Element],
-        actual_results: List[ET.Element],
-    ) -> str:
-        """Remove unbound variables from actual results that are not in expected."""
-        logger.debug(
-            "Actual result has more bindings, checking for unbound variables to normalize"
-        )
-
-        for actual_result, expected_result in zip(actual_results, expected_results):
-            expected_binding_names = self._get_expected_binding_names(expected_result)
-            self._remove_unbound_bindings_not_in_expected(
-                actual_result, expected_binding_names
-            )
-
-        return ET.tostring(actual_root, encoding="unicode", method="xml")
-
-    def _get_expected_binding_names(self, expected_result: ET.Element) -> Set[str]:
-        """Get binding names from expected result."""
-        binding_names = set()
-        for binding in expected_result.findall(f".//{{{SPARQL_NS}}}binding"):
-            binding_names.add(binding.get("name"))
-        return binding_names
-
-    def _remove_unbound_bindings_not_in_expected(
-        self, actual_result: ET.Element, expected_binding_names: Set[str]
-    ):
-        """Remove unbound bindings from actual result that are not in expected."""
-        bindings_to_remove = []
-
-        for binding in actual_result.findall(f".//{{{SPARQL_NS}}}binding"):
-            var_name = binding.get("name")
-            if var_name not in expected_binding_names:
-                # Check if this binding is unbound
-                unbound_elem = binding.find(f".//{{{SPARQL_NS}}}unbound")
-                if unbound_elem is not None:
-                    bindings_to_remove.append(binding)
-
-        # Remove the bindings
-        for binding in bindings_to_remove:
-            logger.debug(
-                f"Removing unbound binding for variable {binding.get('name')} from actual result"
-            )
-            actual_result.remove(binding)
 
     def check_unbound_handling(self, results: List[ET.Element]) -> str:
         """Check how unbound variables are handled in results.
