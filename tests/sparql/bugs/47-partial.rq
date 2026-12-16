@@ -1,0 +1,5 @@
+PREFIX : <http://example.org/>
+
+SELECT ?s (CONCAT("first"@en, ?missing) AS ?none)
+       (1 / 0 AS ?error) (STR(?s) AS ?after)
+WHERE { ?s :p ?v }

@@ -152,8 +152,8 @@ rasqal_project_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 
     nrow = rasqal_new_row_for_size(rowsource->world, rowsource->size);
     if(!nrow) {
-      /* Memory allocation failed - ensure proper cleanup */
-      goto failed;
+      rasqal_free_row(row);
+      return NULL;
     }
 
     rasqal_row_set_rowsource(nrow, rowsource);
@@ -185,24 +185,18 @@ rasqal_project_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
         if(v && v->expression) {
           int error = 0;
 
-          if(v->value)
-            rasqal_free_literal(v->value);
-
+          rasqal_variable_set_value(v, NULL);
           v->value = rasqal_expression_evaluate2(v->expression,
                                                  query->eval_context,
                                                  &error);
+          /* A projection error leaves only this variable unbound. */
           if(error) {
             rasqal_log_trace_simple(rowsource->world, NULL,
                                    "Expression evaluation failed in projection rowsource (error: %d)", error);
-            goto failed;
-          } else {
-            nrow->values[i] = rasqal_new_literal_from_literal(v->value);
-            if(!nrow->values[i]) {
-              /* Memory allocation failed - ensure proper cleanup */
-              goto failed;
-            }
+            rasqal_variable_set_value(v, NULL);
+            continue;
           }
-
+          nrow->values[i] = rasqal_new_literal_from_literal(v->value);
         }
       }
     }
@@ -212,12 +206,6 @@ rasqal_project_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
   }
   
   return row;
-
-  failed:
-  if(row)
-    rasqal_free_row(row);
-  
-  return NULL;
 }
 
 

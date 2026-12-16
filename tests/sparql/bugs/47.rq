@@ -1,0 +1,1 @@
+SELECT (STR(?missing) AS ?none) WHERE {}

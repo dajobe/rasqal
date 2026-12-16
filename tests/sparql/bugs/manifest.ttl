@@ -142,5 +142,23 @@
         mf:result  <46-result.ttl>
      ]
 
+     [  mf:name    "47" ;
+        rdfs:comment
+            "An unbound projection preserves the empty solution" ;
+        mf:action
+            [ qt:query  <47.rq> ;
+              qt:data   <regress.ttl> ] ;
+        mf:result  <47-result.ttl>
+     ]
+
+     [  mf:name    "47-partial" ;
+        rdfs:comment
+            "Projection errors preserve other columns and subsequent rows" ;
+        mf:action
+            [ qt:query  <47-partial.rq> ;
+              qt:data   <regress.ttl> ] ;
+        mf:result  <47-partial-result.ttl>
+     ]
+
     # End of tests
    ).

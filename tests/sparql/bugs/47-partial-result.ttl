@@ -1,0 +1,15 @@
+@prefix : <http://example.org/> .
+@prefix rs: <http://www.w3.org/2001/sw/DataAccess/tests/result-set#> .
+
+[] a rs:ResultSet ;
+   rs:resultVariable "s", "none", "error", "after" ;
+   rs:solution [
+     rs:binding [ rs:variable "s" ; rs:value :a ],
+                [ rs:variable "after" ; rs:value "http://example.org/a" ]
+   ], [
+     rs:binding [ rs:variable "s" ; rs:value :b ],
+                [ rs:variable "after" ; rs:value "http://example.org/b" ]
+   ], [
+     rs:binding [ rs:variable "s" ; rs:value :c ],
+                [ rs:variable "after" ; rs:value "http://example.org/c" ]
+   ] .
