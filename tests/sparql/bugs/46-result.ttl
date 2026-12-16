@@ -1,0 +1,12 @@
+@prefix rs: <http://www.w3.org/2001/sw/DataAccess/tests/result-set#> .
+
+[] a rs:ResultSet ;
+   rs:resultVariable "first", "last", "both", "upper", "number", "nested" ;
+   rs:solution [
+     rs:binding [ rs:variable "first" ; rs:value "truex" ],
+                [ rs:variable "last" ; rs:value "xfalse" ],
+                [ rs:variable "both" ; rs:value "truefalse" ],
+                [ rs:variable "upper" ; rs:value "ABx" ],
+                [ rs:variable "number" ; rs:value "2x" ],
+                [ rs:variable "nested" ; rs:value "abc" ]
+   ] .

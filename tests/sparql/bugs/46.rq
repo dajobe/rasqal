@@ -1,0 +1,9 @@
+PREFIX : <http://example.org/>
+
+SELECT (CONCAT(STR(true), "x") AS ?first)
+       (CONCAT("x", STR(false)) AS ?last)
+       (CONCAT(STR(true), STR(false)) AS ?both)
+       (CONCAT(UCASE("ab"), "x") AS ?upper)
+       (CONCAT(STR(?n), "x") AS ?number)
+       (CONCAT(CONCAT("a", "b"), "c") AS ?nested)
+WHERE { :c :p ?n }

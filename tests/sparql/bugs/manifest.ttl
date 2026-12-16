@@ -133,5 +133,14 @@
         mf:result  <concat-filter-result.ttl>
      ]
 
+     [  mf:name    "46" ;
+        rdfs:comment
+            "CONCAT preserves strings returned by computed arguments" ;
+        mf:action
+            [ qt:query  <46.rq> ;
+              qt:data   <regress.ttl> ] ;
+        mf:result  <46-result.ttl>
+     ]
+
     # End of tests
    ).

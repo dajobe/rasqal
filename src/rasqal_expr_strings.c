@@ -581,7 +581,7 @@ rasqal_expression_evaluate_concat(rasqal_expression *e,
   for(i = 0; i < raptor_sequence_size(e->args); i++) {
     rasqal_expression *arg_expr;
     rasqal_literal* arg_literal;
-    const unsigned char* s = NULL;
+    int rc;
     
     arg_expr = (rasqal_expression*)raptor_sequence_get_at(e->args, i);
     if(!arg_expr)
@@ -590,12 +590,9 @@ rasqal_expression_evaluate_concat(rasqal_expression *e,
     arg_literal = rasqal_expression_evaluate2(arg_expr, eval_context, error_p);
     if((error_p && *error_p))
       goto failed;
-    if(!arg_literal) {
+    if(!arg_literal)
       /* SPARQL 1.1: unbound operand yields unbound result */
-      if(sb)
-        raptor_free_stringbuffer(sb);
-      return NULL;
-    }
+      goto null_literal;
 
     if(arg_literal->type != RASQAL_LITERAL_STRING &&
        arg_literal->type != RASQAL_LITERAL_XSD_STRING) {
@@ -673,19 +670,13 @@ rasqal_expression_evaluate_concat(rasqal_expression *e,
       }
     }
     
-    /* FIXME - check that altering the flags this way to allow
-     * concat of URIs is OK 
-     */
-    s = rasqal_literal_as_string_flags(arg_literal, 
-                                         (eval_context->flags & ~RASQAL_COMPARE_XQUERY), 
-                                         error_p);
+    /* A computed argument may own the only copy of its string. */
+    rc = !arg_literal->string ||
+         raptor_stringbuffer_append_counted_string(sb, arg_literal->string,
+                                                   arg_literal->string_len, 1);
     rasqal_free_literal(arg_literal);
-
-
-    if((error_p && *error_p) || !s)
+    if(rc)
       goto failed;
-    
-    raptor_stringbuffer_append_string(sb, s, 1); 
   }
   
   
