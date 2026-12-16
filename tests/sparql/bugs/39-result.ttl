@@ -1,0 +1,19 @@
+@prefix rs: <http://www.w3.org/2001/sw/DataAccess/tests/result-set#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+[] a rs:ResultSet ;
+   rs:resultVariable "castOne", "castZero", "stringOne", "stringZero",
+                     "identityOne", "identityZero", "castType", "identityType",
+                     "literalOne", "literalZero" ;
+   rs:solution [
+     rs:binding [ rs:variable "castOne" ; rs:value "true" ],
+                [ rs:variable "castZero" ; rs:value "false" ],
+                [ rs:variable "stringOne" ; rs:value "true" ],
+                [ rs:variable "stringZero" ; rs:value "false" ],
+                [ rs:variable "identityOne" ; rs:value "true" ],
+                [ rs:variable "identityZero" ; rs:value "false" ],
+                [ rs:variable "castType" ; rs:value xsd:boolean ],
+                [ rs:variable "identityType" ; rs:value xsd:boolean ],
+                [ rs:variable "literalOne" ; rs:value "1" ],
+                [ rs:variable "literalZero" ; rs:value "0" ]
+   ] .

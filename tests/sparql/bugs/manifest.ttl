@@ -133,6 +133,15 @@
         mf:result  <concat-filter-result.ttl>
      ]
 
+     [  mf:name    "39" ;
+        rdfs:comment
+            "STR returns canonical booleans for casts and preserves typed digits" ;
+        mf:action
+            [ qt:query  <39.rq> ;
+              qt:data   <regress.ttl> ] ;
+        mf:result  <39-result.ttl>
+     ]
+
      [  mf:name    "46" ;
         rdfs:comment
             "CONCAT preserves strings returned by computed arguments" ;

@@ -1,0 +1,16 @@
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+
+SELECT (STR(xsd:boolean("1")) AS ?castOne)
+       (STR(xsd:boolean("0")) AS ?castZero)
+       (STR(xsd:boolean("1"^^xsd:string)) AS ?stringOne)
+       (STR(xsd:boolean("0"^^xsd:string)) AS ?stringZero)
+       (STR(xsd:boolean(?one)) AS ?identityOne)
+       (STR(xsd:boolean(?zero)) AS ?identityZero)
+       (DATATYPE(xsd:boolean("1")) AS ?castType)
+       (DATATYPE(xsd:boolean(?zero)) AS ?identityType)
+       (STR(?one) AS ?literalOne)
+       (STR(?zero) AS ?literalZero)
+WHERE {
+  BIND("1"^^xsd:boolean AS ?one)
+  BIND("0"^^xsd:boolean AS ?zero)
+}

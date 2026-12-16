@@ -3414,8 +3414,9 @@ rasqal_literal_cast(rasqal_literal* l, raptor_uri* to_datatype, int flags,
 
   to_native_type = rasqal_xsd_datatype_uri_to_type(l->world, to_datatype);
 
-  if(from_native_type == to_native_type) {
-    /* cast to same type is always allowed */
+  /* Boolean casts must canonicalize even an existing "0" or "1" term. */
+  if(from_native_type == to_native_type &&
+     to_native_type != RASQAL_LITERAL_BOOLEAN) {
     return rasqal_new_literal_from_literal(l);
 
   } else {
@@ -3521,6 +3522,15 @@ rasqal_literal_cast(rasqal_literal* l, raptor_uri* to_datatype, int flags,
     RASQAL_DEBUG3("Illegal cast to type %s string '%s'",
                   rasqal_xsd_datatype_label(to_native_type), string);
     return NULL;
+  }
+
+  if(to_native_type == RASQAL_LITERAL_BOOLEAN) {
+    int value = rasqal_xsd_boolean_value_from_string(string);
+
+    result = rasqal_new_boolean_literal(l->world, value);
+    if(!result && error_p)
+      *error_p = 1;
+    return result;
   }
 
   new_string = RASQAL_MALLOC(unsigned char*, len + 1);
