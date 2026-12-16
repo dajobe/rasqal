@@ -22,8 +22,8 @@
 MANIFEST_FILE= manifest.ttl
 
 EXTRA_DIST= \
-$(MANIFEST_FILE) stringbuffer.rq stringbuffer-result.tsv \
-triple-quoted.rq triple-quoted-result.tsv
+$(MANIFEST_FILE) 35.rq 35-result.tsv \
+36.rq 36-result.tsv
 
 CLEANFILES=diff.out roqet.err roqet.out roqet.tmp result.out \
 	sparql-query-plan.ttl
@@ -44,11 +44,11 @@ build-roqet: build-core
 check-local: build-roqet
 	@$(PYTHON) $(top_srcdir)/tests/bin/run-test-suites .
 	@$(top_builddir)/utils/roqet$(EXEEXT) -q -W 0 -r tsv -D $(srcdir)/regress.ttl \
-		- http://example.org/ < $(srcdir)/stringbuffer.rq > roqet.out
-	@diff -u $(srcdir)/stringbuffer-result.tsv roqet.out
+		- http://example.org/ < $(srcdir)/35.rq > roqet.out
+	@diff -u $(srcdir)/35-result.tsv roqet.out
 	@$(top_builddir)/utils/roqet$(EXEEXT) -q -W 0 -r tsv \
-		$(srcdir)/triple-quoted.rq > roqet.out
-	@diff -u $(srcdir)/triple-quoted-result.tsv roqet.out
+		$(srcdir)/36.rq > roqet.out
+	@diff -u $(srcdir)/36-result.tsv roqet.out
 
 get-testsuites-list:
 	@echo "sparql-query"
