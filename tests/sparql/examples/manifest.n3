@@ -159,5 +159,23 @@
         mf:result  <ex11.2.3.7_0-result.n3>
       ]
 
+     [  mf:name "union-filter-wildcard" ;
+        mf:action [ qt:query <union-filter-wildcard.rq> ;
+                    qt:data <ex11.2.3.2_0.n3> ] ;
+        mf:result <union-filter-wildcard-result.ttl>
+     ]
+
+     [  mf:name "nested-union-filter-wildcard" ;
+        mf:action [ qt:query <37-union.rq> ;
+                    qt:data <ex11.2.3.2_0.n3> ] ;
+        mf:result <union-filter-wildcard-result.ttl>
+     ]
+
+     [  mf:name "nested-group-filter" ;
+        mf:action [ qt:query <37-group.rq> ;
+                    qt:data <ex11.2.3.2_0.n3> ] ;
+        mf:result <37-group-result.ttl>
+     ]
+
     # End of tests
    ).
