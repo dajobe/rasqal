@@ -694,8 +694,12 @@ rasqal_expression_evaluate_concat(rasqal_expression *e,
   if(!result_str)
     goto failed;
   
-  if(raptor_stringbuffer_copy_to_string(sb, result_str, len))
+  if(raptor_stringbuffer_copy_to_string(sb, result_str, len + 1))
     goto failed;
+#if RASQAL_RAPTOR_VERSION < 20017
+  /* Older Raptor leaves empty strings unterminated. */
+  result_str[len] = '\0';
+#endif
   
   raptor_free_stringbuffer(sb);
 

@@ -105,7 +105,15 @@ rasqal_cmdline_read_file_fh(rasqal_world *world,
   
   string = (unsigned char*)rasqal_alloc_memory(len + 1);
   if(string) {
-    raptor_stringbuffer_copy_to_string(sb, string, len);
+    if(raptor_stringbuffer_copy_to_string(sb, string, len + 1)) {
+      rasqal_free_memory(string);
+      string = NULL;
+      goto tidy;
+    }
+#if RASQAL_RAPTOR_VERSION < 20017
+    /* Older Raptor leaves empty strings unterminated. */
+    string[len] = '\0';
+#endif
     if(len_p)
       *len_p = len;
   }

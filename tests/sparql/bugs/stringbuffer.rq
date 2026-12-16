@@ -1,0 +1,7 @@
+PREFIX : <http://example.org/>
+
+SELECT (CONCAT("left", "right") AS ?joined)
+       (CONCAT("", "") AS ?empty)
+       (GROUP_CONCAT(STR(?v)) AS ?grouped)
+WHERE { :c :p ?v }
+GROUP BY ?v

@@ -22,7 +22,7 @@
 MANIFEST_FILE= manifest.ttl
 
 EXTRA_DIST= \
-$(MANIFEST_FILE)
+$(MANIFEST_FILE) stringbuffer.rq stringbuffer-result.tsv
 
 CLEANFILES=diff.out roqet.err roqet.out roqet.tmp result.out \
 	sparql-query-plan.ttl
@@ -42,6 +42,9 @@ build-roqet: build-core
 
 check-local: build-roqet
 	@$(PYTHON) $(top_srcdir)/tests/bin/run-test-suites .
+	@$(top_builddir)/utils/roqet$(EXEEXT) -q -W 0 -r tsv -D $(srcdir)/regress.ttl \
+		- http://example.org/ < $(srcdir)/stringbuffer.rq > roqet.out
+	@diff -u $(srcdir)/stringbuffer-result.tsv roqet.out
 
 get-testsuites-list:
 	@echo "sparql-query"

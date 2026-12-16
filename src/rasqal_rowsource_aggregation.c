@@ -366,10 +366,14 @@ rasqal_builtin_agg_expression_execute_result(void* user_data)
     if(!str)
       return NULL;
     
-    if(raptor_stringbuffer_copy_to_string(b->sb, str, len)) {
+    if(raptor_stringbuffer_copy_to_string(b->sb, str, len + 1)) {
       RASQAL_FREE(char*, str);
       return NULL;
     }
+#if RASQAL_RAPTOR_VERSION < 20017
+    /* Older Raptor leaves empty strings unterminated. */
+    str[len] = '\0';
+#endif
 
     result = rasqal_new_string_literal(b->world, str, NULL, NULL, NULL);
 

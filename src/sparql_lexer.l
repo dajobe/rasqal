@@ -571,8 +571,11 @@ EXPONENT [eE][+-]?[0-9]+
                     YY_REPORT_ERROR_EOF("Out of memory");
 
                   raptor_stringbuffer_copy_to_string(rqe->sb,
-                                                     RASQAL_GOOD_CAST(unsigned char*, yylval->name), len);
+                                                     RASQAL_GOOD_CAST(unsigned char*, yylval->name), len + 1);
+#if RASQAL_RAPTOR_VERSION < 20017
+                  /* Older Raptor leaves empty strings unterminated. */
                   yylval->name[len] = '\0';
+#endif
 
                   raptor_free_stringbuffer(rqe->sb);
                   rqe->sb = NULL;
@@ -617,8 +620,11 @@ EXPONENT [eE][+-]?[0-9]+
                   if(!yylval->name)
                     YY_REPORT_ERROR_EOF("Out of memory");
 
-                  raptor_stringbuffer_copy_to_string(rqe->sb, RASQAL_GOOD_CAST(unsigned char*, yylval->name), len);
+                  raptor_stringbuffer_copy_to_string(rqe->sb, RASQAL_GOOD_CAST(unsigned char*, yylval->name), len + 1);
+#if RASQAL_RAPTOR_VERSION < 20017
+                  /* Older Raptor leaves empty strings unterminated. */
                   yylval->name[len] = '\0';
+#endif
 
                   raptor_free_stringbuffer(rqe->sb);
                   rqe->sb = NULL;

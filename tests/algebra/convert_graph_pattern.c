@@ -96,8 +96,18 @@ file_read_string(const char* program, const char* filename, const char* label)
   fclose(fh); fh=NULL;
   
   len=raptor_stringbuffer_length(sb);
-  string=(unsigned char*)malloc(len+1);
-  raptor_stringbuffer_copy_to_string(sb, (unsigned char*)string, len);
+  string = (unsigned char*)rasqal_alloc_memory(len + 1);
+  if(!string)
+    goto tidy;
+  if(raptor_stringbuffer_copy_to_string(sb, string, len + 1)) {
+    rasqal_free_memory(string);
+    string = NULL;
+    goto tidy;
+  }
+#if RASQAL_RAPTOR_VERSION < 20017
+  /* Older Raptor leaves empty strings unterminated. */
+  string[len] = '\0';
+#endif
 
   tidy:
   if(sb)
