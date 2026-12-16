@@ -1,0 +1,3 @@
+SELECT ("""left's""" AS ?double) ('''right"s''' AS ?single)
+       ("""""" AS ?emptyDouble) ('''''' AS ?emptySingle)
+WHERE {}

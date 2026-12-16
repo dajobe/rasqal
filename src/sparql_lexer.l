@@ -561,7 +561,8 @@ EXPONENT [eE][+-]?[0-9]+
                                     YY_REPORT_ERROR_EOF("raptor_new_stringbuffer failed");
                           }
 
-<LITERAL>\"\"\"			{
+<LITERAL>\"\"\"			|
+<LITERAL2>\'\'\'			{
 		  size_t len;
      
 		  BEGIN(INITIAL);
@@ -570,8 +571,13 @@ EXPONENT [eE][+-]?[0-9]+
                   if(!yylval->name)
                     YY_REPORT_ERROR_EOF("Out of memory");
 
-                  raptor_stringbuffer_copy_to_string(rqe->sb,
-                                                     RASQAL_GOOD_CAST(unsigned char*, yylval->name), len + 1);
+                  if(raptor_stringbuffer_copy_to_string(rqe->sb, yylval->name, len + 1)) {
+                    RASQAL_FREE(unsigned char*, yylval->name);
+                    yylval->name = NULL;
+                    raptor_free_stringbuffer(rqe->sb);
+                    rqe->sb = NULL;
+                    YY_REPORT_ERROR_EOF("raptor_stringbuffer_copy_to_string failed");
+                  }
 #if RASQAL_RAPTOR_VERSION < 20017
                   /* Older Raptor leaves empty strings unterminated. */
                   yylval->name[len] = '\0';
@@ -610,25 +616,6 @@ EXPONENT [eE][+-]?[0-9]+
                                     YY_REPORT_ERROR_EOF("raptor_new_stringbuffer failed");
                                   }
                           }
-
-<LITERAL2>\'\'\'			{
-		  size_t len;
-     
-		  BEGIN(INITIAL);
-                  len = raptor_stringbuffer_length(rqe->sb);
-                  yylval->name = RASQAL_MALLOC(unsigned char*, len + 1);
-                  if(!yylval->name)
-                    YY_REPORT_ERROR_EOF("Out of memory");
-
-                  raptor_stringbuffer_copy_to_string(rqe->sb, RASQAL_GOOD_CAST(unsigned char*, yylval->name), len + 1);
-#if RASQAL_RAPTOR_VERSION < 20017
-                  /* Older Raptor leaves empty strings unterminated. */
-                  yylval->name[len] = '\0';
-#endif
-
-                  raptor_free_stringbuffer(rqe->sb);
-                  rqe->sb = NULL;
-                  return STRING; }
 
 <LITERAL2>\'|(\\.|[^\'\\]|\n)*	{
 		  char *p;
