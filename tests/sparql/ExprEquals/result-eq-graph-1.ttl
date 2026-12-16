@@ -3,12 +3,9 @@
 @prefix rdf:     <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix :        <http://example.org/things#> .
 
+# The integer token 1 does not match "01"^^xsd:integer in a triple pattern.
 []    rdf:type      rs:ResultSet ;
       rs:resultVariable  "x" ;
-      rs:solution   [ rs:binding    [ rs:value      :xi3 ;
-                                      rs:variable   "x"
-                                    ]
-                    ] ;
       rs:solution   [ rs:binding    [ rs:value      :xi2 ;
                                       rs:variable   "x"
                                     ]

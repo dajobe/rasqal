@@ -3,6 +3,7 @@
 @prefix rdf:     <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix :        <http://example.org/things#> .
 
+# A shared variable joins identical integer terms. "01" only joins itself.
 []    rdf:type      rs:ResultSet ;
       rs:resultVariable  "x2" ;
       rs:resultVariable  "v" ;
@@ -25,16 +26,6 @@
                                     ] ;
                       rs:binding    [ rs:value      :xi3 ;
                                       rs:variable   "x1"
-                                    ]
-                    ] ;
-      rs:solution   [ rs:binding    [ rs:value      :xi3 ;
-                                      rs:variable   "x2"
-                                    ] ;
-                      rs:binding    [ rs:value      :xi1 ;
-                                      rs:variable   "x1"
-                                    ] ;
-                      rs:binding    [ rs:value      1 ;
-                                      rs:variable   "v"
                                     ]
                     ] ;
       rs:solution   [ rs:binding    [ rs:value      "1"^^xsd:double ;
@@ -97,16 +88,6 @@
                                       rs:variable   "x1"
                                     ]
                     ] ;
-      rs:solution   [ rs:binding    [ rs:value      :xi3 ;
-                                      rs:variable   "x1"
-                                    ] ;
-                      rs:binding    [ rs:value      :xi2 ;
-                                      rs:variable   "x2"
-                                    ] ;
-                      rs:binding    [ rs:value      01 ;
-                                      rs:variable   "v"
-                                    ]
-                    ] ;
       rs:solution   [ rs:binding    [ rs:value      :xi2 ;
                                       rs:variable   "x2"
                                     ] ;
@@ -137,16 +118,6 @@
                                       rs:variable   "x2"
                                     ]
                     ] ;
-      rs:solution   [ rs:binding    [ rs:value      :xi1 ;
-                                      rs:variable   "x2"
-                                    ] ;
-                      rs:binding    [ rs:value      :xi3 ;
-                                      rs:variable   "x1"
-                                    ] ;
-                      rs:binding    [ rs:value      01 ;
-                                      rs:variable   "v"
-                                    ]
-                    ] ;
       rs:solution   [ rs:binding    [ rs:value      :xt1 ;
                                       rs:variable   "x2"
                                     ] ;
@@ -155,16 +126,6 @@
                                     ] ;
                       rs:binding    [ rs:value      :xt1 ;
                                       rs:variable   "x1"
-                                    ]
-                    ] ;
-      rs:solution   [ rs:binding    [ rs:value      :xi3 ;
-                                      rs:variable   "x2"
-                                    ] ;
-                      rs:binding    [ rs:value      :xi2 ;
-                                      rs:variable   "x1"
-                                    ] ;
-                      rs:binding    [ rs:value      1 ;
-                                      rs:variable   "v"
                                     ]
                     ] ;
       rs:solution   [ rs:binding    [ rs:value      :xd3 ;
