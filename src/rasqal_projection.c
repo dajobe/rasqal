@@ -86,6 +86,8 @@ rasqal_free_projection(rasqal_projection* projection)
 {
   if(!projection)
     return;
+  if(projection->aliases)
+    raptor_free_sequence(projection->aliases);
   
   if(projection->variables)
     raptor_free_sequence(projection->variables);

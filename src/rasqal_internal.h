@@ -316,6 +316,9 @@ typedef struct {
   
   raptor_sequence* variables;
 
+  /* Borrowed variables introduced by AS in this SELECT clause. */
+  raptor_sequence* aliases;
+
   unsigned int wildcard:1;
 
   int distinct;

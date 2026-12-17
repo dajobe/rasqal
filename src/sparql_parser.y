@@ -94,6 +94,24 @@ static void sparql_query_error(rasqal_query* rq, const char *message);
 static void sparql_query_error_full(rasqal_query *rq, const char *message, ...) RASQAL_PRINTF_FORMAT(2, 3);
 
 
+/* Variables are shared between SELECT levels, so v->expression alone
+ * cannot tell us which projection introduced the alias. */
+static int
+sparql_add_select_term(rasqal_projection* projection, rasqal_variable* v,
+                       int alias)
+{
+  int rc = !projection || rasqal_projection_add_variable(projection, v);
+
+  if(!rc && alias) {
+    if(!projection->aliases)
+      projection->aliases = raptor_new_sequence(NULL, NULL);
+    rc = !projection->aliases || raptor_sequence_push(projection->aliases, v);
+  }
+  rasqal_free_variable(v);
+  return rc;
+}
+
+
 static sparql_uri_applies*
 new_uri_applies(raptor_uri* uri, rasqal_update_graph_applies applies) 
 {
@@ -296,6 +314,10 @@ sparql_property_list_append(rasqal_formula** property_list_p,
 
 /* Interface between lexer and parser */
 %union {
+  struct {
+    rasqal_variable* variable;
+    int alias;
+  } select_term;
   raptor_sequence *seq;
   rasqal_variable *variable;
   rasqal_literal *literal;
@@ -445,7 +467,7 @@ sparql_property_list_append(rasqal_formula** property_list_p,
     ConstructTriples ConstructTriplesOpt ConstructTriplesList
     ConstructTemplate OrderConditionList GroupConditionList
     HavingConditionList
-    GraphNodeListNotEmpty SelectExpressionListTail
+    GraphNodeListNotEmpty
     ModifyTemplateList InsertClause InsertClauseOpt UsingClauseList
     IriRefList
     ParamsOpt
@@ -516,7 +538,9 @@ sparql_property_list_append(rasqal_formula** property_list_p,
 
 %type
   <variable>
-    Var VarName VarOrVarName SelectTerm AsVarOpt
+    Var VarName VarOrVarName AsVarOpt
+
+%type <select_term> SelectTerm
 
 %type
   <uri>
@@ -548,7 +572,7 @@ sparql_property_list_append(rasqal_formula** property_list_p,
 
 %type
   <projection>
-    SelectClause SelectExpressionList
+    SelectClause SelectExpressionList SelectExpressionListTail
 
 %type
   <bindings>
@@ -610,6 +634,11 @@ sparql_property_list_append(rasqal_formula** property_list_p,
 } <variable>
 
 %destructor {
+  if($$.variable)
+    rasqal_free_variable($$.variable);
+} <select_term>
+
+%destructor {
   if($$)
     rasqal_free_data_graph($$);
 }
@@ -631,7 +660,7 @@ SolutionModifier
   if($$)
     rasqal_free_projection($$);
 }
-SelectClause SelectExpressionList
+SelectClause SelectExpressionList SelectExpressionListTail
 
 
 %destructor {
@@ -917,7 +946,7 @@ SelectClause: SELECT DISTINCT SelectExpressionList
  */
 SelectExpressionList: SelectExpressionListTail
 {
-  $$ = rasqal_new_projection(rq, $1, 0, 0);
+  $$ = $1;
 }
 | '*'
 {
@@ -932,31 +961,25 @@ SelectExpressionList: SelectExpressionListTail
 SelectExpressionListTail: SelectExpressionListTail SelectTerm
 {
   $$ = $1;
-  if(raptor_sequence_push($$, $2)) {
-    raptor_free_sequence($$);
-    $$ = NULL;
-    YYERROR_MSG("SelectExpressionListTail 1: sequence push failed");
+  if(sparql_add_select_term($$, $2.variable, $2.alias)) {
+    rasqal_free_projection($$);
+    YYERROR_MSG("Cannot add SELECT term");
   }
 }
 | SelectExpressionListTail ',' SelectTerm
 {
   $$ = $1;
-  if(raptor_sequence_push($$, $3)) {
-    raptor_free_sequence($$);
-    $$ = NULL;
-    YYERROR_MSG("SelectExpressionListTail 2: sequence push failed");
+  if(sparql_add_select_term($$, $3.variable, $3.alias)) {
+    rasqal_free_projection($$);
+    YYERROR_MSG("Cannot add SELECT term");
   }
 }
 | SelectTerm
 {
-  $$ = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable,
-                           (raptor_data_print_handler)rasqal_variable_print);
-  if(!$$)
-    YYERROR_MSG("SelectExpressionListTail 3: failed to create sequence");
-  if(raptor_sequence_push($$, $1)) {
-    raptor_free_sequence($$);
-    $$ = NULL;
-    YYERROR_MSG("SelectExpressionListTail 3: sequence push failed");
+  $$ = rasqal_new_projection(rq, NULL, 0, 0);
+  if(sparql_add_select_term($$, $1.variable, $1.alias)) {
+    rasqal_free_projection($$);
+    YYERROR_MSG("Cannot add SELECT term");
   }
 }
 ;
@@ -967,14 +990,16 @@ SelectExpressionListTail: SelectExpressionListTail SelectTerm
  */
 SelectTerm: Var
 {
-  $$ = $1;
+  $$.variable = $1;
+  $$.alias = 0;
 }
 | '(' Expression AS VarOrVarName ')'
 {
   rasqal_sparql_query_language* sparql;
   sparql = (rasqal_sparql_query_language*)(rq->context);
 
-  $$ = NULL;
+  $$.variable = NULL;
+  $$.alias = 1;
   if(!sparql->sparql11_query) {
     sparql_syntax_error(rq,
                         "SELECT ( expression ) AS Variable can only be used with SPARQL 1.1");
@@ -992,13 +1017,13 @@ SelectTerm: Var
       rasqal_free_variable($4);
       YYERROR;
     } else {
-      $$ = $4;
+      $$.variable = $4;
       /* The same variable may be assigned twice; that is reported
        * later but the earlier expression must not be lost
        */
-      if($$->expression)
-        rasqal_free_expression($$->expression);
-      $$->expression = $2;
+      if($4->expression)
+        rasqal_free_expression($4->expression);
+      $4->expression = $2;
     }
 
   }
