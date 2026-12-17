@@ -23,13 +23,15 @@ MANIFEST_FILE= manifest.ttl
 
 EXTRA_PROGRAMS = rasqal_regression_test
 AM_CPPFLAGS = @RASQAL_INTERNAL_CPPFLAGS@ -I$(top_builddir)/src -I$(top_srcdir)/utils
-rasqal_regression_test_SOURCES = rasqal_regression_test.c rasqal_regression_test.h
+rasqal_regression_test_SOURCES = rasqal_regression_test.c rasqal_regression_test.h \
+  48.c
 rasqal_regression_test_LDADD = $(top_builddir)/utils/librasqalcmdline.la \
   $(top_builddir)/src/librasqal.la @RASQAL_EXTERNAL_LIBS@
 
 EXTRA_DIST= \
 $(MANIFEST_FILE) 35.rq 35-result.tsv \
 36.rq 36-result.tsv \
+38-data.ttl \
 40-serialize.rq 40-serialize-result.tsv
 
 CLEANFILES=$(EXTRA_PROGRAMS) diff.out roqet.err roqet.out roqet.tmp result.out \

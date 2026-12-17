@@ -2251,6 +2251,7 @@ rasqal_bindings* rasqal_new_bindings_from_bindings(rasqal_bindings* bindings);
 void rasqal_free_bindings(rasqal_bindings* bindings);
 int rasqal_bindings_print(rasqal_bindings* bindings, FILE* fh);
 rasqal_row* rasqal_bindings_get_row(rasqal_bindings* bindings, int offset);
+int rasqal_bindings_has_variable(rasqal_bindings* bindings, rasqal_variable* v);
 
 /* rasqal_projection.c */
 rasqal_projection* rasqal_new_projection(rasqal_query* query, raptor_sequence* variables, int wildcard, int distinct);

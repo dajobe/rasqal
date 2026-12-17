@@ -117,7 +117,6 @@ rasqal_new_bindings_from_var_values(rasqal_query* query,
 {
   rasqal_bindings* bindings = NULL;
   raptor_sequence* varlist = NULL;
-  rasqal_row* row = NULL;
   raptor_sequence* rowlist = NULL;
   int size = 0;
   int i;
@@ -131,7 +130,8 @@ rasqal_new_bindings_from_var_values(rasqal_query* query,
     RASQAL_DEBUG1("binding ");
     rasqal_variable_print(var, stderr);
     fputs(" and row values ", stderr);
-    raptor_sequence_print(values, stderr);
+    if(values)
+      raptor_sequence_print(values, stderr);
     fputc('\n', stderr);
   }
 #endif
@@ -143,6 +143,7 @@ rasqal_new_bindings_from_var_values(rasqal_query* query,
   }
 
   if(raptor_sequence_push(varlist, var)) {
+    var = NULL; /* The sequence also frees the item on failure. */
     RASQAL_DEBUG1("varlist sequence push failed");
     goto tidy;
   }
@@ -151,17 +152,6 @@ rasqal_new_bindings_from_var_values(rasqal_query* query,
   if(values)
     size = raptor_sequence_size(values);
 
-  row = rasqal_new_row_for_size(query->world, size);
-  if(!row) {
-    RASQAL_DEBUG1("cannot create row");
-    goto tidy;
-  }
-
-  for(i = 0; i < size; i++) {
-    rasqal_literal* value = (rasqal_literal*)raptor_sequence_get_at(values, i);
-    rasqal_row_set_value_at(row, i, value);
-  }
-
   rowlist = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
                                 (raptor_data_print_handler)rasqal_row_print);
   if(!rowlist) {
@@ -169,27 +159,27 @@ rasqal_new_bindings_from_var_values(rasqal_query* query,
     goto tidy;
   }
 
-  if(raptor_sequence_push(rowlist, row)) {
-    RASQAL_DEBUG1("rowlist sequence push failed");
-    goto tidy;
+  /* Single-variable VALUES has one column and one row per item.
+   * UNDEF leaves the column unbound, while an empty list has no rows. */
+  for(i = 0; i < size; i++) {
+    rasqal_literal* value = (rasqal_literal*)raptor_sequence_get_at(values, i);
+    rasqal_row* row = rasqal_new_row_for_size(query->world, 1);
+    if(!row)
+      goto tidy;
+    if(value)
+      rasqal_row_set_value_at(row, 0, value);
+    if(raptor_sequence_push(rowlist, row))
+      goto tidy;
   }
-  row = NULL;
 
   bindings = rasqal_new_bindings(query, varlist, rowlist);
   if(bindings) {
     /* Now owned by bindings */
     varlist = NULL;
     rowlist = NULL;
-    /* Free the original values sequence - we've copied the literals into the row */
-    if(values) {
-      raptor_free_sequence(values);
-      values = NULL;
-    }
   }
 
 tidy:
-  if(row)
-    rasqal_free_row(row);
   if(rowlist)
     raptor_free_sequence(rowlist);
   if(varlist)
@@ -263,6 +253,28 @@ rasqal_bindings_print(rasqal_bindings* bindings, FILE* fh)
 
   return 0;
 }
+
+/* VALUES declares its variables even when every row contains UNDEF. */
+int
+rasqal_bindings_has_variable(rasqal_bindings* bindings, rasqal_variable* v)
+{
+  int i;
+  int size;
+
+  if(!bindings || !bindings->variables || !v)
+    return 0;
+
+  size = raptor_sequence_size(bindings->variables);
+  for(i = 0; i < size; i++) {
+    rasqal_variable* var;
+    var = (rasqal_variable*)raptor_sequence_get_at(bindings->variables, i);
+    if(var == v || (var && var->name && v->name &&
+                    !strcmp((const char*)var->name, (const char*)v->name)))
+      return 1;
+  }
+  return 0;
+}
+
 
 /*
  * rasqal_bindings_get_row:

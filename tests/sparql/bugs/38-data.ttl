@@ -1,0 +1,3 @@
+@prefix : <http://example.org/> .
+:a :p "private" ; :q "first" .
+:b :r "second" .
