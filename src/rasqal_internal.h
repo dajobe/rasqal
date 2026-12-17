@@ -743,6 +743,8 @@ struct rasqal_query_s {
   int prepared;
 
   rasqal_variables_table* vars_table;
+  /* Values supplied by the caller, independent of the current scan. */
+  rasqal_variables_table* initial_bindings;
 
   /* WAS: The number of selected variables: these are always the first
    * in the variables table and are the ones returned to the user.

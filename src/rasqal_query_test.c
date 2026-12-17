@@ -65,6 +65,53 @@ main(int argc, char **argv) {
 #else
 
 static int
+test_expression_binding(rasqal_world* world)
+{
+  const unsigned char* text = (const unsigned char*)
+    "SELECT ?y WHERE { FILTER(BOUND(?x)) BIND(COALESCE(?x, 0) AS ?y) }";
+  rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+  rasqal_query_results* results = NULL;
+  rasqal_literal* value;
+  int n;
+  int rc = 1;
+
+  if(!query)
+    return 1;
+  if(rasqal_query_prepare(query, text, NULL))
+    goto tidy;
+  /* Replace the caller's original value before building any rowsources. */
+  for(n = 6; n <= 7; n++) {
+    value = rasqal_new_integer_literal(world, RASQAL_LITERAL_INTEGER, n);
+    if(!value)
+      goto tidy;
+    if(rasqal_query_set_variable2(query, RASQAL_VARIABLE_TYPE_NORMAL,
+                                  (const unsigned char*)"x", value)) {
+      rasqal_free_literal(value);
+      goto tidy;
+    }
+  }
+  for(n = 0; n < 2; n++) {
+    results = rasqal_query_execute(query);
+    if(!results || rasqal_query_results_finished(results))
+      goto tidy;
+    value = rasqal_query_results_get_binding_value(results, 0);
+    if(!value || !rasqal_literal_as_string(value) ||
+       strcmp((const char*)rasqal_literal_as_string(value), "7"))
+      goto tidy;
+    rasqal_free_query_results(results);
+    results = NULL;
+  }
+  rc = 0;
+
+  tidy:
+  if(results)
+    rasqal_free_query_results(results);
+  rasqal_free_query(query);
+  return rc;
+}
+
+
+static int
 test_null_variable_lookup(void)
 {
   rasqal_graph_pattern gp = { 0 };
@@ -340,6 +387,12 @@ main(int argc, char **argv) {
 
   if(test_query_round_trip(world, "sparql11-update", modify, check_modify)) {
     fprintf(stderr, "%s: SPARQL Update Modify test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_expression_binding(world)) {
+    fprintf(stderr, "%s: initial expression binding test failed\n", program);
     rc = 1;
     goto tidy;
   }

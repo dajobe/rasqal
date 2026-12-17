@@ -234,6 +234,8 @@ rasqal_free_query(rasqal_query* query)
     RASQAL_FREE(char*, query->query_results_formatter_name);
 
   /* Do this last since most everything above could refer to a variable */
+  if(query->initial_bindings)
+    rasqal_free_variables_table(query->initial_bindings);
   if(query->vars_table)
     rasqal_free_variables_table(query->vars_table);
 
@@ -905,6 +907,23 @@ rasqal_query_set_variable2(rasqal_query* query,
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(name, char*, 1);
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(value, rasqal_literal, 1);
 
+  if(!rasqal_variables_table_get_by_name(query->vars_table, type, name))
+    return 1;
+
+  if(!query->initial_bindings) {
+    query->initial_bindings = rasqal_new_variables_table(query->world);
+    if(!query->initial_bindings)
+      return 1;
+  }
+  {
+    rasqal_variable* initial;
+    initial = rasqal_variables_table_add2(query->initial_bindings, type,
+                                          name, 0, NULL);
+    if(!initial)
+      return 1;
+    rasqal_variable_set_value(initial, rasqal_new_literal_from_literal(value));
+    rasqal_free_variable(initial);
+  }
   return rasqal_variables_table_set(query->vars_table, type, name, value);
 }
 
