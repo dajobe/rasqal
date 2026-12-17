@@ -112,6 +112,26 @@ sparql_add_select_term(rasqal_projection* projection, rasqal_variable* v,
 }
 
 
+static void
+sparql_check_values_aliases(rasqal_query* rq, rasqal_projection* projection,
+                            rasqal_bindings* bindings)
+{
+  int i;
+
+  if(!bindings || !projection || !projection->aliases)
+    return;
+  for(i = 0; i < raptor_sequence_size(projection->aliases); i++) {
+    rasqal_variable* v;
+    v = (rasqal_variable*)raptor_sequence_get_at(projection->aliases, i);
+    if(rasqal_bindings_has_variable(bindings, v)) {
+      sparql_query_error_full(rq, "SELECT alias ?%s is already bound by VALUES",
+                              v->name);
+      return;
+    }
+  }
+}
+
+
 static sparql_uri_applies*
 new_uri_applies(raptor_uri* uri, rasqal_update_graph_applies applies) 
 {
@@ -693,8 +713,10 @@ Sparql: Query
 /* SPARQL Query 1.1 Grammar: Query */
 Query: Prologue ExplainOpt ReportFormat ValuesClauseOpt
 {
-  if($4)
+  if($4) {
     rq->bindings = $4;
+    sparql_check_values_aliases(rq, rasqal_query_get_projection(rq), $4);
+  }
 }
 ;
 
@@ -912,6 +934,7 @@ SelectQuery: SelectClause DatasetClauseListOpt WhereClause SolutionModifier
 SubSelect: SelectClause WhereClause SolutionModifier ValuesClauseOpt
 {
   if($1 && $2 && $3) {
+    sparql_check_values_aliases(rq, $1, $4);
     $$ = rasqal_new_select_graph_pattern(rq,
                                          $1,
                                          /* data graphs */ NULL,

@@ -27,6 +27,7 @@
 
 typedef enum {
   INLINE_QUERY,
+  INVALID_QUERY,
   NAMED_GRAPH_QUERY,
   FILE_QUERY
 } regression_kind;
@@ -59,6 +60,7 @@ typedef struct {
 
 extern const regression_test tests_38[];
 extern const regression_test tests_48[];
+extern const regression_test tests_49[];
 extern const regression_test tests_50[];
 
 #endif

@@ -51,9 +51,21 @@ static const struct {
   { "40", fixtures_40, 100 },
   { "38", tests_38, 100 },
   { "48", tests_48, 100 },
+  { "49", tests_49, 100 },
   { "50", tests_50, 100 },
   { NULL, NULL, 0 }
 };
+
+
+static void
+expected_error(void* data, raptor_log_message* message)
+{
+  const char** expected = (const char**)data;
+
+  if(*expected && message->level == RAPTOR_LOG_LEVEL_ERROR &&
+     strstr(message->text, *expected))
+    *expected = NULL;
+}
 
 
 static void
@@ -134,7 +146,14 @@ run_test(rasqal_world* world, const char* issue, const regression_test* test)
   }
 
   query = rasqal_new_query(world, "sparql", NULL);
-  if(!query || rasqal_query_prepare(query, text, NULL))
+  if(!query)
+    goto tidy;
+  if(test->kind == INVALID_QUERY) {
+    rasqal_world_set_log_handler(world, &expected, expected_error);
+    failed = !rasqal_query_prepare(query, text, NULL) || expected != NULL;
+    goto tidy;
+  }
+  if(rasqal_query_prepare(query, text, NULL))
     goto tidy;
   if(test->data && add_graph(world, query, test))
     goto tidy;
