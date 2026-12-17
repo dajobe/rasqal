@@ -168,10 +168,13 @@ evaluate_extend_expression(rasqal_extend_rowsource_context* con,
 {
   rasqal_query* query = con->input_rs->query;
 
-  /* For now, evaluate without explicit row context setting */
-  /* Variables should be resolved through the row that's already set */
+  rasqal_literal* result;
   int error = 0;
-  rasqal_literal* result = rasqal_expression_evaluate2(con->expr, query->eval_context, &error);
+
+  if(rasqal_row_bind_variables(input_row, query->vars_table))
+    return NULL;
+
+  result = rasqal_expression_evaluate2(con->expr, query->eval_context, &error);
 
   if(error || !result)
     return NULL;
