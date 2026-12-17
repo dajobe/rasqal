@@ -1291,6 +1291,17 @@ rasqal_graph_pattern_variable_bound_in(rasqal_graph_pattern *gp,
   if(rasqal_bindings_has_variable(gp->bindings, v))
     return 1;
 
+  /* SELECT expressions introduce bindings outside the WHERE pattern. */
+  if(gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_SELECT && v->expression &&
+     gp->projection && gp->projection->variables) {
+    raptor_sequence* variables = gp->projection->variables;
+    int size = raptor_sequence_size(variables);
+    int i;
+    for(i = 0; i < size; i++)
+      if(raptor_sequence_get_at(variables, i) == v)
+        return 1;
+  }
+
   /* Check if this graph pattern is a BIND that binds the variable */
   if(gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_BIND && gp->var &&
      gp->var->name && v->name &&

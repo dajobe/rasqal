@@ -56,8 +56,7 @@ typedef struct
   /* variables projection array: [output row var index]=input row var index */
   int* projection;
 
-  /* Scope context for variable resolution */
-  rasqal_query_scope* evaluation_scope;
+  int is_root_projection;
 
 } rasqal_project_rowsource_context;
 
@@ -98,8 +97,11 @@ rasqal_project_rowsource_ensure_variables(rasqal_rowsource* rowsource,
     v = (rasqal_variable*)raptor_sequence_get_at(con->projection_variables, i);
     if(!v)
       break;
-    /* Use regular lookup for now - scope-aware lookup may have ordering issues */
+    /* Nested SELECTs may project bindings used only by their parent. */
     offset = rasqal_rowsource_get_variable_offset_by_name(con->rowsource, v->name);
+    if(offset >= 0 && con->is_root_projection &&
+       !rasqal_query_variable_bound_at_root_level(rowsource->query, v))
+      offset = -1;
 
 #ifdef RASQAL_DEBUG
     if(offset < 0)
@@ -173,11 +175,7 @@ rasqal_project_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
     for(i = 0; i < rowsource->size; i++) {
       int offset = con->projection[i];
       if(offset >= 0) {
-        rasqal_variable* v = (rasqal_variable*)raptor_sequence_get_at(con->projection_variables, i);
-
-        if(!con->evaluation_scope || !v || !row->values[offset] ||
-           rasqal_query_variable_bound_at_root_level(query, v))
-          nrow->values[i] = rasqal_new_literal_from_literal(row->values[offset]);
+        nrow->values[i] = rasqal_new_literal_from_literal(row->values[offset]);
       } else {
         rasqal_variable* v;
 
@@ -253,7 +251,7 @@ static const rasqal_rowsource_handler rasqal_project_rowsource_handler = {
  * @query: query results object
  * @rowsource: input rowsource
  * @projection_variables: input sequence of #rasqal_variable
- * @scope: scope context for variable resolution
+ * @is_root_projection: non-zero for the outer SELECT
  *
  * INTERNAL - create a PROJECTion over input rowsource
  *
@@ -266,7 +264,7 @@ rasqal_new_project_rowsource(rasqal_world *world,
                              rasqal_query *query,
                              rasqal_rowsource* rowsource,
                              raptor_sequence* projection_variables,
-                             rasqal_query_scope* scope)
+                             int is_root_projection)
 {
   rasqal_project_rowsource_context *con;
   int flags = 0;
@@ -280,7 +278,7 @@ rasqal_new_project_rowsource(rasqal_world *world,
 
   con->rowsource = rowsource;
   con->projection_variables = rasqal_variable_copy_variable_sequence(projection_variables);
-  con->evaluation_scope = scope;
+  con->is_root_projection = is_root_projection;
 
   return rasqal_new_rowsource_from_handler(world, query,
                                            con,
@@ -344,16 +342,10 @@ main(int argc, char *argv[])
   int i;
   raptor_sequence* vars_seq = NULL;
   raptor_sequence* projection_seq = NULL;
-  
-  rasqal_query_scope* scope = NULL;
 
   world = rasqal_new_world(); rasqal_world_open(world);
 
   query = rasqal_new_query(world, "sparql", NULL);
-
-  /* Create a root scope for the test */
-  scope = rasqal_new_query_scope(query, RASQAL_QUERY_SCOPE_TYPE_ROOT, NULL);
-
   vt = query->vars_table;
 
   /* 4 variables and 2 rows */
@@ -391,7 +383,7 @@ main(int argc, char *argv[])
     }
   }
 
-  rowsource = rasqal_new_project_rowsource(world, query, input_rs, projection_seq, scope);
+  rowsource = rasqal_new_project_rowsource(world, query, input_rs, projection_seq, 0);
   if(!rowsource) {
     fprintf(stderr, "%s: failed to create project rowsource\n", program);
     failures++;
@@ -464,8 +456,7 @@ main(int argc, char *argv[])
     rasqal_free_rowsource(input_rs);
   if(rowsource)
     rasqal_free_rowsource(rowsource);
-  if(scope)
-    rasqal_free_query_scope(scope);
+
   if(query)
     rasqal_free_query(query);
   if(world)

@@ -28,6 +28,12 @@ const regression_test tests_38[] = {
   BOTH("unbound BIND after an omitted column", "?x ?shared ?z",
        "{ ?x :q ?shared BIND(?missing AS ?z) }",
        "?x\t?shared\t?z\n<http://example.org/a>\t\"first\"\t\n"),
+  BOTH("nested filter without outer triples", "?x",
+       "{ { SELECT ?x { { SELECT ?x ?local { ?x :p ?local } } "
+       "FILTER(?local = \"private\") } } }",
+       "?x\n<http://example.org/a>\n"),
+  BOTH("computed subquery column", "?n",
+       "{ { SELECT (1 AS ?n) {} } }", "?n\n1\n"),
   BOTH("inline VALUES with MINUS", "?x ?shared ?v",
        "{ ?x :q ?shared VALUES ?v { \"val\" } MINUS { ?x :r ?v } }",
        "?x\t?shared\t?v\n"
