@@ -1620,6 +1620,23 @@ rasqal_algebra_select_graph_pattern_to_algebra(rasqal_query* query,
   if(!node)
     goto fail;
 
+  /* Join trailing VALUES after HAVING, before projecting local bindings. */
+  if(bindings) {
+    rasqal_algebra_node* bindings_node;
+
+    bindings_node = rasqal_algebra_bindings_to_algebra(query, bindings);
+    if(!bindings_node) {
+      rasqal_free_algebra_node(node);
+      goto fail;
+    }
+
+    node = rasqal_new_2op_algebra_node(query,
+                                       RASQAL_ALGEBRA_OPERATOR_JOIN,
+                                       node, bindings_node);
+    if(!node)
+      goto fail;
+  }
+
   /* Expand SELECT * for subqueries before adding projection */
   if(projection && projection->wildcard) {
     int var_count = rasqal_variables_table_get_named_variables_count(query->vars_table);
@@ -1648,20 +1665,6 @@ rasqal_algebra_select_graph_pattern_to_algebra(rasqal_query* query,
   node = rasqal_algebra_query_add_slice(query, node, modifier);
   if(!node)
     goto fail;
-
-  if(bindings) {
-    rasqal_algebra_node* bindings_node;
-
-    bindings_node = rasqal_algebra_bindings_to_algebra(query, bindings);
-    if(!bindings_node) {
-      rasqal_free_algebra_node(node);
-      goto fail;
-    }
-
-    node = rasqal_new_2op_algebra_node(query,
-                                       RASQAL_ALGEBRA_OPERATOR_JOIN,
-                                       node, bindings_node);
-  }
 
   return node;
 

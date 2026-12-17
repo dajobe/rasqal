@@ -30,5 +30,56 @@ const regression_test tests_49[] = {
   { "VALUES cannot supply a projection alias", INVALID_QUERY, NULL,
     "SELECT (1 AS ?c) {} VALUES (?other ?c) { (1 2) }",
     "SELECT alias ?c" },
+  BOTH("same name in separate projections", "?c",
+       "{ { SELECT (1 AS ?c) {} } UNION "
+       "{ SELECT ?c {} VALUES ?c { 2 } } } ORDER BY ?c",
+       "?c\n1\n2\n"),
+  BOTH("private trailing variable", "?x",
+       "{ { SELECT ?x WHERE { ?x :q ?shared } VALUES ?v { \"val\" } } }",
+       "?x\n"
+       "<http://example.org/a>\n"),
+  BOTH("exported trailing variable", "?x ?v",
+       "{ { SELECT ?x ?v WHERE { ?x :q ?shared } VALUES ?v { \"val\" } } }",
+       "?x\t?v\n"
+       "<http://example.org/a>\t\"val\"\n"),
+  BOTH("private name in UNION", "?x ?v",
+       "{ { SELECT ?x { ?x :q ?s } VALUES ?v "
+       "{ \"val\" } } UNION { ?x :r ?v } } ORDER BY ?x",
+       "?x\t?v\n"
+       "<http://example.org/a>\t\n"
+       "<http://example.org/b>\t\"second\"\n"),
+  BOTH("independent outer join", "?x ?v",
+       "{ ?x :q ?v { SELECT ?x { ?x :q ?s } VALUES ?v { \"val\" } } }",
+       "?x\t?v\n"
+       "<http://example.org/a>\t\"first\"\n"),
+  BOTH("constraint on local variable", "?x",
+       "{ { SELECT ?x { ?x :q ?s } VALUES ?s { \"nope\" } } }",
+       "?x\n"),
+  BOTH("projection alias", "?w",
+       "{ { SELECT (?v AS ?w) { ?x :q ?s } VALUES ?v { \"val\" } } }",
+       "?w\n"
+       "\"val\"\n"),
+  BOTH("trailing VALUES after HAVING before projection", "?x ?w",
+       "{ { SELECT ?x (?v AS ?w) { ?x ?p ?o FILTER(?x = :a) } "
+       "GROUP BY ?x HAVING(!BOUND(?v)) "
+       "VALUES ?v { 1 2 } } } ORDER BY ?w",
+       "?x\t?w\n"
+       "<http://example.org/a>\t1\n"
+       "<http://example.org/a>\t2\n"),
+  BOTH("ORDER BY and LIMIT", "?x ?v",
+       "{ { SELECT ?x ?v { ?x :q ?s } "
+       "ORDER BY ?v LIMIT 1 VALUES ?v { 2 1 } } }",
+       "?x\t?v\n"
+       "<http://example.org/a>\t1\n"),
+  BOTH("DISTINCT", "?x",
+       "{ { SELECT DISTINCT ?x { ?x :q ?s } VALUES ?v { 1 2 } } }",
+       "?x\n"
+       "<http://example.org/a>\n"),
+  BOTH("empty group with expression", "?w",
+       "{ { SELECT (?v + 1 AS ?w) {} VALUES ?v { 3 1 2 } } } ORDER BY ?w",
+       "?w\n"
+       "2\n"
+       "3\n"
+       "4\n"),
   TEST_END
 };
