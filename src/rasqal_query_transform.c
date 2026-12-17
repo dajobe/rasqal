@@ -2047,7 +2047,8 @@ rasqal_query_variable_is_bound(rasqal_query* query, rasqal_variable* v)
   if(!query->query_graph_pattern)
     return 0;
 
-  return rasqal_graph_pattern_variable_bound_below(query->query_graph_pattern, v);
+  return rasqal_bindings_has_variable(query->bindings, v) ||
+         rasqal_graph_pattern_variable_bound_below(query->query_graph_pattern, v);
 }
 
 
@@ -2152,7 +2153,8 @@ rasqal_query_variable_bound_at_root_level(rasqal_query* query,
   if(!query || !v)
     return 0;
 
-  return rasqal_graph_pattern_exports_variable(query->query_graph_pattern, v);
+  return rasqal_bindings_has_variable(query->bindings, v) ||
+         rasqal_graph_pattern_exports_variable(query->query_graph_pattern, v);
 }
 
 

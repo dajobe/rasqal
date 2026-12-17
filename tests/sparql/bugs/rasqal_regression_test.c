@@ -49,6 +49,7 @@ static const struct {
    * unused-variable diagnostics. Keep its original warning level. */
   { "36", fixtures_36, 0 },
   { "40", fixtures_40, 100 },
+  { "38", tests_38, 100 },
   { "48", tests_48, 100 },
   { NULL, NULL, 0 }
 };

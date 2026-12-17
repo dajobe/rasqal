@@ -1,0 +1,41 @@
+/* -*- Mode: c; c-basic-offset: 2 -*-
+ *
+ * 38.c - Regression tests for issue #38
+ *
+ * Copyright (C) 2026, David Beckett http://www.dajobe.org/
+ *
+ * This package is Free Software and part of Redland http://librdf.org/
+ *
+ * It is licensed under the following three licenses as alternatives:
+ *   1. GNU Lesser General Public License (LGPL) V2.1 or any newer version
+ *   2. GNU General Public License (GPL) V2 or any newer version
+ *   3. Apache License, V2.0 or any newer version
+ *
+ * You may not use this file except in compliance with at least one of
+ * the above three licenses.
+ *
+ * See LICENSE.html or LICENSE.txt at the top of this package for the
+ * complete terms and further detail along with the license texts for
+ * the licenses in COPYING.LIB, COPYING and LICENSE-2.0.txt respectively.
+ *
+ */
+
+#include "rasqal_regression_test.h"
+
+const regression_test tests_38[] = {
+  BOTH("standalone trailing VALUES", "?v",
+       "{} VALUES ?v { 7 }", "?v\n7\n"),
+  BOTH("inline VALUES with MINUS", "?x ?shared ?v",
+       "{ ?x :q ?shared VALUES ?v { \"val\" } MINUS { ?x :r ?v } }",
+       "?x\t?shared\t?v\n"
+       "<http://example.org/a>\t\"first\"\t\"val\"\n"),
+  BOTH("trailing VALUES with MINUS", "?x ?shared ?v",
+       "{ ?x :q ?shared MINUS { ?x :r ?v } } VALUES ?v { \"val\" }",
+       "?x\t?shared\t?v\n"
+       "<http://example.org/a>\t\"first\"\t\"val\"\n"),
+  NAMED("graph origin", "?g ?x ?shared",
+        "{ GRAPH ?g { ?x :q ?shared } }",
+        "?g\t?x\t?shared\n"
+        "<http://example.org/graph>\t<http://example.org/a>\t\"first\"\n"),
+  TEST_END
+};

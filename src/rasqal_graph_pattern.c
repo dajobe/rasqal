@@ -1281,11 +1281,18 @@ rasqal_graph_pattern_variable_bound_in(rasqal_graph_pattern *gp,
 {
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(gp, rasqal_graph_pattern, 0);
 
+  if(!v)
+    return 0;
+
+  if(gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_GRAPH && gp->origin &&
+     rasqal_literal_as_variable(gp->origin) == v)
+    return 1;
+
   if(rasqal_bindings_has_variable(gp->bindings, v))
     return 1;
 
   /* Check if this graph pattern is a BIND that binds the variable */
-  if(gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_BIND && gp->var && v &&
+  if(gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_BIND && gp->var &&
      gp->var->name && v->name &&
      !strcmp((const char*)gp->var->name, (const char*)v->name)) {
     return 1;

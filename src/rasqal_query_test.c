@@ -64,6 +64,32 @@ main(int argc, char **argv) {
 }
 #else
 
+static int
+test_null_variable_lookup(void)
+{
+  rasqal_graph_pattern gp = { 0 };
+  rasqal_literal origin = { 0 };
+  rasqal_bindings bindings = { 0 };
+  rasqal_variable var = { 0 };
+  int rc;
+
+  gp.op = RASQAL_GRAPH_PATTERN_OPERATOR_GRAPH;
+  origin.type = RASQAL_LITERAL_URI;
+  gp.origin = &origin;
+  if(rasqal_graph_pattern_variable_bound_in(&gp, NULL))
+    return 1;
+
+  var.name = (const unsigned char*)"v";
+  bindings.variables = raptor_new_sequence(NULL, NULL);
+  if(!bindings.variables)
+    return 1;
+  rc = raptor_sequence_push(bindings.variables, &var) ||
+       rasqal_bindings_has_variable(&bindings, NULL);
+  raptor_free_sequence(bindings.variables);
+  return rc;
+}
+
+
 /* Two patterns share a triples sequence across a gap in the child list.
  * A third has its own sequence with different bindings.
  */
@@ -286,6 +312,12 @@ main(int argc, char **argv) {
 
   if(test_query_round_trip(world, "sparql11-update", modify, check_modify)) {
     fprintf(stderr, "%s: SPARQL Update Modify test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_null_variable_lookup()) {
+    fprintf(stderr, "%s: NULL variable lookup test failed\n", program);
     rc = 1;
     goto tidy;
   }
