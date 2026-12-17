@@ -406,14 +406,15 @@ rasqal_query_check_unused_variables(rasqal_query* query)
   int i;
   int size;
 
-  /* check only for named variables since only they can
-   * appear in SELECT $vars 
-   */
-  size = rasqal_variables_table_get_named_variables_count(query->vars_table);
+  raptor_sequence* selected = rasqal_query_get_bound_variable_sequence(query);
+  if(!selected)
+    return 0;
+
+  size = raptor_sequence_size(selected);
   for(i = 0; i < size; i++) {
     rasqal_variable *v;
 
-    v = rasqal_variables_table_get(query->vars_table, i);
+    v = (rasqal_variable*)raptor_sequence_get_at(selected, i);
 
     if(!rasqal_query_variable_is_bound(query, v)) {
       rasqal_log_warning_simple(query->world,
@@ -1261,7 +1262,8 @@ rasqal_query_build_variables_use(rasqal_query* query,
                                                      v->name);
 
     /* Check if variable is bound but not used in projection */
-    if(is_bound && !in_projection) {
+    if(is_bound && !in_projection &&
+       rasqal_query_variable_bound_at_root_level(query, v)) {
       /* SCOPE-AWARE VALIDATION: Check if variable is used in other
        * query parts */
       int used_elsewhere = 0;
@@ -1732,9 +1734,6 @@ rasqal_query_prepare_common(rasqal_query *query)
 
     /* These checks change only the projection, so share one triples index. */
     rasqal_query_begin_bound_variables_index(query);
-    rc = rasqal_query_build_variables_use(query, projection);
-    if(rc)
-      goto end_index;
 
     /* Keep only variables visible to the outer SELECT * projection. */
     if(projection && projection->wildcard) {
@@ -1742,15 +1741,20 @@ rasqal_query_prepare_common(rasqal_query *query)
       if(vars_seq) {
         int j;
         int vars_size = raptor_sequence_size(vars_seq);
+        int kept = 0;
 
-        /* Remove variables from the end to avoid index issues */
-        for(j = vars_size - 1; j >= 0; j--) {
+        /* Keep the projection dense and ordered.  delete_at leaves a hole
+         * that would hide all subsequent columns from some consumers. */
+        for(j = 0; j < vars_size; j++) {
           rasqal_variable* v = (rasqal_variable*)raptor_sequence_get_at(vars_seq, j);
-          if(!rasqal_query_variable_bound_at_root_level(query, v)) {
-            raptor_sequence_delete_at(vars_seq, j);
-            rasqal_free_variable(v);
+          if(rasqal_query_variable_bound_at_root_level(query, v)) {
+            if(kept != j)
+              raptor_sequence_swap(vars_seq, kept, j);
+            kept++;
           }
         }
+        while(vars_size-- > kept)
+          rasqal_free_variable((rasqal_variable*)raptor_sequence_pop(vars_seq));
       }
     }
 
@@ -1762,7 +1766,11 @@ rasqal_query_prepare_common(rasqal_query *query)
   }
 #endif
 
-    /* warn if any of the selected named variables are not in a triple */
+    /* Diagnose the final projection, after private names have been removed. */
+    rc = rasqal_query_build_variables_use(query, projection);
+    if(rc)
+      goto end_index;
+
     rc = rasqal_query_check_unused_variables(query);
 
     end_index:

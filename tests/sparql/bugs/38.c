@@ -25,6 +25,9 @@
 const regression_test tests_38[] = {
   BOTH("standalone trailing VALUES", "?v",
        "{} VALUES ?v { 7 }", "?v\n7\n"),
+  BOTH("unbound BIND after an omitted column", "?x ?shared ?z",
+       "{ ?x :q ?shared BIND(?missing AS ?z) }",
+       "?x\t?shared\t?z\n<http://example.org/a>\t\"first\"\t\n"),
   BOTH("inline VALUES with MINUS", "?x ?shared ?v",
        "{ ?x :q ?shared VALUES ?v { \"val\" } MINUS { ?x :r ?v } }",
        "?x\t?shared\t?v\n"
