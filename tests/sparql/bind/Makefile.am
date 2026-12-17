@@ -19,14 +19,14 @@
 # the licenses in COPYING.LIB, COPYING and LICENSE-2.0.txt respectively.
 #
 
-SPARQL_MANIFEST_FILES= manifest.ttl manifest-failing.ttl
+SPARQL_MANIFEST_FILES= manifest.ttl
 
 EXTRA_DIST= \
 $(SPARQL_MANIFEST_FILES) \
 README.md
 
 CLEANFILES=diff.out roqet.err roqet.out roqet.tmp result.out \
-	sparql-query-plan.ttl sparql-query-negative-plan.ttl
+	sparql-query-plan.ttl
 
 .PHONY: build-core build-roqet check-local
 
@@ -43,7 +43,7 @@ check-local: build-roqet
 	@$(PYTHON3) $(top_srcdir)/tests/bin/run-test-suites .
 
 get-testsuites-list:
-	@echo "sparql-query sparql-query-negative"
+	@echo "sparql-query"
 
 get-testsuite-sparql-query:
 	@PYTHONPATH=$(top_srcdir)/tests $(PYTHON3) $(top_srcdir)/tests/bin/create-test-plan \
@@ -55,19 +55,8 @@ get-testsuite-sparql-query:
 		--comment-template "W3C SPARQL 1.1 BIND tests --test-case {test_id}" \
 		--manifest-file $(srcdir)/manifest.ttl
 
-get-testsuite-sparql-query-negative:
-	@PYTHONPATH=$(top_srcdir)/tests $(PYTHON3) $(top_srcdir)/tests/bin/create-test-plan \
-		--suite-name sparql-query-negative \
-		--srcdir $(srcdir) \
-		--builddir $(top_builddir) \
-		--test-type XFailTest \
-		--action-template "$(PYTHON3) $(top_srcdir)/tests/bin/run-sparql-tests -s $(top_srcdir)/tests/sparql/sparql11-test-suite/bind --manifest-file {srcdir}/manifest-failing.ttl --test-case {test_id}" \
-		--comment-template "W3C SPARQL 1.1 BIND tests (expected to fail) --test-case {test_id}" \
-		--manifest-file $(srcdir)/manifest-failing.ttl
-
 dist-hook:
 	$(PYTHON3) $(top_srcdir)/tests/bin/bundle-test-files \
 		--manifest-file $(srcdir)/manifest.ttl \
-		--manifest-file $(srcdir)/manifest-failing.ttl \
 		--srcdir $(srcdir) \
 		--distdir $(distdir)

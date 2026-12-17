@@ -134,7 +134,7 @@ rasqal_extend_rowsource_ensure_variables(rasqal_rowsource* rowsource,
     }
   }
 
-  return 0;
+  return rasqal_rowsource_prepare_expression(rowsource, con->input_rs, con->expr);
 }
 
 
@@ -163,7 +163,8 @@ rasqal_extend_rowsource_finish(rasqal_rowsource* rowsource, void *user_data)
 
 
 static rasqal_literal*
-evaluate_extend_expression(rasqal_extend_rowsource_context* con,
+evaluate_extend_expression(rasqal_rowsource* rowsource,
+                          rasqal_extend_rowsource_context* con,
                           rasqal_row* input_row)
 {
   rasqal_query* query = con->input_rs->query;
@@ -174,7 +175,8 @@ evaluate_extend_expression(rasqal_extend_rowsource_context* con,
   if(rasqal_row_bind_variables(input_row, query->vars_table))
     return NULL;
 
-  result = rasqal_expression_evaluate2(con->expr, query->eval_context, &error);
+  result = rasqal_rowsource_evaluate_expression(rowsource, con->expr, NULL,
+                                                &error);
 
   if(error || !result)
     return NULL;
@@ -214,7 +216,7 @@ rasqal_extend_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
   }
 
   /* Evaluate expression with scope awareness */
-  result = evaluate_extend_expression(con, input_row);
+  result = evaluate_extend_expression(rowsource, con, input_row);
 
   /* SPARQL 1.2 Extend semantics: Create extended row regardless of success/failure
    * - On success: Extend(μ, var, expr) = μ ∪ { (var,value) | value = expr(μ) }

@@ -134,6 +134,115 @@ rasqal_new_rowsource_from_rowsource(rasqal_rowsource* rowsource)
 }
 
 
+/* An expression variable absent from the input rowsource may still
+ * hold a value assigned by another rowsource.  Saving transfers the
+ * reference from variable->value to this entry's value field until
+ * the rowsource restores it. */
+typedef struct rasqal_saved_variable_s {
+  rasqal_variable* variable;
+  rasqal_variable* initial; /* borrowed from query->initial_bindings */
+  rasqal_literal* value;
+  struct rasqal_saved_variable_s* next;
+} rasqal_saved_variable;
+
+typedef struct {
+  rasqal_rowsource* rowsource;
+  rasqal_rowsource* input;
+} rasqal_expression_input;
+
+
+static int
+rasqal_rowsource_check_expression_variable(void* data, rasqal_expression* expr)
+{
+  rasqal_expression_input* input = (rasqal_expression_input*)data;
+  rasqal_saved_variable* saved;
+  rasqal_variable* v;
+
+  if(expr->op != RASQAL_EXPR_LITERAL)
+    return 0;
+  v = rasqal_literal_as_variable(expr->literal);
+  if(!v || rasqal_rowsource_get_variable_offset_by_name(input->input, v->name) >= 0)
+    return 0;
+
+  for(saved = input->rowsource->saved_variables; saved; saved = saved->next)
+    if(saved->variable == v)
+      return 0;
+
+  saved = RASQAL_CALLOC(rasqal_saved_variable*, 1, sizeof(*saved));
+  if(!saved)
+    return 1;
+  saved->variable = rasqal_new_variable_from_variable(v);
+  if(input->rowsource->query->initial_bindings)
+    saved->initial = rasqal_variables_table_get_by_name(
+        input->rowsource->query->initial_bindings, v->type, v->name);
+  saved->next = input->rowsource->saved_variables;
+  input->rowsource->saved_variables = saved;
+  return 0;
+}
+
+
+/* Find out-of-scope references once, before reading any rows. */
+int
+rasqal_rowsource_prepare_expression(rasqal_rowsource* rowsource,
+                                    rasqal_rowsource* input,
+                                    rasqal_expression* expr)
+{
+  rasqal_expression_input context = { rowsource, input };
+  if(!expr)
+    return 0;
+  return rasqal_expression_visit(expr, rasqal_rowsource_check_expression_variable,
+                                 &context);
+}
+
+
+/* Save out-of-scope values and expose only the caller's initial bindings.
+ * Pair every call with rasqal_rowsource_restore_variables() on all exit
+ * paths, including errors.  Each variable has only one saved value, so
+ * restore before saving again on the same rowsource. */
+void
+rasqal_rowsource_save_variables(rasqal_rowsource* rowsource)
+{
+  rasqal_saved_variable* saved;
+
+  for(saved = rowsource->saved_variables; saved; saved = saved->next) {
+    saved->value = saved->variable->value;
+    saved->variable->value = saved->initial
+        ? rasqal_new_literal_from_literal(saved->initial->value) : NULL;
+  }
+}
+
+
+void
+rasqal_rowsource_restore_variables(rasqal_rowsource* rowsource)
+{
+  rasqal_saved_variable* saved;
+
+  for(saved = rowsource->saved_variables; saved; saved = saved->next) {
+    rasqal_variable_set_value(saved->variable, saved->value);
+    saved->value = NULL;
+  }
+}
+
+
+rasqal_literal*
+rasqal_rowsource_evaluate_expression(rasqal_rowsource* rowsource,
+                                     rasqal_expression* expr,
+                                     rasqal_variable_lookup_context* scope,
+                                     int* error_p)
+{
+  rasqal_evaluation_context* context = rowsource->query->eval_context;
+  rasqal_literal* result;
+
+  rasqal_rowsource_save_variables(rowsource);
+  if(scope)
+    result = rasqal_expression_evaluate_with_scope(expr, context, scope);
+  else
+    result = rasqal_expression_evaluate2(expr, context, error_p);
+  rasqal_rowsource_restore_variables(rowsource);
+  return result;
+}
+
+
 /**
  * rasqal_free_rowsource:
  * @rowsource: rowsource object
@@ -160,6 +269,13 @@ rasqal_free_rowsource(rasqal_rowsource *rowsource)
 
   if(rowsource->rows_sequence)
     raptor_free_sequence(rowsource->rows_sequence);
+
+  while(rowsource->saved_variables) {
+    rasqal_saved_variable* saved = rowsource->saved_variables;
+    rowsource->saved_variables = saved->next;
+    rasqal_free_variable(saved->variable);
+    RASQAL_FREE(rasqal_saved_variable, saved);
+  }
 
   RASQAL_FREE(rasqal_rowsource, rowsource);
 }

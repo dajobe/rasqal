@@ -1253,6 +1253,9 @@ struct rasqal_rowsource_s
 
   unsigned int generate_group : 1;
 
+  /* Expression variables absent from this rowsource's input. */
+  struct rasqal_saved_variable_s* saved_variables;
+
   int usage;
 };
 
@@ -1270,6 +1273,10 @@ int rasqal_rowsource_add_variable(rasqal_rowsource *rowsource, rasqal_variable* 
 rasqal_variable* rasqal_rowsource_get_variable_by_offset(rasqal_rowsource *rowsource, int offset);
 int rasqal_rowsource_get_variable_offset_by_name(rasqal_rowsource *rowsource, const unsigned char* name);
 int rasqal_rowsource_copy_variables(rasqal_rowsource *dest_rowsource, rasqal_rowsource *src_rowsource);
+int rasqal_rowsource_prepare_expression(rasqal_rowsource* rowsource, rasqal_rowsource* input, rasqal_expression* expr);
+void rasqal_rowsource_save_variables(rasqal_rowsource* rowsource);
+void rasqal_rowsource_restore_variables(rasqal_rowsource* rowsource);
+rasqal_literal* rasqal_rowsource_evaluate_expression(rasqal_rowsource* rowsource, rasqal_expression* expr, rasqal_variable_lookup_context* scope, int* error_p);
 void rasqal_rowsource_print_row_sequence(rasqal_rowsource* rowsource,raptor_sequence* seq, FILE* fh);
 int rasqal_rowsource_reset(rasqal_rowsource* rowsource);
 int rasqal_rowsource_set_requirements(rasqal_rowsource* rowsource, unsigned int requirement);

@@ -96,5 +96,27 @@ const regression_test tests_38[] = {
         "{ GRAPH ?g { ?x :q ?shared } }",
         "?g\t?x\t?shared\n"
         "<http://example.org/graph>\t<http://example.org/a>\t\"first\"\n"),
+
+  /* Expressions must see only the current input bindings. */
+  BOTH("previous BIND output", "?a ?d",
+       "{ VALUES ?a { 1 2 3 } BIND(COALESCE(?d, 0) + ?a AS ?d) } ORDER BY ?a",
+       "?a\t?d\n"
+       "1\t1\n"
+       "2\t2\n"
+       "3\t3\n"),
+  BOTH("later join column", "?a ?x ?d ?o",
+       "{ VALUES ?a { 1 2 } BIND(COALESCE(?x, \"none\") AS ?d) "
+       "?x :q ?o } ORDER BY ?a",
+       "?a\t?x\t?d\t?o\n"
+       "1\t<http://example.org/a>\t\"none\"\t\"first\"\n"
+       "2\t<http://example.org/a>\t\"none\"\t\"first\"\n"),
+  BOTH("private name in BIND", "?x ?w",
+       "{ { SELECT ?x { ?x :p ?h } } BIND(COALESCE(?h, \"none\") AS ?w) }",
+       "?x\t?w\n"
+       "<http://example.org/a>\t\"none\"\n"),
+  BOTH("independent outer binding", "?x ?h ?visible",
+       "{ { SELECT ?x { ?x :p ?h } } ?x :p ?h BIND(?h AS ?visible) }",
+       "?x\t?h\t?visible\n"
+       "<http://example.org/a>\t\"private\"\t\"private\"\n"),
   TEST_END
 };
