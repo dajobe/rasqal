@@ -121,7 +121,9 @@ static rasqal_row*
 rasqal_values_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 {
   rasqal_values_rowsource_context *con;
+  const rasqal_row* source;
   rasqal_row *row;
+  int i;
 
   con = (rasqal_values_rowsource_context*)user_data;
 
@@ -129,8 +131,21 @@ rasqal_values_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
   if(con->offset >= con->rows_size)
     return NULL;
 
-  /* Get the next row from VALUES bindings */
-  row = rasqal_bindings_get_row(con->bindings, con->offset++);
+  /* The bindings own the stored rows.  Give expressions a rowsource for
+   * variable lookup without creating a reference cycle or letting filters
+   * modify the stored rows when the scan is reset. */
+  source = (const rasqal_row*)raptor_sequence_get_at(con->bindings->rows,
+                                                     con->offset);
+  if(!source)
+    return NULL;
+
+  row = rasqal_new_row(rowsource);
+  if(!row)
+    return NULL;
+
+  row->offset = con->offset++;
+  for(i = 0; i < row->size && i < source->size; i++)
+    row->values[i] = rasqal_new_literal_from_literal(source->values[i]);
 
   return row;
 }

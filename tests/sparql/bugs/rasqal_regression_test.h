@@ -59,5 +59,6 @@ typedef struct {
 
 extern const regression_test tests_38[];
 extern const regression_test tests_48[];
+extern const regression_test tests_50[];
 
 #endif

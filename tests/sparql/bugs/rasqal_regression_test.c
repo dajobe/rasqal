@@ -51,6 +51,7 @@ static const struct {
   { "40", fixtures_40, 100 },
   { "38", tests_38, 100 },
   { "48", tests_48, 100 },
+  { "50", tests_50, 100 },
   { NULL, NULL, 0 }
 };
 
