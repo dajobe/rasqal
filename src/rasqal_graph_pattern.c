@@ -1324,10 +1324,9 @@ rasqal_graph_pattern_variable_bound_in(rasqal_graph_pattern *gp,
   if(gp->triples_variables) {
     if(raptor_avltree_search(gp->triples_variables, v))
       return 1;
-  } else if(gp->triples) {
+  } else if(gp->triples && gp->start_column >= 0) {
     int i;
-    int size = raptor_sequence_size(gp->triples);
-    for(i = 0; i < size; i++) {
+    for(i = gp->start_column; i <= gp->end_column; i++) {
       rasqal_triple* t = (rasqal_triple*)raptor_sequence_get_at(gp->triples, i);
       if(t) {
         /* Check if variable appears in any part of the triple */
@@ -1407,16 +1406,14 @@ rasqal_graph_pattern_index_triple_variable(raptor_avltree* tree,
 
 /*
  * rasqal_graph_pattern_variable_set:
- * @triples: triples sequence
- * @variables: set of the variables mentioned in @triples
+ * @gp: graph pattern identifying a range of triples
+ * @variables: variables mentioned in that range
  *
- * INTERNAL - Variables set for one triples sequence
- *
- * Graph patterns from the query formula all share the query triples
- * sequence, so one set per sequence keeps the index size linear.
+ * INTERNAL - Patterns share the query triples sequence, but only their
+ * own range contributes bindings.
  */
 typedef struct {
-  raptor_sequence* triples;
+  rasqal_graph_pattern* gp;
   raptor_avltree* variables;
 } rasqal_graph_pattern_variable_set;
 
@@ -1430,7 +1427,13 @@ rasqal_graph_pattern_variable_set_compare(const void* a, const void* b)
   set_a = (const rasqal_graph_pattern_variable_set*)a;
   set_b = (const rasqal_graph_pattern_variable_set*)b;
 
-  return rasqal_avltree_compare_pointers(set_a->triples, set_b->triples);
+  if(set_a->gp->triples != set_b->gp->triples)
+    return rasqal_avltree_compare_pointers(set_a->gp->triples, set_b->gp->triples);
+  if(set_a->gp->start_column != set_b->gp->start_column)
+    return set_a->gp->start_column < set_b->gp->start_column ? -1 : 1;
+  if(set_a->gp->end_column != set_b->gp->end_column)
+    return set_a->gp->end_column < set_b->gp->end_column ? -1 : 1;
+  return 0;
 }
 
 
@@ -1449,17 +1452,16 @@ rasqal_graph_pattern_free_variable_set(void* data)
 
 /*
  * rasqal_graph_pattern_new_triples_variables:
- * @triples: triples sequence
+ * @gp: graph pattern
  *
- * INTERNAL - Make the set of the variables mentioned in @triples
+ * INTERNAL - Make the set of variables mentioned in the pattern's triples
  *
  * Return value: new set or NULL on failure
  */
 static raptor_avltree*
-rasqal_graph_pattern_new_triples_variables(raptor_sequence* triples)
+rasqal_graph_pattern_new_triples_variables(rasqal_graph_pattern* gp)
 {
   raptor_avltree* tree;
-  int size;
   int i;
 
   tree = raptor_new_avltree(rasqal_avltree_compare_pointers,
@@ -1467,11 +1469,10 @@ rasqal_graph_pattern_new_triples_variables(raptor_sequence* triples)
   if(!tree)
     return NULL;
 
-  size = raptor_sequence_size(triples);
-  for(i = 0; i < size; i++) {
+  for(i = gp->start_column; i <= gp->end_column; i++) {
     rasqal_triple* t;
 
-    t = (rasqal_triple*)raptor_sequence_get_at(triples, i);
+    t = (rasqal_triple*)raptor_sequence_get_at(gp->triples, i);
     if(!t)
       continue;
 
@@ -1489,17 +1490,17 @@ rasqal_graph_pattern_new_triples_variables(raptor_sequence* triples)
 
 /*
  * rasqal_graph_pattern_get_triples_variables:
- * @sets: variable sets keyed by triples sequence
- * @triples: triples sequence
+ * @sets: variable sets keyed by triples sequence and range
+ * @gp: graph pattern
  *
  * Return the shared variable set, building it on first use.
  * On failure return NULL so the caller can scan the triples.
  */
 static raptor_avltree*
 rasqal_graph_pattern_get_triples_variables(raptor_avltree* sets,
-                                          raptor_sequence* triples)
+                                          rasqal_graph_pattern* gp)
 {
-  rasqal_graph_pattern_variable_set key = { triples, NULL };
+  rasqal_graph_pattern_variable_set key = { gp, NULL };
   rasqal_graph_pattern_variable_set* set;
 
   set = (rasqal_graph_pattern_variable_set*)raptor_avltree_search(sets, &key);
@@ -1510,8 +1511,8 @@ rasqal_graph_pattern_get_triples_variables(raptor_avltree* sets,
   if(!set)
     return NULL;
 
-  set->triples = triples;
-  set->variables = rasqal_graph_pattern_new_triples_variables(triples);
+  set->gp = gp;
+  set->variables = rasqal_graph_pattern_new_triples_variables(gp);
   if(!set->variables) {
     rasqal_graph_pattern_free_variable_set(set);
     return NULL;
@@ -1537,9 +1538,10 @@ rasqal_graph_pattern_set_triples_variables(rasqal_graph_pattern* gp,
 
   if(!sets)
     gp->triples_variables = NULL;
-  else if(gp->triples && !gp->triples_variables)
+  else if(gp->triples && gp->start_column >= 0 &&
+          gp->end_column >= gp->start_column && !gp->triples_variables)
     gp->triples_variables =
-      rasqal_graph_pattern_get_triples_variables(sets, gp->triples);
+      rasqal_graph_pattern_get_triples_variables(sets, gp);
 
   if(gp->graph_patterns) {
     int size = raptor_sequence_size(gp->graph_patterns);

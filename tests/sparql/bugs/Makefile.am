@@ -32,6 +32,8 @@ EXTRA_DIST= \
 $(MANIFEST_FILE) 35.rq 35-result.tsv \
 36.rq 36-result.tsv \
 38-data.ttl \
+38-select.rq 38-select-result.tsv \
+38-union.rq 38-minus.rq 38-exists.rq 38-union-result.tsv \
 40-serialize.rq 40-serialize-result.tsv
 
 CLEANFILES=$(EXTRA_PROGRAMS) diff.out roqet.err roqet.out roqet.tmp result.out \

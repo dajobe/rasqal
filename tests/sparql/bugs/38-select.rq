@@ -1,0 +1,6 @@
+PREFIX : <http://example.org/>
+SELECT * WHERE {
+  { SELECT ?x WHERE { ?x :q ?hidden ; :p ?shared } }
+  ?x :q ?shared
+}
+ORDER BY ?x

@@ -528,9 +528,9 @@ struct rasqal_graph_pattern_s {
   raptor_sequence* triples;          /* ... rasqal_triple*         */
   raptor_sequence* graph_patterns;   /* ... rasqal_graph_pattern*  */
 
-  /* Borrowed set of variables in the entire triples sequence, or NULL
-   * when unindexed.  Graph patterns with the same sequence share the
-   * set owned by query->bound_variables_sets.
+  /* Borrowed set of variables in this pattern's range of triples, or NULL
+   * when unindexed.  Identical ranges in the same sequence share a set
+   * owned by query->bound_variables_sets.
    */
   raptor_avltree* triples_variables;
 
@@ -704,7 +704,7 @@ struct rasqal_query_s {
   /* nesting depth of rasqal_query_begin_bound_variables_index() */
   int bound_variables_index_depth;
 
-  /* Owns one variable set per indexed triples sequence. */
+  /* Owns one variable set per indexed range of a triples sequence. */
   raptor_avltree* bound_variables_sets;
 
   /* the query verb - in SPARQL terms: SELECT, CONSTRUCT, DESCRIBE or ASK */

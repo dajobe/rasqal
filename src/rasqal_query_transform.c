@@ -52,6 +52,7 @@ static int rasqal_query_triple_in_subpattern(rasqal_query* query, int triple_ind
 static void rasqal_query_scope_print_scope_variable_usage(FILE* fh, rasqal_query* query);
 static void rasqal_query_scope_print_variable_analysis(FILE* fh, rasqal_query_scope* scope, int depth);
 static int rasqal_helper_gp_tree_uses_variable(rasqal_graph_pattern* gp, rasqal_variable* v);
+static int rasqal_helper_expr_contains_var_in_exists(rasqal_expression* e, rasqal_variable* v);
 static int rasqal_helper_gp_tree_uses_variable_excluding_basic(rasqal_graph_pattern* gp, rasqal_variable* v);
 
 
@@ -1434,7 +1435,9 @@ rasqal_helper_gp_tree_uses_variable_excluding_basic(rasqal_graph_pattern* gp, ra
     return 0;
 
   /* Check FILTER expression */
-  if(gp->filter_expression && rasqal_expression_mentions_variable(gp->filter_expression, v))
+  if(gp->filter_expression &&
+     (rasqal_expression_mentions_variable(gp->filter_expression, v) ||
+      rasqal_helper_expr_contains_var_in_exists(gp->filter_expression, v)))
     return 1;
 
   /* Check child graph patterns */
@@ -1443,8 +1446,7 @@ rasqal_helper_gp_tree_uses_variable_excluding_basic(rasqal_graph_pattern* gp, ra
     for(i = 0; i < sz; i++) {
       rasqal_graph_pattern* sgp;
       sgp = (rasqal_graph_pattern*)raptor_sequence_get_at(gp->graph_patterns, i);
-      /* Recursively check child patterns, but skip BASIC patterns */
-      if(sgp->op != RASQAL_GRAPH_PATTERN_OPERATOR_BASIC) {
+      if(sgp) {
         if(rasqal_helper_gp_tree_uses_variable_excluding_basic(sgp, v))
           return 1;
       }

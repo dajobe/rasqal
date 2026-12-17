@@ -1,0 +1,9 @@
+PREFIX : <http://example.org/>
+SELECT * WHERE {
+  {
+    { ?x :q ?shared FILTER EXISTS { ?x :p ?hidden } }
+    UNION { ?x :r ?shared }
+  }
+  FILTER (true)
+}
+ORDER BY ?x

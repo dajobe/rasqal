@@ -23,6 +23,53 @@
 #include "rasqal_regression_test.h"
 
 const regression_test tests_38[] = {
+  { "select", FILE_QUERY, "38-data.ttl", "38-select.rq",
+    "38-select-result.tsv" },
+  { "union", FILE_QUERY, "38-data.ttl", "38-union.rq",
+    "38-union-result.tsv" },
+  { "minus", FILE_QUERY, "38-data.ttl", "38-minus.rq",
+    "38-union-result.tsv" },
+  { "exists", FILE_QUERY, "38-data.ttl", "38-exists.rq",
+    "38-union-result.tsv" },
+  BOTH("MINUS private column", "?x ?shared",
+       "{ ?x :q ?shared MINUS { ?x :r ?hidden } }",
+       "?x\t?shared\n"
+       "<http://example.org/a>\t\"first\"\n"),
+  BOTH("EXISTS private column", "?x ?shared",
+       "{ ?x :q ?shared FILTER EXISTS { ?x :p ?hidden } }",
+       "?x\t?shared\n"
+       "<http://example.org/a>\t\"first\"\n"),
+  EXPLICIT("EXISTS uses outer subject", "?shared",
+           "{ ?x :q ?shared FILTER EXISTS { ?x :p ?hidden } }",
+           "?shared\n"
+           "\"first\"\n"),
+  BOTH("NOT EXISTS private column", "?x ?shared",
+       "{ ?x :q ?shared FILTER NOT EXISTS { ?x :r ?hidden } }",
+       "?x\t?shared\n"
+       "<http://example.org/a>\t\"first\"\n"),
+  EXPLICIT("NOT EXISTS uses outer subject", "?shared",
+           "{ ?x :q ?shared FILTER NOT EXISTS { ?x :r ?hidden } }",
+           "?shared\n"
+           "\"first\"\n"),
+  BOTH("subquery inside EXISTS", "?x ?shared",
+       "{ ?x :q ?shared FILTER EXISTS { "
+       "{ SELECT ?x ?y WHERE { ?x :p ?y } } } }",
+       "?x\t?shared\n"
+       "<http://example.org/a>\t\"first\"\n"),
+  BOTH("nested subquery local filter", "?x ?shared",
+       "{ { SELECT ?x WHERE { { SELECT ?x ?inner WHERE { ?x :p ?inner } } "
+       "FILTER(?inner = \"private\") } } ?x :q ?shared }",
+       "?x\t?shared\n"
+       "<http://example.org/a>\t\"first\"\n"),
+  BOTH("subquery inside MINUS", "?x ?shared",
+       "{ ?x :q ?shared MINUS { { SELECT ?x ?y WHERE "
+       "{ ?x :p ?y } } FILTER(?y = \"private\") } }",
+       "?x\t?shared\n"),
+  BOTH("projection order", "?x ?shared ?last",
+       "{ { SELECT ?x WHERE { ?x :p ?first ; :q ?second } } "
+       "?x :q ?shared ; :p ?last }",
+       "?x\t?shared\t?last\n"
+       "<http://example.org/a>\t\"first\"\t\"private\"\n"),
   BOTH("standalone trailing VALUES", "?v",
        "{} VALUES ?v { 7 }", "?v\n7\n"),
   BOTH("unbound BIND after an omitted column", "?x ?shared ?z",
@@ -42,6 +89,9 @@ const regression_test tests_38[] = {
        "{ ?x :q ?shared MINUS { ?x :r ?v } } VALUES ?v { \"val\" }",
        "?x\t?shared\t?v\n"
        "<http://example.org/a>\t\"first\"\t\"val\"\n"),
+  NAMED("graph origin with EXISTS", "?g ?x ?shared",
+        "{ GRAPH ?g { ?x :q ?shared } FILTER EXISTS { ?g :p ?hidden } }",
+        "?g\t?x\t?shared\n"),
   NAMED("graph origin", "?g ?x ?shared",
         "{ GRAPH ?g { ?x :q ?shared } }",
         "?g\t?x\t?shared\n"
