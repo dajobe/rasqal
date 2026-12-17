@@ -51,6 +51,15 @@ typedef enum {
   JS_FINISHED
 } rasqal_join_state;
 
+/* Cache the variable and right input offset for each output column so
+ * filters can use the joined bindings before a result row is allocated.
+ * Left columns come first in their original order, so their output
+ * offsets also index the left row. */
+typedef struct {
+  rasqal_variable* variable; /* borrowed from the join rowsource */
+  int right_offset;         /* -1 for a left-only variable */
+} rasqal_join_column;
+
 typedef struct 
 {
   rasqal_rowsource* left;
@@ -60,8 +69,7 @@ typedef struct
   /* current left row */
   rasqal_row *left_row;
   
-  /* array to map right variables into output rows */
-  int* right_map;
+  rasqal_join_column* columns;
 
   /* 0 = reading from left rs, 1 = reading from right rs, 2 = finished */
   rasqal_join_state state;
@@ -215,8 +223,8 @@ rasqal_join_rowsource_finish(rasqal_rowsource* rowsource, void *user_data)
   if(con->right)
     rasqal_free_rowsource(con->right);
   
-  if(con->right_map)
-    RASQAL_FREE(int, con->right_map);
+  if(con->columns)
+    RASQAL_FREE(rasqal_join_column, con->columns);
   
   if(con->expr)
     rasqal_free_expression(con->expr);
@@ -235,7 +243,7 @@ rasqal_join_rowsource_ensure_variables(rasqal_rowsource* rowsource,
                                         void *user_data)
 {
   rasqal_join_rowsource_context* con;
-  int map_size;
+  int right_size;
   int i;
   
   con = (rasqal_join_rowsource_context*)user_data;
@@ -246,40 +254,65 @@ rasqal_join_rowsource_ensure_variables(rasqal_rowsource* rowsource,
   if(rasqal_rowsource_ensure_variables(con->right))
     return 1;
 
-  map_size = rasqal_rowsource_get_size(con->right);
-  con->right_map = RASQAL_MALLOC(int*, RASQAL_GOOD_CAST(size_t,
-                                                        sizeof(int) * RASQAL_GOOD_CAST(size_t, map_size)));
-  if(!con->right_map)
-    return 1;
-
   rowsource->size = 0;
-
-  /* copy in variables from left rowsource */
-  if(rasqal_rowsource_copy_variables(rowsource, con->left)) {
-    RASQAL_FREE(int, con->right_map);
-    con->right_map = NULL;
+  if(rasqal_rowsource_copy_variables(rowsource, con->left))
     return 1;
-  }
-  
-  /* add any new variables not already seen from right rowsource */
-  for(i = 0; i < map_size; i++) {
-    rasqal_variable* v;
-    int offset;
-    
-    v = rasqal_rowsource_get_variable_by_offset(con->right, i);
-    if(!v)
-      break;
-    offset = rasqal_rowsource_add_variable(rowsource, v);
-    if(offset < 0) {
-      RASQAL_FREE(int, con->right_map);
-      con->right_map = NULL;
-      return 1;
-    }
 
-    con->right_map[i] = offset;
+  right_size = rasqal_rowsource_get_size(con->right);
+  if(!rowsource->size && !right_size)
+    return 0;
+
+  con->columns = RASQAL_CALLOC(rasqal_join_column*,
+                               RASQAL_GOOD_CAST(size_t, rowsource->size) +
+                               RASQAL_GOOD_CAST(size_t, right_size),
+                               sizeof(*con->columns));
+  if(!con->columns)
+    return 1;
+
+  for(i = 0; i < rowsource->size; i++) {
+    con->columns[i].variable =
+      rasqal_rowsource_get_variable_by_offset(rowsource, i);
+    con->columns[i].right_offset = -1;
+  }
+  for(i = 0; i < right_size; i++) {
+    rasqal_variable* v = rasqal_rowsource_get_variable_by_offset(con->right, i);
+    int offset = rasqal_rowsource_add_variable(rowsource, v);
+    if(offset < 0)
+      return 1;
+    con->columns[offset].variable =
+      rasqal_rowsource_get_variable_by_offset(rowsource, offset);
+    con->columns[offset].right_offset = i;
   }
 
   return 0;
+}
+
+
+/* If output is NULL, bind the joined variables for filter evaluation
+ * without allocating a result row.  If output is non-NULL, also store
+ * a reference to each bound value in the caller-supplied row.
+ * A shared variable takes its left value unless that is unbound. */
+static void
+rasqal_join_rowsource_bind_columns(rasqal_rowsource* rowsource,
+                                    rasqal_join_rowsource_context* con,
+                                    rasqal_row* right_row, rasqal_row* output)
+{
+  int i;
+  rasqal_row* left = con->left_row;
+
+  for(i = 0; i < rowsource->size; i++) {
+    rasqal_join_column* column = &con->columns[i];
+    rasqal_variable* v = column->variable;
+    rasqal_literal* value = i < left->size ? left->values[i] : NULL;
+    if(!value && right_row && column->right_offset >= 0 &&
+       column->right_offset < right_row->size)
+      value = right_row->values[column->right_offset];
+
+    if(v->value != value)
+      rasqal_variable_set_value(v, rasqal_new_literal_from_literal(value));
+    if(output)
+      output->values[i] = rasqal_new_literal_from_literal(value);
+  }
 }
 
 
@@ -289,11 +322,9 @@ rasqal_join_rowsource_build_merged_row(rasqal_rowsource* rowsource,
                                        rasqal_row *right_row)
 {
   rasqal_row *row;
-  int i;
 
   row = rasqal_new_row_for_size(rowsource->world, rowsource->size);
   if(!row) {
-          /* Memory allocation failed - ensure proper cleanup */
     if(right_row)
       rasqal_free_row(right_row);
     return NULL;
@@ -314,21 +345,9 @@ rasqal_join_rowsource_build_merged_row(rasqal_rowsource* rowsource,
   }
 #endif
 
-  for(i = 0; i < con->left_row->size; i++) {
-    rasqal_literal *l = con->left_row->values[i];
-    row->values[i] = rasqal_new_literal_from_literal(l);
-  }
-
-  if(right_row) {
-    for(i = 0; i < right_row->size; i++) {
-      rasqal_literal *l = right_row->values[i];
-      int dest_i = con->right_map[i];
-      if(!row->values[dest_i])
-        row->values[dest_i] = rasqal_new_literal_from_literal(l);
-    }
-
+  rasqal_join_rowsource_bind_columns(rowsource, con, right_row, row);
+  if(right_row)
     rasqal_free_row(right_row);
-  }
   
 #ifdef RASQAL_DEBUG
   if(rasqal_get_debug_level() >= 2) {
@@ -338,10 +357,6 @@ rasqal_join_rowsource_build_merged_row(rasqal_rowsource* rowsource,
   }
 #endif
 
-  if(rasqal_row_bind_variables(row, rowsource->query->vars_table)) {
-    rasqal_free_row(row);
-    return NULL;
-  }
   return row;
 }
 
@@ -425,15 +440,12 @@ rasqal_join_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
       continue;
     }
 
-    /* The join condition sees the merged solution.  An unbound right
-     * cell must not clear a value supplied by the left. */
-    row = rasqal_join_rowsource_build_merged_row(rowsource, con, right_row);
-    if(!row)
-      return NULL;
-
     if(con->expr) {
       rasqal_literal *result;
       int error = 0;
+
+      /* Avoid allocating a result row for candidates the filter rejects. */
+      rasqal_join_rowsource_bind_columns(rowsource, con, right_row, NULL);
 
       /* Use scope-aware evaluation if scope is available */
       if(con->evaluation_scope) {
@@ -492,10 +504,10 @@ rasqal_join_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 
     if(bresult) {
       con->right_rows_joined_count++;
+      row = rasqal_join_rowsource_build_merged_row(rowsource, con, right_row);
       break;
     }
-    rasqal_free_row(row);
-    row = NULL;
+    rasqal_free_row(right_row);
   }
 
   if(row)
