@@ -21,17 +21,23 @@
 
 MANIFEST_FILE= manifest.ttl
 
+EXTRA_PROGRAMS = rasqal_regression_test
+AM_CPPFLAGS = @RASQAL_INTERNAL_CPPFLAGS@ -I$(top_builddir)/src -I$(top_srcdir)/utils
+rasqal_regression_test_SOURCES = rasqal_regression_test.c rasqal_regression_test.h
+rasqal_regression_test_LDADD = $(top_builddir)/utils/librasqalcmdline.la \
+  $(top_builddir)/src/librasqal.la @RASQAL_EXTERNAL_LIBS@
+
 EXTRA_DIST= \
 $(MANIFEST_FILE) 35.rq 35-result.tsv \
 36.rq 36-result.tsv \
 40-serialize.rq 40-serialize-result.tsv
 
-CLEANFILES=diff.out roqet.err roqet.out roqet.tmp result.out \
+CLEANFILES=$(EXTRA_PROGRAMS) diff.out roqet.err roqet.out roqet.tmp result.out \
 	sparql-query-plan.ttl
 
 RECHO=/bin/echo
 
-.PHONY: build-core build-roqet check-lcoal
+.PHONY: build-core build-roqet check-local
 
 # This sequence allows parallel building of build-core and then once
 # that is built, parallel building of the dependent programs: roqet
@@ -47,12 +53,8 @@ check-local: build-roqet
 	@$(top_builddir)/utils/roqet$(EXEEXT) -q -W 0 -r tsv -D $(srcdir)/regress.ttl \
 		- http://example.org/ < $(srcdir)/35.rq > roqet.out
 	@diff -u $(srcdir)/35-result.tsv roqet.out
-	@$(top_builddir)/utils/roqet$(EXEEXT) -q -W 0 -r tsv \
-		$(srcdir)/36.rq > roqet.out
-	@diff -u $(srcdir)/36-result.tsv roqet.out
-	@$(top_builddir)/utils/roqet$(EXEEXT) -q -W 0 -r tsv -D $(srcdir)/40.ttl \
-		$(srcdir)/40-serialize.rq > roqet.out
-	@diff -u $(srcdir)/40-serialize-result.tsv roqet.out
+	@$(MAKE) rasqal_regression_test$(EXEEXT)
+	@cd "$(srcdir)" && "$(abs_builddir)/rasqal_regression_test$(EXEEXT)"
 
 get-testsuites-list:
 	@echo "sparql-query"

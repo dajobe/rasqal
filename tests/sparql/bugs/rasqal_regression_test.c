@@ -1,0 +1,214 @@
+/* -*- Mode: c; c-basic-offset: 2 -*-
+ *
+ * rasqal_regression_test.c - SPARQL query regression tests
+ *
+ * Copyright (C) 2026, David Beckett http://www.dajobe.org/
+ *
+ * This package is Free Software and part of Redland http://librdf.org/
+ *
+ * It is licensed under the following three licenses as alternatives:
+ *   1. GNU Lesser General Public License (LGPL) V2.1 or any newer version
+ *   2. GNU General Public License (GPL) V2 or any newer version
+ *   3. Apache License, V2.0 or any newer version
+ *
+ * You may not use this file except in compliance with at least one of
+ * the above three licenses.
+ *
+ * See LICENSE.html or LICENSE.txt at the top of this package for the
+ * complete terms and further detail along with the license texts for
+ * the licenses in COPYING.LIB, COPYING and LICENSE-2.0.txt respectively.
+ *
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <rasqal.h>
+#include "rasqalcmdline.h"
+#include "rasqal_regression_test.h"
+
+
+static const regression_test fixtures_36[] = {
+  { "triple quotes", FILE_QUERY, NULL, "36.rq", "36-result.tsv" },
+  TEST_END
+};
+
+static const regression_test fixtures_40[] = {
+  { "Boolean spelling", FILE_QUERY, "40.ttl", "40-serialize.rq",
+    "40-serialize-result.tsv" },
+  TEST_END
+};
+
+static const struct {
+  const char* issue;
+  const regression_test* tests;
+  unsigned int warning_level;
+} suites[] = {
+  /* The lexer fixture uses constant projections, which trigger unrelated
+   * unused-variable diagnostics. Keep its original warning level. */
+  { "36", fixtures_36, 0 },
+  { "40", fixtures_40, 100 },
+  { NULL, NULL, 0 }
+};
+
+
+static void
+regression_log(void* data, raptor_log_message* message)
+{
+  int* failed = (int*)data;
+
+  if(message->level == RAPTOR_LOG_LEVEL_WARN ||
+     message->level == RAPTOR_LOG_LEVEL_ERROR ||
+     message->level == RAPTOR_LOG_LEVEL_FATAL) {
+    fprintf(stderr, "%s: %s\n", raptor_log_level_get_label(message->level),
+            message->text);
+    *failed = 1;
+  }
+}
+
+
+/* Use a stable graph name so the expected TSV is independent of srcdir. */
+static int
+add_graph(rasqal_world* world, rasqal_query* query, const regression_test* test)
+{
+  raptor_world* rworld = rasqal_world_get_raptor(world);
+  unsigned char* uri = raptor_uri_filename_to_uri_string(test->data);
+  raptor_uri* source;
+  raptor_uri* name = NULL;
+  rasqal_data_graph* graph;
+
+  if(!uri)
+    return 1;
+  source = raptor_new_uri(rworld, uri);
+  raptor_free_memory(uri);
+  if(!source)
+    return 1;
+  if(test->kind == NAMED_GRAPH_QUERY) {
+    name = raptor_new_uri(rworld, (const unsigned char*)"http://example.org/graph");
+    if(!name) {
+      raptor_free_uri(source);
+      return 1;
+    }
+  }
+  graph = rasqal_new_data_graph_from_uri(world, source, name,
+              name ? RASQAL_DATA_GRAPH_NAMED : RASQAL_DATA_GRAPH_BACKGROUND,
+              NULL, "turtle", NULL);
+  if(name)
+    raptor_free_uri(name);
+  raptor_free_uri(source);
+  return !graph || rasqal_query_add_data_graph(query, graph);
+}
+
+
+static int
+run_test(rasqal_world* world, const char* issue, const regression_test* test)
+{
+  rasqal_query* query = NULL;
+  rasqal_query_results* results = NULL;
+  raptor_iostream* stream;
+  unsigned char* query_file = NULL;
+  unsigned char* result_file = NULL;
+  const unsigned char* text = (const unsigned char*)test->query;
+  const char* expected = test->expected;
+  size_t expected_len = strlen(expected);
+  void* actual = NULL;
+  size_t actual_len = 0;
+  int failed = 1;
+  int diagnostic = 0;
+  int rc;
+
+  rasqal_world_set_log_handler(world, &diagnostic, regression_log);
+  if(test->kind == FILE_QUERY) {
+    query_file = rasqal_cmdline_read_file_string(world, test->query,
+                                                  "query", NULL);
+    result_file = rasqal_cmdline_read_file_string(world, test->expected,
+                                                   "expected TSV", &expected_len);
+    if(!query_file || !result_file)
+      goto tidy;
+    text = query_file;
+    expected = (const char*)result_file;
+  }
+
+  query = rasqal_new_query(world, "sparql", NULL);
+  if(!query || rasqal_query_prepare(query, text, NULL))
+    goto tidy;
+  if(test->data && add_graph(world, query, test))
+    goto tidy;
+  results = rasqal_query_execute(query);
+  if(!results)
+    goto tidy;
+
+  stream = raptor_new_iostream_to_string(rasqal_world_get_raptor(world),
+                                         &actual, &actual_len, rasqal_alloc_memory);
+  if(!stream)
+    goto tidy;
+  rc = rasqal_query_results_write(stream, results, "tsv", NULL, NULL, NULL);
+  raptor_free_iostream(stream);
+  if(rc || !actual)
+    goto tidy;
+
+  if(actual_len != expected_len || memcmp(actual, expected, expected_len)) {
+    fprintf(stderr, "Expected (%lu bytes):\n%sReceived (%lu bytes):\n%s",
+            (unsigned long)expected_len, expected,
+            (unsigned long)actual_len, (const char*)actual);
+    goto tidy;
+  }
+  failed = 0;
+
+  tidy:
+  if(actual)
+    rasqal_free_memory(actual);
+  if(results)
+    rasqal_free_query_results(results);
+  if(query)
+    rasqal_free_query(query);
+  rasqal_world_set_log_handler(world, NULL, NULL);
+  if(failed || diagnostic)
+    fprintf(stderr, "#%s %s failed\n%s\n", issue, test->name, text);
+  if(query_file)
+    rasqal_free_memory(query_file);
+  if(result_file)
+    rasqal_free_memory(result_file);
+  return failed || diagnostic;
+}
+
+
+int
+main(int argc, char** argv)
+{
+  rasqal_world* world;
+  int i;
+  int count = 0;
+  int failures = 0;
+
+  if(argc > 2) {
+    fprintf(stderr, "Usage: %s [issue-number]\n", argv[0]);
+    return 1;
+  }
+  world = rasqal_new_world();
+  if(!world || rasqal_world_open(world)) {
+    if(world)
+      rasqal_free_world(world);
+    return 1;
+  }
+  for(i = 0; suites[i].issue; i++) {
+    const regression_test* test;
+
+    if(argc == 2 && strcmp(argv[1], suites[i].issue))
+      continue;
+    rasqal_world_set_warning_level(world, suites[i].warning_level);
+    for(test = suites[i].tests; test->name; test++) {
+      failures += run_test(world, suites[i].issue, test);
+      count++;
+    }
+  }
+  rasqal_free_world(world);
+  if(!count) {
+    fprintf(stderr, "No regression tests for issue %s\n", argv[1]);
+    return 1;
+  }
+  fprintf(stderr, "%d regression test%s, %d failed\n",
+          count, count == 1 ? "" : "s", failures);
+  return failures != 0;
+}
