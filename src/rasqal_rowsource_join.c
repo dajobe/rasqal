@@ -300,7 +300,6 @@ rasqal_join_rowsource_build_merged_row(rasqal_rowsource* rowsource,
   }
 
   rasqal_row_set_rowsource(row, rowsource);
-  row->offset = con->offset;
 
 #ifdef RASQAL_DEBUG
   if(rasqal_get_debug_level() >= 2) {
@@ -339,6 +338,10 @@ rasqal_join_rowsource_build_merged_row(rasqal_rowsource* rowsource,
   }
 #endif
 
+  if(rasqal_row_bind_variables(row, rowsource->query->vars_table)) {
+    rasqal_free_row(row);
+    return NULL;
+  }
   return row;
 }
 
@@ -358,7 +361,6 @@ rasqal_join_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
   while(1) {
     rasqal_row *right_row;
     int bresult = 1;
-    int compatible = 1;
 
     if(con->state == JS_START) {
       /* start / re-start left */
@@ -390,6 +392,7 @@ rasqal_join_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
       con->right_rows_joined_count = 0;
 
       rasqal_rowsource_reset(con->right);
+      con->state = JS_READ_RIGHT;
     }
 
 
@@ -405,47 +408,30 @@ rasqal_join_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
     }
 #endif
 
-    if(!right_row && con->state == JS_READ_RIGHT) {
-      /* right has finished */
-
-      /* restart left */
+    if(!right_row) {
       con->state = JS_START;
-
-      /* if all right table returned no bindings, return left row */
-      if(!con->right_rows_joined_count) {
-        /* otherwise return LEFT or RIGHT row only */
-        if(con->join_type == RASQAL_JOIN_TYPE_LEFT) {
-          /* LEFT JOIN - add left row if expr fails or not compatible */
-          if(con->left_row) {
-            con->right_rows_joined_count++;
-        
-            row = rasqal_join_rowsource_build_merged_row(rowsource, con, NULL);
-            break;
-          }
-        }
+      /* An unmatched OPTIONAL contributes the left solution once. */
+      if(con->join_type == RASQAL_JOIN_TYPE_LEFT &&
+         !con->right_rows_joined_count) {
+        row = rasqal_join_rowsource_build_merged_row(rowsource, con, NULL);
+        break;
       }
-
-      /* restart left by continuing the loop */
       continue;
     }
 
-
-    /* state is always JS_READ_RIGHT at this point */
-    con->state = JS_READ_RIGHT;
-
-    /* now may have both left and right rows so compute compatibility */
-    if(right_row) {
-      compatible = rasqal_row_compatible_check(con->rc_map,
-                                               con->left_row, right_row);
-      RASQAL_DEBUG2("join rows compatible: %s\n", compatible ? "YES" : "NO");
+    if(con->constant_join_condition == 0 ||
+       !rasqal_row_compatible_check(con->rc_map, con->left_row, right_row)) {
+      rasqal_free_row(right_row);
+      continue;
     }
 
+    /* The join condition sees the merged solution.  An unbound right
+     * cell must not clear a value supplied by the left. */
+    row = rasqal_join_rowsource_build_merged_row(rowsource, con, right_row);
+    if(!row)
+      return NULL;
 
-    if(con->constant_join_condition >= 0) {
-      /* Get constant join expression value */
-      bresult = con->constant_join_condition;
-    } else if(con->expr) {
-      /* Check join expression if present */
+    if(con->expr) {
       rasqal_literal *result;
       int error = 0;
 
@@ -503,78 +489,17 @@ rasqal_join_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
         rasqal_free_literal(result);
       }
     }
-    
-    if(con->join_type == RASQAL_JOIN_TYPE_NATURAL) {
-      /* found a row if compatible and constraint matches */
-      if(compatible && bresult && right_row) {
-        con->right_rows_joined_count++;
 
-        /* consumes right_row */
-        row = rasqal_join_rowsource_build_merged_row(rowsource, con, right_row);
-        right_row = NULL; /* consumed by build_merged_row */
-        break;
-      }
-      
-    } else if(con->join_type == RASQAL_JOIN_TYPE_LEFT) {
-      /*
-       * { merge(mu1, mu2) | mu1 in Omega1 and mu2 in Omega2, and mu1
-       *   and mu2 are compatible and expr(merge(mu1, mu2)) is true }
-       */
-      if(compatible && bresult) {
-        con->right_rows_joined_count++;
-
-        /* No constraint OR constraint & compatible so return merged row */
-
-        /* Compute row only now it is known to be needed (consumes right_row) */
-        row = rasqal_join_rowsource_build_merged_row(rowsource, con, right_row);
-        right_row = NULL; /* consumed by build_merged_row */
-        break;
-      }
-
-#if 0    
-      /*
-       * { mu1 | mu1 in Omega1 and mu2 in Omega2, and mu1 and mu2 are
-       * not compatible }
-       */
-      if(!compatible) {
-        /* otherwise return LEFT or RIGHT row only */
-        if(con->join_type == RASQAL_JOIN_TYPE_LEFT) {
-          /* LEFT JOIN - add left row if expr fails or not compatible */
-          if(con->left_row) {
-            con->right_rows_joined_count++;
-
-            row = rasqal_join_rowsource_build_merged_row(rowsource, con, NULL);
-            if(right_row)
-              rasqal_free_row(right_row);
-            break;
-          }
-        }
-      }
-#endif
-
-      /*
-       * { mu1 | mu1 in Omega1 and mu2 in Omega2, and mu1 and mu2 are
-       *   compatible and for all mu2, expr(merge(mu1, mu2)) is false }
-       */
-      
-      /* The above is handled using check for
-       * !con->right_rows_joined_count earlier, to generate a row
-       * once.
-       */
-
-    } /* end if LEFT JOIN */
-
-    if(right_row)
-      rasqal_free_row(right_row);
-      
-  } /* end while */
-
-  if(row) {
-    rasqal_row_set_rowsource(row, rowsource);
-    row->offset = con->offset++;
-
-    rasqal_row_bind_variables(row, rowsource->query->vars_table);
+    if(bresult) {
+      con->right_rows_joined_count++;
+      break;
+    }
+    rasqal_free_row(row);
+    row = NULL;
   }
+
+  if(row)
+    row->offset = con->offset++;
   
   return row;
 }
