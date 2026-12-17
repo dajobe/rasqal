@@ -110,10 +110,24 @@ const regression_test tests_38[] = {
        "?a\t?x\t?d\t?o\n"
        "1\t<http://example.org/a>\t\"none\"\t\"first\"\n"
        "2\t<http://example.org/a>\t\"none\"\t\"first\"\n"),
+  BOTH("later VALUES in OPTIONAL", "?a ?b ?w",
+       "{ VALUES ?a { 1 2 } OPTIONAL { VALUES ?b { 1 } "
+       "FILTER(!BOUND(?w)) } VALUES ?w { 3 } } ORDER BY ?a",
+       "?a\t?b\t?w\n"
+       "1\t1\t3\n"
+       "2\t1\t3\n"),
   BOTH("private name in BIND", "?x ?w",
        "{ { SELECT ?x { ?x :p ?h } } BIND(COALESCE(?h, \"none\") AS ?w) }",
        "?x\t?w\n"
        "<http://example.org/a>\t\"none\"\n"),
+  BOTH("private name in FILTER", "?x",
+       "{ { SELECT ?x { ?x :p ?h } } FILTER(BOUND(?h)) }",
+       "?x\n"),
+  BOTH("private name in OPTIONAL", "?x ?o",
+       "{ { SELECT ?x { ?x :p ?h } } OPTIONAL "
+       "{ ?x :q ?o FILTER(!BOUND(?h)) } }",
+       "?x\t?o\n"
+       "<http://example.org/a>\t\"first\"\n"),
   BOTH("independent outer binding", "?x ?h ?visible",
        "{ { SELECT ?x { ?x :p ?h } } ?x :p ?h BIND(?h AS ?visible) }",
        "?x\t?h\t?visible\n"

@@ -85,7 +85,7 @@ rasqal_filter_rowsource_ensure_variables(rasqal_rowsource* rowsource,
   if(rasqal_rowsource_copy_variables(rowsource, con->rowsource))
     return 1;
 
-  return 0;
+  return rasqal_rowsource_prepare_expression(rowsource, con->rowsource, con->expr);
 }
 
 
@@ -148,8 +148,8 @@ rasqal_filter_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
       rasqal_row_bind_variables(row, query->vars_table);
     }
     
-    /* Use standard evaluation for compatibility with Extend operations */
-    result = rasqal_expression_evaluate2(con->expr, query->eval_context, &error);
+    result = rasqal_rowsource_evaluate_expression(rowsource, con->expr, NULL,
+                                                  &error);
 #ifdef RASQAL_DEBUG
     if(rasqal_get_debug_level() >= 2) {
       RASQAL_DEBUG1("filter expression result: ");

@@ -260,7 +260,7 @@ rasqal_join_rowsource_ensure_variables(rasqal_rowsource* rowsource,
 
   right_size = rasqal_rowsource_get_size(con->right);
   if(!rowsource->size && !right_size)
-    return 0;
+    return rasqal_rowsource_prepare_expression(rowsource, rowsource, con->expr);
 
   con->columns = RASQAL_CALLOC(rasqal_join_column*,
                                RASQAL_GOOD_CAST(size_t, rowsource->size) +
@@ -284,7 +284,10 @@ rasqal_join_rowsource_ensure_variables(rasqal_rowsource* rowsource,
     con->columns[offset].right_offset = i;
   }
 
-  return 0;
+  /* The join condition can reference variables from either input.
+   * Use the join rowsource's combined variable list to determine
+   * which expression variables are in scope. */
+  return rasqal_rowsource_prepare_expression(rowsource, rowsource, con->expr);
 }
 
 
@@ -464,9 +467,11 @@ rasqal_join_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
         }
         scope_context.binding_precedence = RASQAL_VAR_PRECEDENCE_LOCAL_FIRST;
 
-        result = rasqal_expression_evaluate_with_scope(con->expr, query->eval_context, &scope_context);
+        result = rasqal_rowsource_evaluate_expression(rowsource, con->expr,
+                                                      &scope_context, &error);
       } else {
-        result = rasqal_expression_evaluate2(con->expr, query->eval_context, &error);
+        result = rasqal_rowsource_evaluate_expression(rowsource, con->expr,
+                                                      NULL, &error);
       }
 #ifdef RASQAL_DEBUG
       if(rasqal_get_debug_level() >= 2) {
