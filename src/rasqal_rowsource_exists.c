@@ -982,12 +982,11 @@ rasqal_get_literal_with_bindings(rasqal_literal* literal, rasqal_row* outer_row)
     return rasqal_new_literal_from_literal(literal);
   }
   
-  /* Variable case: look up bound value in outer_row by searching for variable by name
-   * This is more reliable than using var->offset which may not correspond to the 
-   * outer row's variable ordering */
+  /* The outer row can reorder variables and distinguish _:h from ?h.
+   * Its column mapping takes precedence over the query table offset. */
   if(outer_row && outer_row->rowsource && var->name) {
-    /* Find the variable in the outer rowsource by name */
-    int outer_offset = rasqal_rowsource_get_variable_offset_by_name(outer_row->rowsource, var->name);
+    int outer_offset = rasqal_rowsource_get_variable_offset(
+        outer_row->rowsource, var->type, var->name);
     if(outer_offset >= 0 && outer_offset < outer_row->size) {
       bound_value = outer_row->values[outer_offset];
       if(bound_value) {
@@ -998,8 +997,9 @@ rasqal_get_literal_with_bindings(rasqal_literal* literal, rasqal_row* outer_row)
     }
   }
   
-  /* Fallback: try the original offset-based lookup */
-  if(!bound_value && outer_row && var->offset >= 0 && var->offset < outer_row->size) {
+  /* Only rows without a rowsource lack a column mapping. */
+  if(outer_row && !outer_row->rowsource && var->offset >= 0 &&
+     var->offset < outer_row->size) {
     bound_value = outer_row->values[var->offset];
     if(bound_value) {
       RASQAL_DEBUG3("Variable %s bound to value in outer row at offset %d (by offset)\n", 

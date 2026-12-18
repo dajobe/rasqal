@@ -161,7 +161,8 @@ rasqal_rowsource_check_expression_variable(void* data, rasqal_expression* expr)
   if(expr->op != RASQAL_EXPR_LITERAL)
     return 0;
   v = rasqal_literal_as_variable(expr->literal);
-  if(!v || rasqal_rowsource_get_variable_offset_by_name(input->input, v->name) >= 0)
+  if(!v || rasqal_rowsource_get_variable_offset(input->input, v->type,
+                                                v->name) >= 0)
     return 0;
 
   for(saved = input->rowsource->saved_variables; saved; saved = saved->next)
@@ -299,7 +300,7 @@ rasqal_rowsource_add_variable(rasqal_rowsource *rowsource, rasqal_variable* v)
   if(!rowsource || !v)
     return -1;
 
-  offset = rasqal_rowsource_get_variable_offset_by_name(rowsource, v->name);
+  offset = rasqal_rowsource_get_variable_offset(rowsource, v->type, v->name);
   if(offset >= 0)
     return offset;
 
@@ -625,7 +626,7 @@ rasqal_rowsource_get_variable_by_offset(rasqal_rowsource *rowsource, int offset)
  * @rowsource: rasqal rowsource
  * @name: variable name
  *
- * Get the offset of a variable into the list of variables
+ * Get the offset of a named (non-anonymous) variable.
  *
  * Return value: offset or <0 if not present or on failure
  **/
@@ -633,7 +634,18 @@ int
 rasqal_rowsource_get_variable_offset_by_name(rasqal_rowsource *rowsource,
                                              const unsigned char* name)
 {
-  int offset= -1;
+  return rasqal_rowsource_get_variable_offset(rowsource,
+                                              RASQAL_VARIABLE_TYPE_NORMAL, name);
+}
+
+
+/* Match the query variable table's key.  A blank node _:h and a named
+ * variable ?h must occupy separate columns regardless of input order. */
+int
+rasqal_rowsource_get_variable_offset(rasqal_rowsource* rowsource,
+                                     rasqal_variable_type type,
+                                     const unsigned char* name)
+{
   int i;
   
   if(!rowsource)
@@ -647,16 +659,14 @@ rasqal_rowsource_get_variable_offset_by_name(rasqal_rowsource *rowsource,
   for(i=0; i < raptor_sequence_size(rowsource->variables_sequence); i++) {
     rasqal_variable* v;
     v = (rasqal_variable*)raptor_sequence_get_at(rowsource->variables_sequence, i);
-    if(!v || !v->name)
+    if(!v || v->type != type || !v->name)
       continue;
     if(!strcmp(RASQAL_GOOD_CAST(const char*, v->name),
-               RASQAL_GOOD_CAST(const char*, name))) {
-      offset = i;
-      break;
-    }
+               RASQAL_GOOD_CAST(const char*, name)))
+      return i;
   }
 
-  return offset;
+  return -1;
 }
 
 

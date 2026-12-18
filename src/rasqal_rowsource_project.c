@@ -98,7 +98,8 @@ rasqal_project_rowsource_ensure_variables(rasqal_rowsource* rowsource,
     if(!v)
       break;
     /* Nested SELECTs may project bindings used only by their parent. */
-    offset = rasqal_rowsource_get_variable_offset_by_name(con->rowsource, v->name);
+    offset = rasqal_rowsource_get_variable_offset(con->rowsource, v->type,
+                                                  v->name);
     if(offset >= 0 && con->is_root_projection &&
        !rasqal_query_variable_bound_at_root_level(rowsource->query, v))
       offset = -1;

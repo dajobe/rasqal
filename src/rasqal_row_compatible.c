@@ -69,10 +69,10 @@ rasqal_new_row_compatible(rasqal_variables_table* vt,
     int offset2;
 
     v = rasqal_variables_table_get(vt, i);
-    offset1 = rasqal_rowsource_get_variable_offset_by_name(first_rowsource,
-                                                           v->name);
-    offset2 = rasqal_rowsource_get_variable_offset_by_name(second_rowsource,
-                                                           v->name);
+    offset1 = rasqal_rowsource_get_variable_offset(first_rowsource, v->type,
+                                                   v->name);
+    offset2 = rasqal_rowsource_get_variable_offset(second_rowsource, v->type,
+                                                   v->name);
     map->defined_in_map[i<<1] = offset1;
     map->defined_in_map[1 + (i<<1)] = offset2;
     if(offset1 >= 0 && offset2 >= 0)
