@@ -53,6 +53,27 @@ rasqal.pc.in
 
 DISTCHECK_CONFIGURE_FLAGS=--enable-gtk-doc
 
+# Automake's tar | gzip pipeline hides archiver failures on POSIX shells.
+AUTOMAKE_OPTIONS = -Wno-override
+dist-gzip: distdir
+	@rc=0; tardir=$(distdir); \
+	$(am__tar) >$(distdir).tar.tmp \
+	  && eval GZIP= gzip $(GZIP_ENV) -c <$(distdir).tar.tmp >$(distdir).tar.gz.tmp \
+	  && mv -f $(distdir).tar.gz.tmp $(distdir).tar.gz \
+	  || rc=$$?; \
+	rm -f $(distdir).tar.tmp $(distdir).tar.gz.tmp; \
+	test "$$rc" = 0 || exit "$$rc"
+	$(am__post_remove_distdir)
+
+# Check the extracted archive for paths that exceed the v7 tar limit.
+.PHONY: distcheck-hook
+distcheck-hook:
+	@base=tests/sparql/sparql11-test-suite/syntax-query; \
+	for suffix in .rq _escaped.rq; do \
+	  file=$$base/1val1STRING_LITERAL1_with_UTF8_boundaries$$suffix; \
+	  cmp "$(srcdir)/$$file" "$(distdir)/$$file" || exit 1; \
+	done
+
 if MAINTAINER_MODE
 
 # Create some text files from HTML sources
