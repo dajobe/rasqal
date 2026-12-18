@@ -112,6 +112,9 @@ rasqal_project_rowsource_ensure_variables(rasqal_rowsource* rowsource,
 
     rasqal_rowsource_add_variable(rowsource, v);
     con->projection[i] = offset;
+    if(offset < 0 && v->expression &&
+       rasqal_rowsource_prepare_expression(rowsource, con->rowsource, v->expression))
+      return 1;
   }
 
   return 0;
@@ -173,6 +176,9 @@ rasqal_project_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
      */
     rasqal_row_bind_variables(row, query->vars_table);
 
+    /* SELECT expressions extend the same solution from left to right.
+     * Save stale values once so later expressions see earlier aliases. */
+    rasqal_rowsource_save_variables(rowsource);
     for(i = 0; i < rowsource->size; i++) {
       int offset = con->projection[i];
       if(offset >= 0) {
@@ -186,8 +192,7 @@ rasqal_project_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 
           rasqal_variable_set_value(v, NULL);
           v->value = rasqal_expression_evaluate2(v->expression,
-                                                 query->eval_context,
-                                                 &error);
+                                                  query->eval_context, &error);
           /* A projection error leaves only this variable unbound. */
           if(error) {
             rasqal_log_trace_simple(rowsource->world, NULL,
@@ -200,6 +205,7 @@ rasqal_project_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
       }
     }
 
+    rasqal_rowsource_restore_variables(rowsource);
     rasqal_free_row(row);
     row = nrow;
   }

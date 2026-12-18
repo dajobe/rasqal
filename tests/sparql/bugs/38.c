@@ -98,6 +98,9 @@ const regression_test tests_38[] = {
         "<http://example.org/graph>\t<http://example.org/a>\t\"first\"\n"),
 
   /* Expressions must see only the current input bindings. */
+  BOTH("alias chain inside subquery", "?a ?b",
+       "{ { SELECT (1 AS ?a) (?a + 1 AS ?b) WHERE {} } }",
+       "?a\t?b\n1\t2\n"),
   BOTH("previous BIND output", "?a ?d",
        "{ VALUES ?a { 1 2 3 } BIND(COALESCE(?d, 0) + ?a AS ?d) } ORDER BY ?a",
        "?a\t?d\n"
@@ -118,6 +121,11 @@ const regression_test tests_38[] = {
        "2\t1\t3\n"),
   BOTH("private name in BIND", "?x ?w",
        "{ { SELECT ?x { ?x :p ?h } } BIND(COALESCE(?h, \"none\") AS ?w) }",
+       "?x\t?w\n"
+       "<http://example.org/a>\t\"none\"\n"),
+  BOTH("private name in projection", "?x ?w",
+       "{ { SELECT ?x (COALESCE(?h, \"none\") AS ?w) "
+       "WHERE { { SELECT ?x { ?x :p ?h } } } } }",
        "?x\t?w\n"
        "<http://example.org/a>\t\"none\"\n"),
   BOTH("private name in FILTER", "?x",
@@ -190,5 +198,36 @@ const regression_test tests_38[] = {
        "{ { SELECT ?x { ?x :p ?h } } ?x :p ?h BIND(?h AS ?visible) }",
        "?x\t?h\t?visible\n"
        "<http://example.org/a>\t\"private\"\t\"private\"\n"),
+  TEST_END
+};
+
+const regression_test tests_38_aliases[] = {
+  EXPLICIT("group by named column after blank node", "?h (COUNT(*) AS ?c)",
+           "{ ?x :q _:h OPTIONAL { ?x :p ?h } } GROUP BY ?h",
+           "?h\t?c\n\"private\"\t1\n"),
+  EXPLICIT("named projection input after blank node", "?x (?h AS ?w)",
+           "{ { ?x :q _:h } OPTIONAL { ?x :p ?h } }",
+           "?x\t?w\n<http://example.org/a>\t\"private\"\n"),
+  EXPLICIT("blank node in projection input", "?x (COALESCE(?h, \"none\") AS ?w)",
+           "{ { SELECT ?x { ?x :p ?h } } ?x :q _:h }",
+           "?x\t?w\n<http://example.org/a>\t\"none\"\n"),
+  EXPLICIT("earlier alias", "(1 AS ?a) (?a + 1 AS ?b)", "{}",
+           "?a\t?b\n1\t2\n"),
+  EXPLICIT("aggregate alias", "?x (COUNT(?p) AS ?n) (?n * 2 AS ?m)",
+           "{ ?x ?p ?h } GROUP BY ?x ORDER BY ?x",
+           "?x\t?n\t?m\n"
+           "<http://example.org/a>\t2\t4\n"
+           "<http://example.org/b>\t1\t2\n"),
+  EXPLICIT("forward and backward references on successive rows",
+           "(COALESCE(?t, \"none\") AS ?q) (STR(?h) AS ?t) (STRLEN(?t) AS ?n)",
+           "{ ?x ?p ?h } ORDER BY ?h",
+           "?q\t?t\t?n\n"
+           "\"none\"\t\"first\"\t5\n"
+           "\"none\"\t\"private\"\t7\n"
+           "\"none\"\t\"second\"\t6\n"),
+  EXPLICIT("failed alias cannot retain the previous value",
+           "(?v + 1 AS ?a) (COALESCE(?a, 0) AS ?b)",
+           "{ VALUES ?v { 1 UNDEF } }",
+           "?a\t?b\n2\t2\n\t0\n"),
   TEST_END
 };

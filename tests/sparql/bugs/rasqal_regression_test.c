@@ -50,6 +50,8 @@ static const struct {
   { "36", fixtures_36, 0 },
   { "40", fixtures_40, 100 },
   { "38", tests_38, 100 },
+  /* Top-level projection expressions trigger unused-variable warnings. */
+  { "38", tests_38_aliases, 0 },
   { "48", tests_48, 100 },
   { "49", tests_49, 100 },
   { "50", tests_50, 100 },

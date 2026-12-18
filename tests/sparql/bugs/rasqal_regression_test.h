@@ -59,6 +59,7 @@ typedef struct {
   { name, NAMED_GRAPH_QUERY, "38-data.ttl", SELECT_QUERY(columns, body), tsv }
 
 extern const regression_test tests_38[];
+extern const regression_test tests_38_aliases[];
 extern const regression_test tests_48[];
 extern const regression_test tests_49[];
 extern const regression_test tests_50[];
