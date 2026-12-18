@@ -145,6 +145,9 @@ test_expression_binding(rasqal_world* world)
 static int
 test_scoped_expression_error(rasqal_world* world)
 {
+  static const rasqal_rowsource_handler handler = {
+    .version = 1, .name = "test"
+  };
   rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
   rasqal_rowsource* rs = NULL;
   rasqal_variable_lookup_context scope = { 0 };
@@ -199,6 +202,18 @@ test_scoped_expression_error(rasqal_world* world)
     }
   }
 
+  rasqal_free_rowsource(rs);
+  rs = rasqal_new_rowsource_from_handler(world, NULL, NULL, &handler, NULL, 0);
+  if(!rs || rasqal_rowsource_prepare_expression(rs, rs, v->expression))
+    goto tidy;
+  error = 0;
+  result = rasqal_rowsource_evaluate_expression(rs, v->expression, NULL, &error);
+  if(result) {
+    rasqal_free_literal(result);
+    goto tidy;
+  }
+  if(!error)
+    goto tidy;
   rc = 0;
 
   tidy:

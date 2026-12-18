@@ -173,7 +173,7 @@ rasqal_rowsource_check_expression_variable(void* data, rasqal_expression* expr)
   if(!saved)
     return 1;
   saved->variable = rasqal_new_variable_from_variable(v);
-  if(input->rowsource->query->initial_bindings)
+  if(input->rowsource->query && input->rowsource->query->initial_bindings)
     saved->initial = rasqal_variables_table_get_by_name(
         input->rowsource->query->initial_bindings, v->type, v->name);
   saved->next = input->rowsource->saved_variables;
@@ -231,10 +231,15 @@ rasqal_rowsource_evaluate_expression(rasqal_rowsource* rowsource,
                                      rasqal_variable_lookup_context* scope,
                                      int* error_p)
 {
-  rasqal_evaluation_context* context = rowsource->query->eval_context;
+  rasqal_evaluation_context* context;
   rasqal_literal* result;
 
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(error_p, intp, NULL);
+  if(!rowsource->query) {
+    *error_p = 1;
+    return NULL;
+  }
+  context = rowsource->query->eval_context;
   rasqal_rowsource_save_variables(rowsource);
   if(scope)
     result = rasqal_expression_evaluate_with_scope(expr, context, scope, error_p);
