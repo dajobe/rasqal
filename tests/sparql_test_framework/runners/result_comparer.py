@@ -25,13 +25,47 @@ import csv
 import io
 import json
 import logging
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Optional
 
 from ..config import TestConfig
 from ..test_types import TestType
-from .rdf_results import RDF_FORMATS, equivalent, json_rows, rdf_rows, same_bindings, triples
+from .rdf_results import (
+    RDF_FORMATS, equivalent, json_boolean, json_rows, rdf_boolean, rdf_rows,
+    same_bindings, triples,
+)
+from .xml_processor import SPARQL_NS
 from ..utils import run_command, find_tool
+
+
+def expected_boolean(content: str, source: Optional[Path]) -> bool:
+    """Decode an ASK expectation according to its result format."""
+    if source is None or source.suffix == ".srj":
+        return json_boolean(content)
+    if source.suffix in RDF_FORMATS:
+        value = rdf_boolean(content, source)
+    elif source.suffix == ".srx":
+        root = ET.fromstring(content)
+        ns = f"{{{SPARQL_NS}}}"
+        elements = root.findall(ns + "boolean")
+        if (
+            root.tag != ns + "sparql"
+            or len(elements) != 1
+            or len(elements[0])
+            or root.find(ns + "results") is not None
+        ):
+            raise ValueError("Expected a single SPARQL XML boolean result")
+        value = elements[0].text or ""
+    else:
+        raise ValueError(f"Unsupported ASK result format: {source.suffix}")
+
+    value = value.strip()
+    if value in ("true", "1"):
+        return True
+    if value in ("false", "0"):
+        return False
+    raise ValueError(f"Invalid boolean result: {value!r}")
 
 
 def csv_rows(content: str):
@@ -115,10 +149,9 @@ class ResultComparer:
                 else:
                     return self.compare_bindings_results(actual, expected, config)
             elif result_type == "boolean":
-                if config.result_file and config.result_file.suffix == ".srj":
-                    actual = json.loads(actual)["boolean"]
-                    expected = json.loads(expected)["boolean"]
-                return self.compare_boolean_results(actual, expected)
+                return self.compare_boolean_results(
+                    json_boolean(actual), expected_boolean(expected, config.result_file)
+                )
             elif result_type == "srj":
                 return self.compare_srj_results(actual, expected, config)
             else:
@@ -341,7 +374,6 @@ class ResultComparer:
         # 3. Normalizing attribute order
 
         import re
-        import xml.etree.ElementTree as ET
 
         try:
             # Parse XML and reformat

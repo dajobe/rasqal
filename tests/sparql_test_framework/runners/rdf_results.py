@@ -70,8 +70,8 @@ def equivalent(actual, expected):
     return len(nodes) == len(targets) and match({}, targets)
 
 
-def rdf_rows(content, source=None):
-    """Read DAWG result-set RDF, retaining empty solutions and duplicate rows."""
+def _result_set(content, source):
+    """Collect DAWG result-set properties and identify the single root."""
     props = defaultdict(list)
     roots = []
     for subject, predicate, obj in triples(content, source):
@@ -80,6 +80,25 @@ def rdf_rows(content, source=None):
         if predicate.startswith(f"<{Namespaces.RS}"):
             props[subject, predicate[len(Namespaces.RS) + 1:-1]].append(obj)
     root, = roots
+    return root, props
+
+
+def rdf_boolean(content, source):
+    """Read the lexical form of the result set's single xsd:boolean."""
+    root, props = _result_set(content, source)
+    values = props[root, "boolean"]
+    if len(values) != 1 or props[root, "solution"]:
+        raise ValueError("Expected a single rs:boolean result")
+    literal, _, datatype = values[0].rpartition('"')
+    boolean_type = "^^<http://www.w3.org/2001/XMLSchema#boolean>"
+    if not literal.startswith('"') or datatype != boolean_type:
+        raise ValueError("Expected an xsd:boolean literal")
+    return literal[1:]
+
+
+def rdf_rows(content, source=None):
+    """Read DAWG result-set RDF, retaining empty solutions and duplicate rows."""
+    root, props = _result_set(content, source)
     solutions = props[root, "solution"]
     indexed = any(props[s, "index"] for s in solutions)
     if indexed:
@@ -99,6 +118,18 @@ def rdf_rows(content, source=None):
             bindings.append((variable, value))
         rows.append(tuple(v for pair in sorted(bindings) for v in pair))
     return set(props[root, "resultVariable"]), rows, indexed
+
+
+def json_boolean(content):
+    """Require a JSON Boolean, including when the value is false."""
+    data = json.loads(content)
+    if (
+        not isinstance(data, dict)
+        or not isinstance(data.get("boolean"), bool)
+        or "results" in data
+    ):
+        raise ValueError("Expected a JSON boolean result")
+    return data["boolean"]
 
 
 def json_rows(content):

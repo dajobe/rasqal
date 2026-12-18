@@ -37,6 +37,8 @@ from sparql_test_framework.runners.result_comparer import (
 )
 from sparql_test_framework.runners.debug_output_manager import DebugOutputManager
 from sparql_test_framework.config import TestConfig
+from sparql_test_framework.runners.query_executor import QueryExecutor
+from sparql_test_framework.test_types import Namespaces, TestResult, TestType
 
 
 class TestComparisonResult(unittest.TestCase):
@@ -158,6 +160,73 @@ class TestResultComparer(unittest.TestCase):
         self.assertFalse(result.is_match)
         self.assertEqual(result.comparison_method, "unknown")
         self.assertIn("Unknown result type", result.error_message)
+
+    def test_ask_result_formats(self):
+        root = Path(__file__).resolve().parents[2] / "sparql"
+        functions = root / "sparql11-test-suite/functions"
+        query = Path(self.temp_dir) / "ask.rq"
+        config = TestConfig(
+            "ask", query.as_uri(), query, TestResult.PASSED,
+            test_type=TestType.QUERY_EVALUATION_TEST.value,
+            result_file=query.with_suffix(".srj"),
+        )
+        executor = QueryExecutor()
+        for actual in (True, False):
+            # An inner SELECT must not switch ASK output to CSV.
+            query.write_text(
+                "ASK WHERE { { SELECT (1 AS ?n) WHERE {} } }"
+                if actual else "ASK WHERE { FILTER(false) }"
+            )
+            result = executor.execute_query(config)
+            self.assertIs(result.boolean_value, actual)
+            for expected in (True, False):
+                value = str(expected).lower()
+                srj = query.with_suffix(".srj")
+                srj.write_text('{"head":{},"boolean":' + value + '}')
+                ttl = query.with_suffix(".ttl")
+                ttl.write_text(
+                    f"@prefix rs: <{Namespaces.RS}> . "
+                    f"[] a rs:ResultSet ; rs:boolean {value} ."
+                )
+                for path in (
+                    srj,
+                    functions / ("in01.srx" if expected else "in02.srx"),
+                    ttl,
+                ):
+                    with self.subTest(actual=actual, expected=path):
+                        config.result_file = path
+                        comparison = self.comparer.compare_results(
+                            result.content, path.read_text(), result.result_type, config
+                        )
+                        self.assertIsNone(comparison.error_message)
+                        self.assertEqual(comparison.is_match, actual == expected)
+                        self.assertEqual(bool(comparison.diff_output), actual != expected)
+
+    def test_malformed_ask_results(self):
+        valid = '{"boolean":false}'
+        xml = '<sparql xmlns="http://www.w3.org/2005/sparql-results#"><head/>'
+        rdf = f"@prefix rs: <{Namespaces.RS}> . [] a rs:ResultSet"
+        for actual, suffix, expected in (
+            ("{", ".srj", valid),
+            ('{"boolean":0}', ".srj", valid),
+            (valid, ".srj", '{"boolean":"false"}'),
+            (valid, ".srj", "{}"),
+            (valid, ".srx", xml),
+            (valid, ".srx", xml + "</sparql>"),
+            (valid, ".srx", xml + "<boolean>maybe</boolean></sparql>"),
+            (valid, ".ttl", rdf + " ."),
+            (valid, ".ttl", rdf + ' ; rs:boolean "false" .'),
+            (valid, ".ttl", rdf + " ; rs:boolean true, false ."),
+        ):
+            with self.subTest(actual=actual, expected=expected):
+                self.mock_config.result_file = Path("result" + suffix)
+                with self.assertLogs(self.comparer.logger, level="ERROR"):
+                    result = self.comparer.compare_results(
+                        actual, expected, "boolean", self.mock_config
+                    )
+                self.assertFalse(result.is_match)
+                self.assertTrue(result.error_message)
+                self.assertIsNone(result.diff_output)
 
     def test_compare_boolean_results_match(self):
         """Test boolean comparison with matching values."""

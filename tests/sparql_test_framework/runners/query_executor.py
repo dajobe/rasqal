@@ -32,7 +32,7 @@ from typing import List, Optional, Dict, Any
 
 from ..config import TestConfig
 from ..test_types import TestType
-from .rdf_results import RDF_FORMATS, rdf_rows, triples
+from .rdf_results import RDF_FORMATS, json_boolean, rdf_rows, triples
 from ..utils import run_command, find_tool
 
 
@@ -175,7 +175,7 @@ class QueryExecutor:
         if not query_type.is_ask:
             raise ValueError("Query is not an ASK query")
 
-        args = self.build_roqet_args(config, query_type)
+        args = self.build_roqet_args(config, query_type, result_format="srj")
         self.logger.debug(f"Executing ASK query: {' '.join(args)}")
 
         returncode, stdout, stderr = run_command(cmd=args, cwd=str(Path.cwd()))
@@ -316,7 +316,7 @@ class QueryExecutor:
 
     def _parse_ask_result(self, srj_output: str) -> bool:
         """Parse boolean result from SRJ output."""
-        return json.loads(srj_output)["boolean"]
+        return json_boolean(srj_output)
 
     def _extract_variables_from_query(self, query_content: str) -> List[str]:
         """Extract variable names from SELECT query."""
