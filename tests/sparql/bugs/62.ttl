@@ -1,0 +1,5 @@
+@prefix : <http://example.org/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+:a :value "1.0"^^xsd:decimal, "01.0"^^xsd:decimal, "+1.0"^^xsd:decimal .
+:b :value "1.0"^^xsd:decimal, "2.0"^^xsd:decimal .

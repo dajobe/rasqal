@@ -2799,14 +2799,16 @@ rasqal_literal_string_equals_flags(rasqal_literal* l1, rasqal_literal* l2,
     /* at this point the datatypes (URIs) are the same */
   }
 
-  if(l1->type == RASQAL_LITERAL_DECIMAL && 
+  if(!(flags & RASQAL_COMPARE_RDF) &&
+     l1->type == RASQAL_LITERAL_DECIMAL &&
      l2->type == RASQAL_LITERAL_DECIMAL) {
-    /* Compare decimal values directly */
+    /* RDF term equality uses the lexical forms below. */
     result = rasqal_xsd_decimal_equals(l1->value.decimal, l2->value.decimal);
     goto done;
   }
 
-  if((l1->type == RASQAL_LITERAL_DOUBLE || l1->type == RASQAL_LITERAL_FLOAT) &&
+  if(!(flags & RASQAL_COMPARE_RDF) &&
+     (l1->type == RASQAL_LITERAL_DOUBLE || l1->type == RASQAL_LITERAL_FLOAT) &&
      (l2->type == RASQAL_LITERAL_DOUBLE || l2->type == RASQAL_LITERAL_FLOAT)) {
     /* Compare floating point values directly */
     result = rasqal_double_approximately_equal(l1->value.floating,
@@ -4897,6 +4899,11 @@ rasqal_new_literal_sequence_sort_map(int is_distinct, int compare_flags)
     return NULL;
   
   lsscd->is_distinct = is_distinct;
+  /* Equal numeric values can have different lexical forms.  Order the
+   * DISTINCT map by term so repeated forms follow the same search path. */
+  if(is_distinct)
+    compare_flags = (compare_flags & ~RASQAL_COMPARE_XQUERY) |
+                    RASQAL_COMPARE_RDF | RASQAL_COMPARE_URI;
   lsscd->compare_flags = compare_flags;
   
   return rasqal_new_map(rasqal_literal_sequence_sort_map_compare,

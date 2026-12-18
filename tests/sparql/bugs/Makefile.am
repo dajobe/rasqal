@@ -24,7 +24,7 @@ MANIFEST_FILE= manifest.ttl
 EXTRA_PROGRAMS = rasqal_regression_test
 AM_CPPFLAGS = @RASQAL_INTERNAL_CPPFLAGS@ -I$(top_builddir)/src -I$(top_srcdir)/utils
 rasqal_regression_test_SOURCES = rasqal_regression_test.c rasqal_regression_test.h \
-  38.c 48.c 49.c 50.c 51.c 52.c 57.c 61.c
+  38.c 48.c 49.c 50.c 51.c 52.c 57.c 61.c 62.c
 rasqal_regression_test_LDADD = $(top_builddir)/utils/librasqalcmdline.la \
   $(top_builddir)/src/librasqal.la @RASQAL_EXTERNAL_LIBS@
 
@@ -34,7 +34,8 @@ $(MANIFEST_FILE) 35.rq 35-result.tsv \
 38-data.ttl \
 38-select.rq 38-select-result.tsv \
 38-union.rq 38-minus.rq 38-exists.rq 38-union-result.tsv \
-40-serialize.rq 40-serialize-result.tsv
+40-serialize.rq 40-serialize-result.tsv \
+62.ttl
 
 CLEANFILES=$(EXTRA_PROGRAMS) diff.out roqet.err roqet.out roqet.tmp result.out \
 	sparql-query-plan.ttl
