@@ -25,6 +25,20 @@ from enum import Enum
 from typing import Tuple
 
 
+# run-sparql-tests exit statuses. argparse sets the usage error status.
+EXIT_SUCCESS = 0
+EXIT_FAILURE = 1
+EXIT_USAGE_ERROR = 2
+EXIT_COMPARISON_ERROR = 3
+
+# roqet uses a different convention for warnings.
+ROQET_EXIT_WARNINGS = 2
+
+# diff and rasqal-compare distinguish unequal results from tool failures.
+DIFF_EXIT_DIFFERENT = 1
+DIFF_EXIT_ERROR = 2
+
+
 class Namespaces:
     """Convenience class for RDF/Manifest namespaces."""
 

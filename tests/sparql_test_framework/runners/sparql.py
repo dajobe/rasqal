@@ -33,7 +33,11 @@ from typing import List, Dict, Any, Optional, Tuple, Union
 from dataclasses import dataclass, field
 from enum import Enum
 
-from ..test_types import TestResult, TestType, Namespaces, TestTypeResolver
+from ..test_types import (
+    DIFF_EXIT_DIFFERENT, DIFF_EXIT_ERROR,
+    EXIT_COMPARISON_ERROR, EXIT_FAILURE, EXIT_SUCCESS, EXIT_USAGE_ERROR,
+    ROQET_EXIT_WARNINGS, TestResult, TestType, Namespaces, TestTypeResolver,
+)
 from ..config import TestConfig
 from ..utils import (
     find_tool,
@@ -135,7 +139,7 @@ def _handle_construct_query(
         roqet_path=ROQET,
         additional_args=additional_args,
     )
-    if turtle_rc not in (0, 2):
+    if turtle_rc not in (EXIT_SUCCESS, ROQET_EXIT_WARNINGS):
         logger.warning(f"roqet turtle execution failed rc={turtle_rc}: {turtle_stderr}")
         return None
 
@@ -168,7 +172,7 @@ def _convert_turtle_to_ntriples(turtle_stdout: str) -> Optional[Dict[str, Any]]:
         )
         returncode, stdout, stderr = ntriples_result
 
-        if returncode == 0:
+        if returncode == EXIT_SUCCESS:
             return _process_ntriples_success(stdout)
         else:
             return _process_ntriples_fallback(turtle_stdout)
@@ -266,7 +270,7 @@ def _handle_ask_query(
             error_msg="Error running ASK query with debug",
         )
         returncode, stdout, stderr = debug_result
-        if returncode not in (0, 2):
+        if returncode not in (EXIT_SUCCESS, ROQET_EXIT_WARNINGS):
             logger.warning(f"roqet debug execution failed rc={returncode}")
             return None
 
@@ -336,7 +340,7 @@ def _handle_select_query(
     logger.debug(f"roqet simple stdout length: {len(simple_stdout)}")
     logger.debug(f"roqet simple stderr length: {len(simple_stderr)}")
 
-    if simple_rc not in (0, 2):
+    if simple_rc not in (EXIT_SUCCESS, ROQET_EXIT_WARNINGS):
         logger.warning(f"roqet simple execution failed rc={simple_rc}: {simple_stderr}")
         return None
 
@@ -554,7 +558,7 @@ def parse_csv_tsv_with_roqet(
         )
         returncode, stdout, stderr = result
 
-        if returncode != 0:
+        if returncode != EXIT_SUCCESS:
             logger.error(
                 f"roqet failed to parse {format_type} file {file_path}: {stderr}"
             )
@@ -620,7 +624,7 @@ def read_rdf_graph_file(result_file_path: Path) -> Optional[str]:
         returncode, stdout, stderr = process
         to_ntriples_stderr = stderr
 
-        if returncode != 0 or (
+        if returncode != EXIT_SUCCESS or (
             "Error -" in to_ntriples_stderr or "error:" in to_ntriples_stderr.lower()
         ):
             logger.warning(
@@ -695,7 +699,7 @@ def _perform_comparison(
         actual_result_info, expected_result_info, name
     )
 
-    return 0 if comparison_success else 1
+    return EXIT_SUCCESS if comparison_success else DIFF_EXIT_DIFFERENT
 
 
 def _compare_graph_results(use_rasqal_compare: bool, name: str) -> int:
@@ -704,7 +708,7 @@ def _compare_graph_results(use_rasqal_compare: bool, name: str) -> int:
     from .debug_manager import ComparisonManager
 
     manager = ComparisonManager(use_rasqal_compare)
-    return 0 if manager._compare_graph_results(name) else 1
+    return EXIT_SUCCESS if manager._compare_graph_results(name) else DIFF_EXIT_DIFFERENT
 
 
 def _compare_srj_results(name: str) -> int:
@@ -713,7 +717,7 @@ def _compare_srj_results(name: str) -> int:
     from .debug_manager import ComparisonManager
 
     manager = ComparisonManager(False)  # Use system diff
-    return 0 if manager._compare_srj_results(name) else 1
+    return EXIT_SUCCESS if manager._compare_srj_results(name) else DIFF_EXIT_DIFFERENT
 
 
 def _compare_boolean_results(actual_result_info: Dict[str, Any], name: str) -> int:
@@ -722,7 +726,8 @@ def _compare_boolean_results(actual_result_info: Dict[str, Any], name: str) -> i
     from .debug_manager import ComparisonManager
 
     manager = ComparisonManager(False)
-    return 0 if manager._compare_boolean_results(actual_result_info, name) else 1
+    matched = manager._compare_boolean_results(actual_result_info, name)
+    return EXIT_SUCCESS if matched else DIFF_EXIT_DIFFERENT
 
 
 def _compare_bindings_results(actual_result_info: Dict[str, Any], name: str) -> int:
@@ -731,7 +736,8 @@ def _compare_bindings_results(actual_result_info: Dict[str, Any], name: str) -> 
     from .debug_manager import ComparisonManager
 
     manager = ComparisonManager(False)  # Use system diff
-    return 0 if manager._compare_bindings_results(actual_result_info, name) else 1
+    matched = manager._compare_bindings_results(actual_result_info, name)
+    return EXIT_SUCCESS if matched else DIFF_EXIT_DIFFERENT
 
 
 def _handle_comparison_result(
@@ -742,7 +748,7 @@ def _handle_comparison_result(
     use_rasqal_compare: bool,
 ):
     """Handle the comparison result and update test summary."""
-    if comparison_rc == 0:
+    if comparison_rc == EXIT_SUCCESS:
         logger.info(f"Test '{name}': OK (results match)")
         test_result_summary["result"] = "passed"
         from .debug_manager import show_success_debug_info
@@ -776,7 +782,7 @@ def compare_rdf_graphs(
     except Exception as e:
         logger.error(f"Error running external diff: {e}")
         diff_output_path.write_text(f"Error running external diff: {e}\n")
-        return 2
+        return DIFF_EXIT_ERROR
 
 
 def get_rasqal_version() -> str:
@@ -889,6 +895,53 @@ def generate_junit_report(
         logger.error(f"Error generating JUnit report: {e}")
 
 
+def _compare_query_result(summary, config, query_result, use_rasqal_compare):
+    """Apply expectations only after both results have been compared."""
+    from .result_comparer import ResultComparer
+    from .xml_processor import normalize_expected_variables
+
+    path = config.result_file
+    try:
+        if path is None:
+            raise ValueError("Missing expected result file")
+        expected = path.read_text(encoding="utf-8")
+        if query_result.format == "xml":
+            expected = normalize_expected_variables(expected, query_result.content)
+        comparison = ResultComparer(use_rasqal_compare).compare_results(
+            actual=query_result.content,
+            expected=expected,
+            result_type=query_result.result_type,
+            config=config,
+        )
+        summary["diff"] = comparison.diff_output or ""
+        error = comparison.error_message
+    except OSError as exc:
+        error = exc.strerror or str(exc)
+    except Exception as exc:
+        error = str(exc) or type(exc).__name__
+
+    if error is not None:
+        source = f"{path}: " if path else ""
+        message = f"Comparison error: {source}{error}"
+        summary.update(
+            result="failed",
+            is_success=False,
+            stderr=message,
+            detail=message,
+            detail_message=message,
+            comparison_error=True,
+        )
+        return
+
+    actual = TestResult.PASSED if comparison.is_match else TestResult.FAILED
+    status, detail = TestTypeResolver.determine_test_result(config.expect, actual)
+    summary.update(
+        result=status.value,
+        is_success=status in (TestResult.PASSED, TestResult.XFAILED, TestResult.UXPASSED),
+        detail_message=detail,
+    )
+
+
 def run_single_test(
     config: TestConfig, global_debug_level: int, use_rasqal_compare: bool = False
 ) -> Dict[str, Any]:
@@ -924,7 +977,7 @@ def run_single_test(
         # Set basic result information
         test_result_summary["stdout"] = query_result.content
         test_result_summary["stderr"] = ""
-        test_result_summary["roqet-status-code"] = 0
+        test_result_summary["roqet-status-code"] = EXIT_SUCCESS
         test_result_summary["elapsed-time"] = 0.0
         test_result_summary["query"] = f"roqet query execution for {config.name}"
 
@@ -932,40 +985,11 @@ def run_single_test(
         if config.test_type in (
             TestType.QUERY_EVALUATION_TEST.value,
             TestType.CSV_RESULT_FORMAT_TEST.value,
+            TestType.XFAIL_TEST.value,
         ):
-            # Use the component-based result comparison
-            from .result_comparer import ResultComparer
-
-            comparer = ResultComparer(use_rasqal_compare)
-
-            # Read expected result if available
-            expected_content = ""
-            if config.result_file and config.result_file.exists():
-                expected_content = config.result_file.read_text()
-
-            # Handle case where roqet doesn't include variables that should be unbound
-            from .xml_processor import normalize_expected_variables
-
-            if query_result.format == "xml":
-                expected_content = normalize_expected_variables(
-                    expected_content, query_result.content
-                )
-
-            # Compare results
-            comparison_result = comparer.compare_results(
-                actual=query_result.content,
-                expected=expected_content,
-                result_type=query_result.result_type,
-                config=config,
+            _compare_query_result(
+                test_result_summary, config, query_result, use_rasqal_compare
             )
-
-            if comparison_result.is_match:
-                test_result_summary["result"] = "passed"
-                test_result_summary["is_success"] = True
-            else:
-                test_result_summary["result"] = "failed"
-                test_result_summary["is_success"] = False
-                test_result_summary["diff"] = comparison_result.diff_output or ""
         elif config.test_type == TestType.WARNING_TEST.value:
             # For warning tests, check if warnings were generated
             # In the new architecture, warnings are handled by QueryExecutor
@@ -982,7 +1006,7 @@ def run_single_test(
                 test_result_summary["result"] = "failed"
                 test_result_summary["is_success"] = False
                 test_result_summary["stderr"] = (
-                    "Warning test got exit code 0, expected warnings"
+                    f"Warning test got exit code {EXIT_SUCCESS}, expected warnings"
                 )
         else:
             # For other non-evaluation tests (syntax), success is based on query execution
@@ -1023,20 +1047,15 @@ def _is_warning_test_failure(
     config: TestConfig, roqet_execution_data: Dict[str, Any]
 ) -> bool:
     """Check if this is a warning test that should have failed."""
-    # Warning tests should get exit code 2 when warnings are generated
-    # Exit code 0 means no warnings (which is a failure for warning tests)
     return (
         config.test_type == TestType.WARNING_TEST.value
-        and roqet_execution_data["returncode"] == 0
+        and roqet_execution_data["returncode"] == EXIT_SUCCESS
     )
 
 
 def _is_roqet_failure(config: TestConfig, roqet_execution_data: Dict[str, Any]) -> bool:
     """Check if roqet execution failed."""
-    # Exit code 2 (warnings only) is considered success for all tests
-    # Exit code 0 (success) is also considered success
-    # Any other exit code indicates actual failure
-    return roqet_execution_data["returncode"] not in [0, 2]
+    return roqet_execution_data["returncode"] not in (EXIT_SUCCESS, ROQET_EXIT_WARNINGS)
 
 
 def _is_unexpected_success(
@@ -1045,7 +1064,7 @@ def _is_unexpected_success(
     """Check if test was expected to fail but succeeded."""
     return (
         config.expect == TestResult.FAILED or config.expect == TestResult.XFAILED
-    ) and roqet_execution_data["returncode"] == 0
+    ) and roqet_execution_data["returncode"] == EXIT_SUCCESS
 
 
 def _is_syntax_test(config: TestConfig) -> bool:
@@ -1125,7 +1144,13 @@ class SparqlTestRunner:
         parser = argparse.ArgumentParser(
             description="Run Rasqal against W3C SPARQL testsuites",
             formatter_class=argparse.RawDescriptionHelpFormatter,
-            epilog="""
+            epilog=f"""
+Exit status:
+  {EXIT_SUCCESS}  No failed tests
+  {EXIT_FAILURE}  Test or runner failure
+  {EXIT_USAGE_ERROR}  Invalid command-line arguments
+  {EXIT_COMPARISON_ERROR}  At least one result comparison could not be completed
+
 Examples:
   %(prog)s --manifest-file manifest.ttl /path/to/test/directory
   %(prog)s --manifest-file manifest.n3 --test-case test-01 /path/to/test/directory
@@ -1279,7 +1304,7 @@ Examples:
             test_result_summary["stderr"] = (
                 ""  # QueryExecutor doesn't capture stderr separately
             )
-            test_result_summary["roqet-status-code"] = 0  # Assume success for now
+            test_result_summary["roqet-status-code"] = EXIT_SUCCESS  # Assume success for now
             test_result_summary["elapsed-time"] = 0.0
             test_result_summary["query"] = f"roqet query execution for {config.name}"
 
@@ -1287,94 +1312,11 @@ Examples:
             if config.test_type in (
                 TestType.QUERY_EVALUATION_TEST.value,
                 TestType.CSV_RESULT_FORMAT_TEST.value,
-                "http://ns.librdf.org/2009/test-manifest#XFailTest",
+                TestType.XFAIL_TEST.value,
             ):
-                from .result_comparer import ResultComparer
-
-                comparer = ResultComparer(self.args.use_rasqal_compare)
-
-                # Read expected result if available
-                expected_content = ""
-                if config.result_file and config.result_file.exists():
-                    expected_content = config.result_file.read_text()
-                    logger.debug(f"Expected result file: {config.result_file}")
-                    logger.debug(f"Expected content: {expected_content}")
-                else:
-                    logger.debug(f"No expected result file found for {config.name}")
-
-                logger.debug(f"Actual result content: {query_result.content}")
-                logger.debug(f"Query result format: {query_result.format}")
-                logger.debug(f"Query result type: {query_result.result_type}")
-
-                # Handle case where roqet doesn't include variables that should be unbound
-                # This can happen with certain SPARQL constructs where variables are mentioned
-                # but not actually bound by triple patterns
-                from .xml_processor import normalize_expected_variables
-
-                if query_result.format == "xml":
-                    expected_content = normalize_expected_variables(
-                        expected_content, query_result.content
-                    )
-
-                # Compare results
-                comparison_result = comparer.compare_results(
-                    actual=query_result.content,
-                    expected=expected_content,
-                    result_type=query_result.result_type,
-                    config=config,
+                _compare_query_result(
+                    test_result_summary, config, query_result, self.args.use_rasqal_compare
                 )
-
-                # Debug: print comparison result
-                logger.debug(
-                    f"Comparison result for {config.name}: is_match={comparison_result.is_match}"
-                )
-
-                # For XFail tests, we expect them to fail, so mark as XFAILED (success)
-                if config.expect == TestResult.XFAILED:
-                    if comparison_result.is_match:
-                        logger.debug(f"XFail test {config.name} unexpectedly passed!")
-                        final_result = TestResult.UXPASSED
-                        detail_message = (
-                            "Test passed (XFailTest - expected to fail but passed)"
-                        )
-                    else:
-                        logger.debug(f"XFail test {config.name} failed as expected")
-                        final_result = TestResult.XFAILED
-                        detail_message = "Test failed as expected"
-                else:
-                    # Regular test - use normal comparison logic
-                    actual_status = (
-                        TestResult.PASSED
-                        if comparison_result.is_match
-                        else TestResult.FAILED
-                    )
-                    final_result, detail_message = (
-                        TestTypeResolver.determine_test_result(
-                            config.expect, actual_status
-                        )
-                    )
-
-                # Set test result based on final outcome
-                if final_result in (
-                    TestResult.PASSED,
-                    TestResult.XFAILED,
-                    TestResult.UXPASSED,
-                ):
-                    test_result_summary["result"] = (
-                        final_result.value
-                    )  # Keep the specific result type
-                    test_result_summary["is_success"] = True
-                else:
-                    test_result_summary["result"] = "failed"
-                    test_result_summary["is_success"] = False
-
-                test_result_summary["detail_message"] = detail_message
-                if (
-                    hasattr(comparison_result, "is_match")
-                    and not comparison_result.is_match
-                ):
-                    test_result_summary["diff"] = comparison_result.diff_output
-
             elif config.test_type == TestType.WARNING_TEST.value:
                 # For warning tests, check if warnings were generated
                 # In the new architecture, warnings are handled by QueryExecutor
@@ -1393,7 +1335,7 @@ Examples:
                     test_result_summary["result"] = "failed"
                     test_result_summary["is_success"] = False
                     test_result_summary["stderr"] = (
-                        "Warning test got exit code 0, expected warnings"
+                        f"Warning test got exit code {EXIT_SUCCESS}, expected warnings"
                     )
             else:
                 # For other non-evaluation tests (syntax), success is based on query execution
@@ -1480,20 +1422,24 @@ Examples:
                 for result in results:
                     if result.get("result") == "failed":
                         print(f"  {result['name']}")
+                        if result.get("stderr"):
+                            print(f"    {result['stderr']}")
 
             # Clean up temporary files
             cleanup_temp_files()
 
-            # Return 0 (success) if no tests actually failed
+            if any(r.get("comparison_error") for r in results):
+                return EXIT_COMPARISON_ERROR
+
             # XFAILED and UXPASSED are considered successful outcomes
-            return 0 if failed == 0 else 1
+            return EXIT_FAILURE if failed else EXIT_SUCCESS
 
         except Exception as e:
             logger.error(f"Error running tests: {e}")
             import traceback
 
             traceback.print_exc()
-            return 1
+            return EXIT_FAILURE
 
 
 def main():

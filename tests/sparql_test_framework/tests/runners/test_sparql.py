@@ -35,15 +35,158 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from test_base import SparqlTestFrameworkTestBase
 from sparql_test_framework.config import TestConfig
 from sparql_test_framework.runners import SparqlTestRunner
+from sparql_test_framework.runners.orchestrator import (
+    ResultParser, TestResultDeterminer, format_testsuite_result,
+)
 from sparql_test_framework.runners.sparql import run_single_test
 from sparql_test_framework.manifest import ManifestParser
 from sparql_test_framework.runners.query_executor import QueryExecutor, QueryResult
 from sparql_test_framework.runners.rdf_results import rdf_rows, same_bindings
-from sparql_test_framework.test_types import Namespaces, TestResult, TestType
+from sparql_test_framework.test_types import (
+    DIFF_EXIT_ERROR,
+    EXIT_COMPARISON_ERROR, EXIT_FAILURE, EXIT_SUCCESS, EXIT_USAGE_ERROR,
+    ROQET_EXIT_WARNINGS, Namespaces, TestResult, TestType,
+)
 
 
 class TestSparqlTestRunner(SparqlTestFrameworkTestBase):
     """Test the SparqlTestRunner class."""
+
+    def test_comparison_outcomes(self):
+        runner = SparqlTestRunner()
+        runner.args = SimpleNamespace(use_rasqal_compare=False)
+        runner.setup_components()
+        xml = '<sparql xmlns="http://www.w3.org/2005/sparql-results#"><head/><results/></sparql>'
+        different = xml.replace("<results/>", "<results><result/></results>")
+        rdf = f"@prefix rs: <{Namespaces.RS}> . [] a rs:ResultSet"
+        with TemporaryDirectory() as directory:
+            query = Path(directory) / "query.rq"
+            for kind, expect, mismatch, match in (
+                (TestType.QUERY_EVALUATION_TEST, TestResult.PASSED, "failed", "passed"),
+                (TestType.XFAIL_TEST, TestResult.XFAILED, "xfailed", "uxpassed"),
+            ):
+                for suffix, actual, expected, outcome in (
+                    (None, xml, None, "error"),
+                    (".missing", xml, None, "error"),
+                    (".srx", xml, "<sparql>", "error"),
+                    (".srx", "<sparql>", xml, "error"),
+                    (".srx", xml, "<other/>", "error"),
+                    (".srj", '{"head":{"vars":[]},"results":{"bindings":[]}}', "{", "error"),
+                    (".ttl", rdf + " .", rdf + " ; rs:boolean true .", "error"),
+                    (".csv", "x\n1\n", "", "error"),
+                    (".csv", "x\n1\n", "{garbage}", "error"),
+                    (".csv", "x\n1\n", 'x\n"unclosed', "error"),
+                    (".csv", "x\n1\n", "x\n2\n", mismatch),
+                    (".tsv", "?x\n1\n", "", "error"),
+                    (".tsv", "?x\n1\n", "1\n", "error"),
+                    (".tsv", "?x\n1\n", "?x\n1\t2\n", "error"),
+                    (".tsv", "?x\n1\n", "?x\n2\n", mismatch),
+                    (".srx", xml, different, mismatch),
+                    (".srx", xml, xml, match),
+                ):
+                    with self.subTest(kind=kind, suffix=suffix, expected=expected):
+                        path = query.with_suffix(suffix) if suffix else None
+                        if expected is not None:
+                            path.write_text(expected)
+                        config = TestConfig(
+                            "comparison", query.as_uri(), query, expect,
+                            test_type=kind.value, result_file=path,
+                        )
+                        fmt = runner.query_executor._determine_result_format(config)
+                        if suffix in (".csv", ".tsv"):
+                            self.assertEqual(fmt, suffix[1:])
+                        result = QueryResult(actual, "bindings", format=fmt)
+                        with patch.object(QueryExecutor, "execute_query", return_value=result):
+                            summaries = (
+                                run_single_test(config, 0),
+                                runner.run_single_test_with_components(config),
+                            )
+                        for summary in summaries:
+                            if outcome == "error":
+                                self.assertEqual(summary["result"], "failed")
+                                self.assertFalse(summary["is_success"])
+                                self.assertIn(str(path or "Missing"), summary["stderr"])
+                                self.assertEqual(summary["stderr"], summary["detail_message"])
+                            else:
+                                self.assertEqual(summary["result"], outcome)
+                                self.assertEqual(summary["is_success"], outcome != "failed")
+                                self.assertEqual(bool(summary["diff"]), outcome == mismatch)
+
+    def test_comparison_error_survives_suite_accounting(self):
+        output = io.StringIO()
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / "manifest.ttl"
+            manifest.write_text(f"""
+                @prefix mf: <{Namespaces.MF}> .
+                @prefix qt: <{Namespaces.QT}> .
+                @prefix t: <{Namespaces.T}> .
+                <> a mf:Manifest ; mf:entries (
+                  [ a t:XFailTest ; mf:name "broken" ;
+                    mf:action [ qt:query <query.rq> ] ; mf:result <missing.srx> ]
+                ) .
+            """)
+            (root / "query.rq").write_text("SELECT (1 AS ?x) WHERE {}")
+            argv = ["run-sparql-tests", "-m", str(manifest), directory]
+            with patch.object(sys, "argv", argv), patch("sys.stdout", output):
+                code = SparqlTestRunner().main()
+        self.assertEqual(code, EXIT_COMPARISON_ERROR)
+        self.assertIn("Failed: 1", output.getvalue())
+        parsed = ResultParser.parse_execution_result(
+            code, output.getvalue(), "run-sparql-tests", "broken", SimpleNamespace()
+        )
+        final = TestResultDeterminer.determine_final_result(
+            parsed, TestResult.XFAILED, parsed["actual_run_status"], {}
+        )
+        self.assertEqual(final["result"], "failed")
+        summary = io.StringIO()
+        format_testsuite_result(summary, {"failed": [final]}, "", False)
+        self.assertIn("missing.srx", summary.getvalue())
+
+    def test_runner_exit_status(self):
+        for command, code, expected in (
+            ("run-sparql-tests", EXIT_SUCCESS, TestResult.PASSED),
+            ("run-sparql-tests", EXIT_FAILURE, TestResult.FAILED),
+            ("run-sparql-tests", EXIT_USAGE_ERROR, TestResult.FAILED),
+            ("roqet", ROQET_EXIT_WARNINGS, TestResult.PASSED),
+        ):
+            with self.subTest(command=command, code=code):
+                parsed = ResultParser.parse_execution_result(
+                    code, "", command, "example", SimpleNamespace()
+                )
+                self.assertEqual(parsed["actual_run_status"], expected)
+
+    def test_comparison_exit_status(self):
+        for command, code, log, expected in (
+            ("run-sparql-tests", EXIT_COMPARISON_ERROR, "", "failed"),
+            ("run-sparql-tests", EXIT_COMPARISON_ERROR, "Cannot read fixture", "failed"),
+            ("run-sparql-tests", EXIT_FAILURE, "Comparison error: old wording", "xfailed"),
+            ("other-runner", EXIT_COMPARISON_ERROR, "Comparison error: unrelated", "xfailed"),
+        ):
+            with self.subTest(command=command, code=code, log=log):
+                parsed = ResultParser.parse_execution_result(
+                    code, log, command, "example", SimpleNamespace()
+                )
+                final = TestResultDeterminer.determine_final_result(
+                    parsed, TestResult.XFAILED, parsed["actual_run_status"], {}
+                )
+                self.assertEqual(final["result"], expected)
+                self.assertTrue(final["detail"])
+
+    def test_external_comparison_error(self):
+        from sparql_test_framework.runners.result_comparer import ResultComparer
+
+        with TemporaryDirectory() as directory:
+            config = SimpleNamespace(get_temp_file=lambda name: Path(directory) / name)
+            comparer = ResultComparer()
+            comparer.rasqal_compare_path = "rasqal-compare"
+            with patch(
+                "sparql_test_framework.runners.result_comparer.run_command",
+                return_value=(DIFF_EXIT_ERROR, "", "invalid graph"),
+            ):
+                result = comparer._compare_with_rasqal_compare("", "bad", config)
+            self.assertFalse(result.is_match)
+            self.assertIn("invalid graph", result.error_message)
 
     def test_csv_manifest_results(self):
         root = Path(__file__).resolve().parents[3] / "sparql/sparql11-test-suite/csv-tsv-res"

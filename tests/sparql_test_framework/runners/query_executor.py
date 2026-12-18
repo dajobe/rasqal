@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import List, Optional, Dict, Any
 
 from ..config import TestConfig
-from ..test_types import TestType
+from ..test_types import EXIT_SUCCESS, ROQET_EXIT_WARNINGS, TestType
 from .rdf_results import RDF_FORMATS, json_boolean, rdf_rows, triples
 from ..utils import run_command, find_tool
 
@@ -149,7 +149,7 @@ class QueryExecutor:
 
         returncode, stdout, stderr = run_command(cmd=args, cwd=str(Path.cwd()))
 
-        if returncode not in [0, 2]:
+        if returncode not in (EXIT_SUCCESS, ROQET_EXIT_WARNINGS):
             raise RuntimeError(f"roqet failed with exit code {returncode}: {stderr}")
 
         triple_count = len(triples(stdout))
@@ -157,7 +157,7 @@ class QueryExecutor:
         # Add metadata about warnings and exit code
         metadata = {
             "exit_code": returncode,
-            "warnings_generated": returncode == 2,
+            "warnings_generated": returncode == ROQET_EXIT_WARNINGS,
             "stderr": stderr,
         }
 
@@ -180,7 +180,7 @@ class QueryExecutor:
 
         returncode, stdout, stderr = run_command(cmd=args, cwd=str(Path.cwd()))
 
-        if returncode not in [0, 2]:
+        if returncode not in (EXIT_SUCCESS, ROQET_EXIT_WARNINGS):
             raise RuntimeError(f"roqet failed with exit code {returncode}: {stderr}")
 
         # Parse-only syntax checks produce no result document.
@@ -189,7 +189,7 @@ class QueryExecutor:
         # Add metadata about warnings and exit code
         metadata = {
             "exit_code": returncode,
-            "warnings_generated": returncode == 2,
+            "warnings_generated": returncode == ROQET_EXIT_WARNINGS,
             "stderr": stderr,
         }
 
@@ -225,7 +225,7 @@ class QueryExecutor:
         if stderr:
             self.logger.debug(f"Roqet stderr (first 500 chars): {repr(stderr[:500])}")
 
-        if returncode not in [0, 2]:
+        if returncode not in (EXIT_SUCCESS, ROQET_EXIT_WARNINGS):
             raise RuntimeError(f"roqet failed with exit code {returncode}: {stderr}")
 
         # Extract variable order and count bindings
@@ -243,7 +243,7 @@ class QueryExecutor:
         # Add metadata about warnings and exit code
         metadata = {
             "exit_code": returncode,
-            "warnings_generated": returncode == 2,
+            "warnings_generated": returncode == ROQET_EXIT_WARNINGS,
             "stderr": stderr,
         }
 
@@ -270,8 +270,8 @@ class QueryExecutor:
             return "xml"
         elif config.result_file.suffix == ".srj":
             return "srj"
-        elif config.result_file.suffix == ".tsv":
-            return "tsv"
+        elif config.result_file.suffix in (".csv", ".tsv"):
+            return config.result_file.suffix[1:]
 
         # Read first few lines to detect format
         try:

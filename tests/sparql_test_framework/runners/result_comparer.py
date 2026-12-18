@@ -25,12 +25,13 @@ import csv
 import io
 import json
 import logging
+import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Optional
 
 from ..config import TestConfig
-from ..test_types import TestType
+from ..test_types import DIFF_EXIT_DIFFERENT, EXIT_SUCCESS, TestType
 from .rdf_results import (
     RDF_FORMATS, equivalent, json_boolean, json_rows, rdf_boolean, rdf_rows,
     same_bindings, triples,
@@ -87,14 +88,31 @@ def expected_boolean(content: str, source: Optional[Path]) -> bool:
     raise ValueError(f"Invalid boolean result: {value!r}")
 
 
-def csv_rows(content: str):
-    """Keep header and record order for the ordered CSV format tests."""
-    records = csv.reader(io.StringIO(content, newline=""), strict=True)
+def tabular_rows(content: str, fmt: str, ordered: bool):
+    """Read CSV records or TSV fields, which use RDF quoting rules."""
+    stream = io.StringIO(content, newline="")
+    if fmt == "tsv":
+        records = csv.reader(stream, delimiter="\t", quoting=csv.QUOTE_NONE)
+    else:
+        records = csv.reader(stream, strict=True)
     header = next(records, None)
-    if not header:
-        raise ValueError("Missing CSV header")
-    rows = [tuple(row) for row in records]
-    return header, rows, True
+    if not header or not all(header):
+        raise ValueError(f"Missing {fmt.upper()} header")
+    # Exclude ASCII punctuation while allowing Unicode variable names.
+    pattern = r"(?:[A-Za-z0-9_]|[^\x00-\x7f])+"
+    if fmt == "tsv":
+        pattern = r"\?" + pattern
+    for column in header:
+        if not re.fullmatch(pattern, column):
+            raise ValueError(f"Invalid {fmt.upper()} variable name: {column!r}")
+    rows = []
+    for row in records:
+        if not row and len(header) == 1:
+            row = [""]  # A single unbound variable.
+        if len(row) != len(header):
+            raise ValueError(f"Wrong field count on {fmt.upper()} line {records.line_num}")
+        rows.append(tuple(row))
+    return header, rows, ordered
 
 
 class ComparisonResult:
@@ -145,13 +163,18 @@ class ResultComparer:
             if result_type == "graph":
                 return self.compare_graph_results(actual, expected, config)
             elif result_type == "bindings":
-                if config.test_type == TestType.CSV_RESULT_FORMAT_TEST.value:
-                    match = same_bindings(csv_rows(actual), csv_rows(expected))
+                path = config.result_file
+                csv_test = config.test_type == TestType.CSV_RESULT_FORMAT_TEST.value
+                if csv_test or (path and path.suffix in (".csv", ".tsv")):
+                    fmt = "csv" if csv_test else path.suffix[1:]
+                    match = same_bindings(
+                        tabular_rows(actual, fmt, csv_test),
+                        tabular_rows(expected, fmt, csv_test),
+                    )
                     return ComparisonResult(
                         match, None if match else self._generate_simple_diff(actual, expected),
-                        comparison_method="csv",
+                        comparison_method=fmt,
                     )
-                path = config.result_file
                 if path and path.suffix in RDF_FORMATS:
                     match = same_bindings(rdf_rows(actual), rdf_rows(expected, path))
                     return ComparisonResult(
@@ -163,8 +186,8 @@ class ResultComparer:
                 # The XML declaration is optional in SRX documents.
                 if (
                     (path and path.suffix == ".srx")
-                    or actual.lstrip().startswith("<?xml")
-                    or expected.lstrip().startswith("<?xml")
+                    or actual.lstrip().startswith(("<?xml", "<sparql"))
+                    or expected.lstrip().startswith(("<?xml", "<sparql"))
                 ):
                     return self.compare_srx_results(actual, expected, config)
                 else:
@@ -219,9 +242,15 @@ class ResultComparer:
             cmd = [self.rasqal_compare_path, str(actual_file), str(expected_file)]
             exit_code, stdout, stderr = run_command(cmd)
 
-            if exit_code == 0:
+            if exit_code == EXIT_SUCCESS:
                 return ComparisonResult(
                     is_match=True, comparison_method="rasqal-compare"
+                )
+            elif exit_code != DIFF_EXIT_DIFFERENT:
+                return ComparisonResult(
+                    is_match=False,
+                    error_message=f"rasqal-compare exited with {exit_code}: {stderr}",
+                    comparison_method="rasqal-compare",
                 )
             else:
                 # Generate diff output for debugging
@@ -402,11 +431,18 @@ class ResultComparer:
         # 2. Sorting result elements to handle order differences
         # 3. Normalizing attribute order
 
-        import re
-
         try:
             # Parse XML and reformat
             root = ET.fromstring(content)
+
+            ns = f"{{{SPARQL_NS}}}"
+            if (
+                root.tag != ns + "sparql"
+                or len(root.findall(ns + "head")) != 1
+                or len(root.findall(ns + "results")) != 1
+                or root.find(ns + "boolean") is not None
+            ):
+                raise ValueError("Expected a SPARQL XML bindings result")
 
             # Remove namespace declarations for comparison
             for elem in root.iter():
@@ -492,15 +528,8 @@ class ResultComparer:
             )  # Add newline after XML declaration
 
             return normalized_xml.strip()
-
-        except Exception as e:
-            # If XML parsing fails, fall back to simple text normalization
-            self.logger.warning(
-                f"Failed to parse SRX XML: {e}, falling back to text normalization"
-            )
-            lines = [line.strip() for line in content.splitlines() if line.strip()]
-            lines.sort()
-            return "\n".join(lines)
+        except ET.ParseError as exc:
+            raise ValueError(f"Invalid SPARQL results XML: {exc}") from exc
 
     def _generate_srj_diff(self, actual: str, expected: str) -> str:
         """Generate diff output for SRJ comparison."""
@@ -529,9 +558,9 @@ class ResultComparer:
             cmd = ["diff", "-u", str(expected_file), str(actual_file)]
             exit_code, stdout, stderr = run_command(cmd)
 
-            if exit_code == 0:
+            if exit_code == EXIT_SUCCESS:
                 return "Files are identical"
-            elif exit_code == 1:
+            elif exit_code == DIFF_EXIT_DIFFERENT:
                 return stdout
             else:
                 return f"Diff tool error: {stderr}"

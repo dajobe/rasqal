@@ -26,6 +26,7 @@ import subprocess
 from pathlib import Path
 from typing import Dict, Any, Optional
 
+from ..test_types import DIFF_EXIT_DIFFERENT, EXIT_SUCCESS
 from ..utils import get_temp_file_path
 
 logger = logging.getLogger(__name__)
@@ -145,7 +146,7 @@ class DebugManager:
                 text=True,
                 timeout=30,
             )
-            if result.returncode in (0, 1):  # 0 = no differences, 1 = differences found
+            if result.returncode in (EXIT_SUCCESS, DIFF_EXIT_DIFFERENT):
                 return result.stdout + result.stderr
             else:
                 logger.warning(
@@ -230,7 +231,7 @@ class ComparisonManager:
                 text=True,
                 timeout=30,
             )
-            return result.returncode == 0
+            return result.returncode == EXIT_SUCCESS
         except Exception as e:
             logger.warning(f"Rasqal-compare failed for test '{test_name}': {e}")
             return False

@@ -32,7 +32,10 @@ import signal
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Any
 
-from ..test_types import TestResult, Namespaces, TestTypeResolver
+from ..test_types import (
+    EXIT_COMPARISON_ERROR, EXIT_FAILURE, EXIT_SUCCESS, ROQET_EXIT_WARNINGS,
+    TestResult, Namespaces, TestTypeResolver,
+)
 from ..utils import (
     find_tool,
     run_command,
@@ -178,7 +181,7 @@ def format_testsuite_result(
                             f"{indent_prefix}{INDENT_STR}Exit: {exit_code}\n"
                         )
 
-            if verbose_format and ftest.get("detail"):
+            if (verbose_format or ftest.get("comparison_error")) and ftest.get("detail"):
                 file_handle.write(f"{indent_prefix}{INDENT_STR}{ftest['detail']}\n")
             if verbose_format and ftest.get("log"):
                 file_handle.write(f"{indent_prefix}{INDENT_STR}Log: {ftest['log']}\n")
@@ -308,7 +311,7 @@ class Testsuite:
                 with self.plan_file.open("w", encoding="utf-8") as f_out:
                     f_out.write(filtered_output)
 
-                if process.returncode != 0:
+                if process.returncode != EXIT_SUCCESS:
                     details = (
                         f"'{' '.join(make_cmd_list)}' failed (exit {process.returncode}) "
                         f"in {self.directory}."
@@ -656,6 +659,7 @@ class Testsuite:
                     "is_crash": parsed_result["is_crash"],
                     "signal": parsed_result["signal"],
                     "log": execution_result["log_content"],
+                    "comparison_error": parsed_result.get("comparison_error", False),
                 }
             )
 
@@ -843,19 +847,24 @@ class ResultParser:
         }
 
         # Detect crashes and abnormal exits
+        sparql_runner = "run-sparql-tests" in action_cmd
         is_signal, signal_num = is_signal_termination(return_code)
         if is_signal:
             result.update(ResultParser._handle_signal_termination(signal_num))
-        elif return_code not in [0, 2]:
-            # Normal non-zero exit code (not a crash)
-            # Exit code 2 is treated as success (warnings only)
-            result["detail"] = f"Action '{action_cmd}' exited with code {return_code}"
-            result["actual_run_status"] = TestResult.FAILED
-        else:
+        elif return_code == EXIT_SUCCESS or (
+            not sparql_runner and return_code == ROQET_EXIT_WARNINGS
+        ):
             result["actual_run_status"] = TestResult.PASSED
+        else:
+            result["detail"] = f"Action '{action_cmd}' exited with code {return_code}"
 
         # Parse special run-sparql-tests output if applicable
-        if "run-sparql-tests" in action_cmd and return_code == 0:
+        if sparql_runner and return_code == EXIT_COMPARISON_ERROR:
+            result["comparison_error"] = True
+            # The log is for display only. Even an empty log must fail the test.
+            if log_content.strip():
+                result["detail"] = "\n".join(log_content.strip().splitlines()[-5:])
+        elif sparql_runner and return_code == EXIT_SUCCESS:
             parsed_result = ResultParser._parse_run_sparql_tests_output(
                 log_content, test_name
             )
@@ -1038,8 +1047,10 @@ class TestResultDeterminer:
         """Determine the final test result and update the result dictionary."""
         from ..test_types import TestTypeResolver
 
-        # Determine the final test status based on actual execution outcome vs. expected outcome
-        is_xfail_test = test_details.get("is_xfail_test", False)
+        # A broken comparison cannot satisfy an expected failure in the plan.
+        if result.get("comparison_error"):
+            result["result"] = TestResult.FAILED.value
+            return result
 
         # Use centralized test result determination logic
         final_result, detail = TestTypeResolver.determine_test_result(
@@ -1202,7 +1213,7 @@ Examples:
                 check=False,
             )
 
-            if process.returncode != 0:
+            if process.returncode != EXIT_SUCCESS:
                 logger.warning(
                     f"'{' '.join(make_cmd_list)}' target failed in {directory} "
                     f"(exit code {process.returncode}). Stderr: {process.stderr.strip()}"
@@ -1383,7 +1394,7 @@ Examples:
         # Clean up temporary files
         cleanup_temp_files()
 
-        return 1 if failures > 0 else 0
+        return EXIT_FAILURE if failures else EXIT_SUCCESS
 
 
 def main():

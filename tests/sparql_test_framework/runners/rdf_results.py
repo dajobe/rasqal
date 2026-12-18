@@ -100,6 +100,8 @@ def rdf_boolean(content, source):
 def rdf_rows(content, source=None):
     """Read DAWG result-set RDF, retaining empty solutions and duplicate rows."""
     root, props = _result_set(content, source)
+    if props[root, "boolean"]:
+        raise ValueError("Expected RDF bindings, found a Boolean result")
     solutions = props[root, "solution"]
     indexed = any(props[s, "index"] for s in solutions)
     if indexed:
@@ -136,6 +138,9 @@ def json_boolean(content):
 def json_rows(content):
     """Keep JSON term metadata while allowing consistent blank node renaming."""
     data = json.loads(content)
+
+    if "boolean" in data or not isinstance(data["results"]["bindings"], list):
+        raise ValueError("Expected JSON result bindings")
 
     def term(value):
         if isinstance(value, dict):
