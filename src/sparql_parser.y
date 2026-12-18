@@ -334,10 +334,6 @@ sparql_property_list_append(rasqal_formula** property_list_p,
 
 /* Interface between lexer and parser */
 %union {
-  struct {
-    rasqal_variable* variable;
-    int alias;
-  } select_term;
   raptor_sequence *seq;
   rasqal_variable *variable;
   rasqal_literal *literal;
@@ -558,9 +554,7 @@ sparql_property_list_append(rasqal_formula** property_list_p,
 
 %type
   <variable>
-    Var VarName VarOrVarName AsVarOpt
-
-%type <select_term> SelectTerm
+    Var VarName VarOrVarName AsVarOpt SelectAlias
 
 %type
   <uri>
@@ -592,7 +586,7 @@ sparql_property_list_append(rasqal_formula** property_list_p,
 
 %type
   <projection>
-    SelectClause SelectExpressionList SelectExpressionListTail
+    SelectClause SelectExpressionList SelectExpressionListTail SelectListPrefix
 
 %type
   <bindings>
@@ -654,11 +648,6 @@ sparql_property_list_append(rasqal_formula** property_list_p,
 } <variable>
 
 %destructor {
-  if($$.variable)
-    rasqal_free_variable($$.variable);
-} <select_term>
-
-%destructor {
   if($$)
     rasqal_free_data_graph($$);
 }
@@ -680,7 +669,7 @@ SolutionModifier
   if($$)
     rasqal_free_projection($$);
 }
-SelectClause SelectExpressionList SelectExpressionListTail
+SelectClause SelectExpressionList SelectExpressionListTail SelectListPrefix
 
 
 %destructor {
@@ -965,7 +954,7 @@ SelectClause: SELECT DISTINCT SelectExpressionList
 
 
 /* NEW Grammar Term pulled out of SelectClause
- * A list of SelectTerm OR a NULL list and a wildcard
+ * A list of variables and aliases or a wildcard
  */
 SelectExpressionList: SelectExpressionListTail
 {
@@ -978,29 +967,21 @@ SelectExpressionList: SelectExpressionListTail
 ;
 
 
-/* NEW Grammar Term pulled out of SelectClause
- * Non-empty list of SelectTerm with optional commas
+/* Keep the alias distinction in the grammar so each semantic value
+ * on the parser stack needs only a variable pointer for either term.
  */
-SelectExpressionListTail: SelectExpressionListTail SelectTerm
+SelectExpressionListTail: SelectListPrefix Var
 {
   $$ = $1;
-  if(sparql_add_select_term($$, $2.variable, $2.alias)) {
+  if(sparql_add_select_term($$, $2, 0)) {
     rasqal_free_projection($$);
     YYERROR_MSG("Cannot add SELECT term");
   }
 }
-| SelectExpressionListTail ',' SelectTerm
+| SelectListPrefix SelectAlias
 {
   $$ = $1;
-  if(sparql_add_select_term($$, $3.variable, $3.alias)) {
-    rasqal_free_projection($$);
-    YYERROR_MSG("Cannot add SELECT term");
-  }
-}
-| SelectTerm
-{
-  $$ = rasqal_new_projection(rq, NULL, 0, 0);
-  if(sparql_add_select_term($$, $1.variable, $1.alias)) {
+  if(sparql_add_select_term($$, $2, 1)) {
     rasqal_free_projection($$);
     YYERROR_MSG("Cannot add SELECT term");
   }
@@ -1008,21 +989,28 @@ SelectExpressionListTail: SelectExpressionListTail SelectTerm
 ;
 
 
-/* NEW Grammar Term pulled out of SelectClause
- * A variable (?x) or a select expression assigned to a name (x) with AS
- */
-SelectTerm: Var
+/* Only allow a comma between terms. */
+SelectListPrefix: /* empty */
 {
-  $$.variable = $1;
-  $$.alias = 0;
+  $$ = rasqal_new_projection(rq, NULL, 0, 0);
 }
-| '(' Expression AS VarOrVarName ')'
+| SelectExpressionListTail
+{
+  $$ = $1;
+}
+| SelectExpressionListTail ','
+{
+  $$ = $1;
+}
+;
+
+
+SelectAlias: '(' Expression AS VarOrVarName ')'
 {
   rasqal_sparql_query_language* sparql;
   sparql = (rasqal_sparql_query_language*)(rq->context);
 
-  $$.variable = NULL;
-  $$.alias = 1;
+  $$ = NULL;
   if(!sparql->sparql11_query) {
     sparql_syntax_error(rq,
                         "SELECT ( expression ) AS Variable can only be used with SPARQL 1.1");
@@ -1040,7 +1028,7 @@ SelectTerm: Var
       rasqal_free_variable($4);
       YYERROR;
     } else {
-      $$.variable = $4;
+      $$ = $4;
       /* The same variable may be assigned twice; that is reported
        * later but the earlier expression must not be lost
        */
