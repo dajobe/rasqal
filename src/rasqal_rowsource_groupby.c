@@ -283,7 +283,7 @@ rasqal_groupby_rowsource_process(rasqal_rowsource* rowsource,
       rasqal_groupby_tree_node key;
       rasqal_groupby_tree_node* node;
       
-      literal_seq = rasqal_expression_sequence_evaluate(rowsource->query,
+      literal_seq = rasqal_expression_sequence_evaluate(rowsource->query, row,
                                                         con->exprs_seq,
                                                         /* ignore_errors */ 0,
                                                         /* error_p */ NULL);

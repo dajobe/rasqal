@@ -120,7 +120,7 @@ rasqal_having_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
     if(!row)
       break;
 
-    literal_seq  = rasqal_expression_sequence_evaluate(rowsource->query,
+    literal_seq  = rasqal_expression_sequence_evaluate(rowsource->query, row,
                                                        con->exprs_seq,
                                                        /* ignore_errors */ 0,
                                                        &error);

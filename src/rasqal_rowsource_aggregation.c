@@ -669,7 +669,7 @@ rasqal_aggregation_rowsource_read_row(rasqal_rowsource* rowsource,
         /* SPARQL Aggregation uses ListEvalE() to evaluate - ignoring
          * errors and filtering out expressions that fail
          */
-        seq = rasqal_expression_sequence_evaluate(rowsource->query,
+        seq = rasqal_expression_sequence_evaluate(rowsource->query, row,
                                                   expr_data->exprs_seq,
                                                   /* ignore_errors */ 1,
                                                   &error);

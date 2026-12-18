@@ -174,6 +174,7 @@ rasqal_new_row_from_row_deep(rasqal_row* row)
     return NULL;
   new_row->offset = row->offset;
   new_row->group_id = row->group_id;
+  rasqal_row_share_bnodes(new_row, row);
   if(row->values) {
     int i;
     for(i = 0; i < row->size; i++)
@@ -185,6 +186,30 @@ rasqal_new_row_from_row_deep(rasqal_row* row)
       new_row->order_values[i] = rasqal_new_literal_from_literal(row->order_values[i]);
   }
   return new_row;
+}
+
+
+/* Bindings are immutable. New keys prepend a private head to the list. */
+void
+rasqal_row_share_bnodes(rasqal_row* dest, rasqal_row* src)
+{
+  dest->bnodes = src->bnodes;
+  if(dest->bnodes)
+    dest->bnodes->usage++;
+}
+
+
+void
+rasqal_row_clear_bnodes(rasqal_row* row)
+{
+  rasqal_bnode_binding* binding = row->bnodes;
+  row->bnodes = NULL;
+  while(binding && !--binding->usage) {
+    rasqal_bnode_binding* next = binding->next;
+    rasqal_free_literal(binding->node);
+    RASQAL_FREE(rasqal_bnode_binding, binding);
+    binding = next;
+  }
 }
 
 
@@ -202,6 +227,8 @@ rasqal_free_row(rasqal_row* row)
 
   if(--row->usage)
     return;
+
+  rasqal_row_clear_bnodes(row);
   
   if(row->values) {
     int i; 

@@ -1651,6 +1651,7 @@ rasqal_algebra_select_graph_pattern_to_algebra(rasqal_query* query,
   if(!node)
     goto fail;
 
+  node->is_subquery_result = 1;
   return node;
 
   fail:

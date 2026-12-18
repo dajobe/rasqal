@@ -823,7 +823,14 @@ rasqal_evaluate_filter_exists_pattern(rasqal_graph_pattern* gp,
       }
 
       /* Evaluate the filter expression */
-      expr_result = rasqal_expression_evaluate2(gp->filter_expression, eval_context, &expr_error);
+      {
+        rasqal_row candidate = { 0 };
+        rasqal_row* saved_row = query->evaluation_row;
+        query->evaluation_row = &candidate;
+        expr_result = rasqal_expression_evaluate2(gp->filter_expression, eval_context, &expr_error);
+        query->evaluation_row = saved_row;
+        rasqal_row_clear_bnodes(&candidate);
+      }
 
       /* Clean up variable values */
       if(outer_row) {
@@ -918,7 +925,14 @@ rasqal_evaluate_filter_exists_pattern(rasqal_graph_pattern* gp,
     eval_context.seed = 0;
     eval_context.random = NULL;
 
-    expr_result = rasqal_expression_evaluate2(gp->filter_expression, &eval_context, &expr_error);
+    {
+      rasqal_row candidate = { 0 };
+      rasqal_row* saved_row = query->evaluation_row;
+      query->evaluation_row = &candidate;
+      expr_result = rasqal_expression_evaluate2(gp->filter_expression, &eval_context, &expr_error);
+      query->evaluation_row = saved_row;
+      rasqal_row_clear_bnodes(&candidate);
+    }
 
     /* Restore original variable values */
     if(old_values) {

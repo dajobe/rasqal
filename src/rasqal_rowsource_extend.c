@@ -215,9 +215,6 @@ rasqal_extend_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
     return NULL; /* Skip this solution as Extend is undefined */
   }
 
-  /* Evaluate expression with scope awareness */
-  result = evaluate_extend_expression(rowsource, con, input_row);
-
   /* SPARQL 1.2 Extend semantics: Create extended row regardless of success/failure
    * - On success: Extend(μ, var, expr) = μ ∪ { (var,value) | value = expr(μ) }
    * - On error: Extend(μ, var, expr) = μ (with var unbound/NULL)
@@ -230,6 +227,15 @@ rasqal_extend_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
   if(output_row) {
     int i;
     int j;
+
+    rasqal_query* query = rowsource->query;
+    rasqal_row* saved_row = query->evaluation_row;
+
+    /* Extend continues the input solution, including earlier BINDs. */
+    rasqal_row_share_bnodes(output_row, input_row);
+    query->evaluation_row = output_row;
+    result = evaluate_extend_expression(rowsource, con, input_row);
+    query->evaluation_row = saved_row;
 
     /* Set the rowsource for proper variable resolution */
     rasqal_row_set_rowsource(output_row, rowsource);

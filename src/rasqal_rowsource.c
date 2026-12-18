@@ -453,6 +453,17 @@ rasqal_rowsource_read_row(rasqal_rowsource *rowsource)
   }
 
 cleanup:
+  /* Replayed rows must not accumulate keys from their consumers. */
+  if(row && row->usage > 1 && row->rowsource && rowsource->query &&
+     rowsource->query->uses_bnode_keys) {
+    rasqal_row* copy = rasqal_new_row_from_row_deep(row);
+    if(copy)
+      rasqal_row_set_rowsource(copy, row->rowsource);
+    rasqal_free_row(row);
+    row = copy;
+  }
+  if(row && (rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SUBQUERY))
+    rasqal_row_clear_bnodes(row);
   if(!row) {
     if(rowsource) {
       rowsource->finished = 1;
@@ -582,6 +593,12 @@ rasqal_rowsource_read_all_rows(rasqal_rowsource *rowsource)
   }
 
   done:
+  if(seq && rowsource->handler->read_all_rows &&
+     (rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SUBQUERY)) {
+    int i;
+    for(i = 0; i < raptor_sequence_size(seq); i++)
+      rasqal_row_clear_bnodes((rasqal_row*)raptor_sequence_get_at(seq, i));
+  }
   /* The read_row loop has already cached its rows individually. */
   if(seq && rowsource->handler->read_all_rows &&
      (rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SAVE_ROWS)) {

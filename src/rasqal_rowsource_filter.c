@@ -121,6 +121,7 @@ rasqal_filter_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 
   while(1) {
     rasqal_literal* result;
+    rasqal_row* saved_row = query->evaluation_row;
     int bresult = 1;
     int error = 0;
 
@@ -148,8 +149,10 @@ rasqal_filter_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
       rasqal_row_bind_variables(row, query->vars_table);
     }
     
+    query->evaluation_row = row;
     result = rasqal_rowsource_evaluate_expression(rowsource, con->expr, NULL,
                                                   &error);
+    query->evaluation_row = saved_row;
 #ifdef RASQAL_DEBUG
     if(rasqal_get_debug_level() >= 2) {
       RASQAL_DEBUG1("filter expression result: ");

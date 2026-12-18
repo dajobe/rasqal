@@ -565,6 +565,8 @@ rasqal_algebra_node_to_rowsource(rasqal_engine_algebra_data* execution_data,
 
   if(!rs)
     *error_p = RASQAL_ENGINE_FAILED;
+  else if(node->is_subquery_result)
+    rs->flags |= RASQAL_ROWSOURCE_FLAGS_SUBQUERY;
   
   return rs;
 }

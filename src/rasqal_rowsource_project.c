@@ -155,6 +155,7 @@ rasqal_project_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
   if(row) {
     int i;
     rasqal_query *query = rowsource->query;
+    rasqal_row* saved_row = query->evaluation_row;
 
     nrow = rasqal_new_row_for_size(rowsource->world, rowsource->size);
     if(!nrow) {
@@ -178,6 +179,8 @@ rasqal_project_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 
     /* SELECT expressions extend the same solution from left to right.
      * Save stale values once so later expressions see earlier aliases. */
+    rasqal_row_share_bnodes(nrow, row);
+    query->evaluation_row = nrow;
     rasqal_rowsource_save_variables(rowsource);
     for(i = 0; i < rowsource->size; i++) {
       int offset = con->projection[i];
@@ -206,6 +209,7 @@ rasqal_project_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
     }
 
     rasqal_rowsource_restore_variables(rowsource);
+    query->evaluation_row = saved_row;
     rasqal_free_row(row);
     row = nrow;
   }

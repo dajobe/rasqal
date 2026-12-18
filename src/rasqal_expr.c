@@ -1673,6 +1673,7 @@ rasqal_expression_is_constant(rasqal_expression* e)
       result = 1;
       break;
       
+    case RASQAL_EXPR_BNODE:
     case RASQAL_EXPR_RAND:
       /* Never a constant */
       result = 0;
@@ -1748,7 +1749,6 @@ rasqal_expression_is_constant(rasqal_expression* e)
     case RASQAL_EXPR_MAX:
     case RASQAL_EXPR_URI:
     case RASQAL_EXPR_IRI:
-    case RASQAL_EXPR_BNODE:
     case RASQAL_EXPR_SAMPLE:
     case RASQAL_EXPR_ISNUMERIC:
     case RASQAL_EXPR_YEAR:
@@ -1777,7 +1777,6 @@ rasqal_expression_is_constant(rasqal_expression* e)
     case RASQAL_EXPR_SHA512:
     case RASQAL_EXPR_UUID:
     case RASQAL_EXPR_STRUUID:
-      /* arg1 is optional for RASQAL_EXPR_BNODE and result is always constant */
       result = (e->arg1) ? rasqal_expression_is_constant(e->arg1) : 1;
       break;
 
@@ -1930,6 +1929,7 @@ rasqal_expression_copy_expression_sequence(raptor_sequence* exprs_seq)
 /**
  * rasqal_expression_sequence_evaluate:
  * @query: query
+ * @row: current solution
  * @exprs_seq: sequence of #rasqal_expression to evaluate
  * @ignore_errors: non-0 to ignore errors in evaluation
  * @error_p: OUT: pointer to error flag (or NULL)
@@ -1948,6 +1948,7 @@ rasqal_expression_copy_expression_sequence(raptor_sequence* exprs_seq)
  */
 raptor_sequence*
 rasqal_expression_sequence_evaluate(rasqal_query* query,
+                                    rasqal_row* row,
                                     raptor_sequence* exprs_seq,
                                     int ignore_errors,
                                     int* error_p)
@@ -1976,9 +1977,12 @@ rasqal_expression_sequence_evaluate(rasqal_query* query,
     rasqal_expression* e;
     rasqal_literal *l;
     int error = 0;
+    rasqal_row* saved_row = query->evaluation_row;
     
     e = (rasqal_expression*)raptor_sequence_get_at(exprs_seq, i);
+    query->evaluation_row = row;
     l = rasqal_expression_evaluate2(e, query->eval_context, &error);
+    query->evaluation_row = saved_row;
     if(error) {
       if(ignore_errors)
         continue;

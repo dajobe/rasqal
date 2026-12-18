@@ -5177,6 +5177,7 @@ BuiltInCall: STR '(' Expression ')'
 }
 | BNODE '(' Expression ')'
 {
+  rq->uses_bnode_keys = 1;
   $$ = rasqal_new_1op_expression(rq->world, 
                                  RASQAL_EXPR_BNODE, $3);
   if(!$$)

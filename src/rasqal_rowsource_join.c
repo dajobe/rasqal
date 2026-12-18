@@ -335,6 +335,9 @@ rasqal_join_rowsource_build_merged_row(rasqal_rowsource* rowsource,
   }
 
   rasqal_row_set_rowsource(row, rowsource);
+  /* An unmatched OPTIONAL returns the original left solution. */
+  if(!right_row)
+    rasqal_row_share_bnodes(row, con->left_row);
 
 #ifdef RASQAL_DEBUG
   if(rasqal_get_debug_level() >= 2) {
@@ -446,10 +449,13 @@ rasqal_join_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 
     if(con->expr) {
       rasqal_literal *result;
+      rasqal_row* saved_row = query->evaluation_row;
+      rasqal_row candidate = { 0 };
       int error = 0;
 
       /* Avoid allocating a result row for candidates the filter rejects. */
       rasqal_join_rowsource_bind_columns(rowsource, con, right_row, NULL);
+      query->evaluation_row = &candidate;
 
       /* Use scope-aware evaluation if scope is available */
       if(con->evaluation_scope) {
@@ -474,6 +480,8 @@ rasqal_join_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
         result = rasqal_rowsource_evaluate_expression(rowsource, con->expr,
                                                       NULL, &error);
       }
+      query->evaluation_row = saved_row;
+      rasqal_row_clear_bnodes(&candidate);
 #ifdef RASQAL_DEBUG
       if(rasqal_get_debug_level() >= 2) {
         RASQAL_DEBUG1("join expression result: ");

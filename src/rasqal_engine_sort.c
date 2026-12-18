@@ -235,9 +235,12 @@ rasqal_engine_rowsort_calculate_order_values(rasqal_query* query,
     rasqal_expression* e;
     rasqal_literal *l;
     int error = 0;
+    rasqal_row* saved_row = query->evaluation_row;
     
     e = (rasqal_expression*)raptor_sequence_get_at(order_seq, i);
+    query->evaluation_row = row;
     l = rasqal_expression_evaluate2(e, query->eval_context, &error);
+    query->evaluation_row = saved_row;
 
     if(row->order_values[i])
       rasqal_free_literal(row->order_values[i]);

@@ -238,6 +238,7 @@ rasqal_graph_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
     } else {
       rasqal_row_set_rowsource(nrow, rowsource);
       nrow->offset = row->offset;
+      rasqal_row_share_bnodes(nrow, row);
       
       /* Put GRAPH variable value (or NULL) first in result row */
       nrow->values[0] = rasqal_new_literal_from_literal(con->var->value);

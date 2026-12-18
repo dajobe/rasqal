@@ -479,37 +479,28 @@ rasqal_expression_evaluate_sameterm(rasqal_expression *e,
 {
   rasqal_world* world = eval_context->world;
   rasqal_literal* l1;
-  rasqal_literal* l2;
-  int b;
+  rasqal_literal* l2 = NULL;
+  rasqal_literal* result = NULL;
 
+  /* Evaluate each operand once, including calls that allocate fresh nodes. */
   l1 = rasqal_expression_evaluate2(e->arg1, eval_context, error_p);
-  if((error_p && *error_p) || !l1)
-    goto failed;
-  
+  if(error_p && *error_p)
+    goto tidy;
   l2 = rasqal_expression_evaluate2(e->arg2, eval_context, error_p);
-  if((error_p && *error_p) || !l2)
-    goto failed;
+  if(error_p && *error_p)
+    goto tidy;
 
-  b = rasqal_literal_same_term(l1, l2);
-#ifdef RASQAL_DEBUG
-  if(rasqal_get_debug_level() >= 3) {
-    RASQAL_DEBUG2("rasqal_literal_same_term() returned: %d\n", b);
-  }
-#endif
+  if(!rasqal_normalize_unbound_literal(l1) || !rasqal_normalize_unbound_literal(l2))
+    result = rasqal_new_boolean_literal(world, 0);
+  else
+    result = rasqal_new_boolean_literal(world, rasqal_literal_same_term(l1, l2));
 
-  rasqal_free_literal(l1);
-  rasqal_free_literal(l2);
-
-  return rasqal_new_boolean_literal(world, b);
-
-  failed:
-  if(error_p)
-    *error_p = 1;
-  
+  tidy:
   if(l1)
     rasqal_free_literal(l1);
-
-  return NULL;
+  if(l2)
+    rasqal_free_literal(l2);
+  return result;
 }
 
 
@@ -881,37 +872,55 @@ rasqal_expression_evaluate_bnode_constructor(rasqal_expression *e,
                                              int *error_p)
 {
   rasqal_world* world = eval_context->world;
-  rasqal_literal *l1 = NULL;
-  unsigned char *new_s = NULL;
+  rasqal_row* row = eval_context->query ? eval_context->query->evaluation_row : NULL;
+  rasqal_literal* l1 = NULL;
+  rasqal_literal* node;
+  const unsigned char* s = NULL;
+  unsigned char* id;
+  size_t len = 0;
+  rasqal_bnode_binding* binding;
 
   if(e->arg1) {
-    const unsigned char *s;
-    size_t len;
-    
     l1 = rasqal_expression_evaluate2(e->arg1, eval_context, error_p);
     if((error_p && *error_p) || !l1)
       goto failed;
-    
+
     s = rasqal_literal_as_counted_string(l1, &len, eval_context->flags,
                                          error_p);
-    if(error_p && *error_p)
+    if(!s || (error_p && *error_p))
       goto failed;
 
-    new_s = RASQAL_MALLOC(unsigned char*, len + 1);
-    if(!new_s)
-      goto failed;
-
-    memcpy(RASQAL_GOOD_CAST(char*, new_s), s, len + 1);
-
-    rasqal_free_literal(l1);
-  } else {
-    new_s = rasqal_world_generate_bnodeid(world, NULL);
-    if(!new_s)
-      goto failed;
+    for(binding = row ? row->bnodes : NULL; binding; binding = binding->next) {
+      if(binding->length == len && !memcmp(binding->key, s, len)) {
+        rasqal_free_literal(l1);
+        return rasqal_new_literal_from_literal(binding->node);
+      }
+    }
   }
 
-  /* after this new_s is owned by the result */
-  return rasqal_new_simple_literal(world, RASQAL_LITERAL_BLANK, new_s);
+  id = rasqal_world_generate_bnodeid(world, NULL);
+  if(!id)
+    goto failed;
+  node = rasqal_new_simple_literal(world, RASQAL_LITERAL_BLANK, id);
+  if(!node)
+    goto failed;
+
+  if(row && s) {
+    binding = RASQAL_MALLOC(rasqal_bnode_binding*, sizeof(*binding) + len);
+    if(!binding) {
+      rasqal_free_literal(node);
+      goto failed;
+    }
+    memcpy(binding->key, s, len);
+    binding->usage = 1;
+    binding->length = len;
+    binding->node = rasqal_new_literal_from_literal(node);
+    binding->next = row->bnodes;
+    row->bnodes = binding;
+  }
+  if(l1)
+    rasqal_free_literal(l1);
+  return node;
 
   failed:
   if(error_p)
@@ -1687,24 +1696,6 @@ rasqal_expression_evaluate2(rasqal_expression* e,
       break;
       
     case RASQAL_EXPR_SAMETERM:
-      /* Normalize unbound => FALSE */
-      l1 = rasqal_expression_evaluate2(e->arg1, eval_context, error_p);
-      if(error_p && *error_p)
-        goto failed;
-      l2 = rasqal_expression_evaluate2(e->arg2, eval_context, error_p);
-      if(error_p && *error_p) {
-        if(l1)
-          rasqal_free_literal(l1);
-        goto failed;
-      }
-      l1 = rasqal_normalize_unbound_literal(l1);
-      l2 = rasqal_normalize_unbound_literal(l2);
-      if(!l1 || !l2) {
-        if(l1) rasqal_free_literal(l1);
-        if(l2) rasqal_free_literal(l2);
-        result = rasqal_new_boolean_literal(world, 0);
-        break;
-      }
       result = rasqal_expression_evaluate_sameterm(e, eval_context, error_p);
       break;
       
