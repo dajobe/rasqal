@@ -929,7 +929,10 @@ def run_single_test(
         test_result_summary["query"] = f"roqet query execution for {config.name}"
 
         # Handle different test types
-        if config.test_type == TestType.QUERY_EVALUATION_TEST.value:
+        if config.test_type in (
+            TestType.QUERY_EVALUATION_TEST.value,
+            TestType.CSV_RESULT_FORMAT_TEST.value,
+        ):
             # Use the component-based result comparison
             from .result_comparer import ResultComparer
 
@@ -1283,9 +1286,9 @@ Examples:
             # 2. Handle different test types
             if config.test_type in (
                 TestType.QUERY_EVALUATION_TEST.value,
+                TestType.CSV_RESULT_FORMAT_TEST.value,
                 "http://ns.librdf.org/2009/test-manifest#XFailTest",
             ):
-                # Use the component-based result comparison for both regular and XFail tests
                 from .result_comparer import ResultComparer
 
                 comparer = ResultComparer(self.args.use_rasqal_compare)

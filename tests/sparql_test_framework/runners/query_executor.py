@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import List, Optional, Dict, Any
 
 from ..config import TestConfig
+from ..test_types import TestType
 from .rdf_results import RDF_FORMATS, rdf_rows, triples
 from ..utils import run_command, find_tool
 
@@ -257,6 +258,8 @@ class QueryExecutor:
 
     def _determine_result_format(self, config: TestConfig) -> str:
         """Determine the appropriate result format based on expected result file."""
+        if config.test_type == TestType.CSV_RESULT_FORMAT_TEST.value:
+            return "csv"
         if not config.result_file or not config.result_file.exists():
             return "csv"  # Default format
 

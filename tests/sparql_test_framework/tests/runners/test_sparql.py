@@ -35,6 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from test_base import SparqlTestFrameworkTestBase
 from sparql_test_framework.config import TestConfig
 from sparql_test_framework.runners import SparqlTestRunner
+from sparql_test_framework.runners.sparql import run_single_test
 from sparql_test_framework.manifest import ManifestParser
 from sparql_test_framework.runners.query_executor import QueryExecutor, QueryResult
 from sparql_test_framework.runners.rdf_results import rdf_rows, same_bindings
@@ -43,6 +44,56 @@ from sparql_test_framework.test_types import Namespaces, TestResult, TestType
 
 class TestSparqlTestRunner(SparqlTestFrameworkTestBase):
     """Test the SparqlTestRunner class."""
+
+    def test_csv_manifest_results(self):
+        root = Path(__file__).resolve().parents[3] / "sparql/sparql11-test-suite/csv-tsv-res"
+        configs = ManifestParser(root / "manifest.ttl").get_tests(root)
+        csv_tests = [
+            config for config in configs
+            if config.test_type == TestType.CSV_RESULT_FORMAT_TEST.value
+        ]
+        self.assertEqual(len(csv_tests), 3)
+        runner = SparqlTestRunner()
+        runner.args = SimpleNamespace(use_rasqal_compare=False)
+        runner.setup_components()
+        for config in csv_tests:
+            with self.subTest(name=config.name):
+                summary = runner.run_single_test_with_components(config)
+                self.assertTrue(summary["is_success"], summary)
+
+    def test_csv_result_comparison(self):
+        runner = SparqlTestRunner()
+        runner.args = SimpleNamespace(use_rasqal_compare=False)
+        runner.setup_components()
+        actual = 'x,y\r\n_:a,"one,two"\r\n_:b,_:a\r\n'
+        result = QueryResult(actual, "bindings", format="csv")
+        expected = 'x,y\n_:u,"one,two"\n_:v,_:u\n'
+        with TemporaryDirectory() as directory:
+            query = Path(directory) / "query.rq"
+            path = query.with_suffix(".csv")
+            config = TestConfig(
+                "csv", query.as_uri(), query, TestResult.PASSED,
+                test_type=TestType.CSV_RESULT_FORMAT_TEST.value, result_file=path,
+            )
+            for content, matches in [
+                (expected, True),
+                ("{garbage}", False),
+                (expected.replace("x,y", "y,x"), False),
+                (expected.replace("one,two", "wrong"), False),
+                (expected + "_:v,_:u\n", False),
+                (expected.replace("_:v,_:u", "_:u,_:v"), False),
+                (expected.replace("_:v", "_:u"), False),
+                (expected.replace("_:v,_:u", "_:v,_:w"), False),
+            ]:
+                with self.subTest(content=content):
+                    path.write_text(content)
+                    self.assertEqual(runner.query_executor._determine_result_format(config), "csv")
+                    with patch.object(QueryExecutor, "execute_query", return_value=result):
+                        for summary in (
+                            run_single_test(config, 0),
+                            runner.run_single_test_with_components(config),
+                        ):
+                            self.assertEqual(summary["is_success"], matches, summary)
 
     def test_construct_boolean_lexical_form(self):
         runner = SparqlTestRunner()

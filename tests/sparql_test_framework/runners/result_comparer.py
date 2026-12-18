@@ -21,14 +21,27 @@ complete terms and further detail along with the license texts for
 the licenses in COPYING.LIB, COPYING and LICENSE-2.0.txt respectively.
 """
 
+import csv
+import io
 import json
 import logging
 from pathlib import Path
 from typing import Optional
 
 from ..config import TestConfig
+from ..test_types import TestType
 from .rdf_results import RDF_FORMATS, equivalent, json_rows, rdf_rows, same_bindings, triples
 from ..utils import run_command, find_tool
+
+
+def csv_rows(content: str):
+    """Keep header and record order for the ordered CSV format tests."""
+    records = csv.reader(io.StringIO(content, newline=""), strict=True)
+    header = next(records, None)
+    if not header:
+        raise ValueError("Missing CSV header")
+    rows = [tuple(row) for row in records]
+    return header, rows, True
 
 
 class ComparisonResult:
@@ -79,6 +92,12 @@ class ResultComparer:
             if result_type == "graph":
                 return self.compare_graph_results(actual, expected, config)
             elif result_type == "bindings":
+                if config.test_type == TestType.CSV_RESULT_FORMAT_TEST.value:
+                    match = same_bindings(csv_rows(actual), csv_rows(expected))
+                    return ComparisonResult(
+                        match, None if match else self._generate_simple_diff(actual, expected),
+                        comparison_method="csv",
+                    )
                 path = config.result_file
                 if path and path.suffix in RDF_FORMATS:
                     match = same_bindings(rdf_rows(actual), rdf_rows(expected, path))
