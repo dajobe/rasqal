@@ -129,6 +129,32 @@ class TestResultComparer(unittest.TestCase):
             )
             self.assertFalse(result.is_match)
 
+    def test_srx_literal_language_tags(self):
+        def document(value, language=None):
+            attr = f' xml:lang="{language}"' if language else ""
+            return (
+                '<sparql xmlns="http://www.w3.org/2005/sparql-results#">'
+                '<head><variable name="x"/></head>'
+                '<results><result><binding name="x">'
+                f'<literal{attr}>{value}</literal>'
+                '</binding></result></results></sparql>'
+            )
+
+        self.mock_config.result_file = Path("result.srx")
+        actual = document("Cat", "en-GB")
+        for expected, matches in (
+            (document("Cat", "EN-gb"), True),
+            (document("cat", "en-GB"), False),
+            (document("Cat", "en-US"), False),
+            (document("Cat"), False),
+        ):
+            with self.subTest(expected=expected):
+                result = self.comparer.compare_results(
+                    actual, expected, "bindings", self.mock_config
+                )
+                self.assertIsNone(result.error_message)
+                self.assertEqual(result.is_match, matches)
+
     def test_srx_blank_node_mapping(self):
         def document(rows, term="literal"):
             results = "".join(

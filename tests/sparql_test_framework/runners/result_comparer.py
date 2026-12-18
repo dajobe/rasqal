@@ -449,6 +449,12 @@ class ResultComparer:
                 if "xmlns" in elem.attrib:
                     del elem.attrib["xmlns"]
 
+            # RDF language tags are case-insensitive. Keep literal text intact.
+            xml_lang = "{http://www.w3.org/XML/1998/namespace}lang"
+            for literal in root.iter(ns + "literal"):
+                if xml_lang in literal.attrib:
+                    literal.attrib[xml_lang] = literal.attrib[xml_lang].lower()
+
             # Sort variables in the header for consistent comparison
             head_elem = root.find(".//{http://www.w3.org/2005/sparql-results#}head")
             if head_elem is not None:
