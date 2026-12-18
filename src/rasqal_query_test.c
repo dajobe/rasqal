@@ -143,6 +143,73 @@ test_expression_binding(rasqal_world* world)
 
 
 static int
+test_scoped_expression_error(rasqal_world* world)
+{
+  rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+  rasqal_rowsource* rs = NULL;
+  rasqal_variable_lookup_context scope = { 0 };
+  rasqal_literal* result;
+  rasqal_variable *v, *x, *bad;
+  rasqal_literal* stale;
+  int error = 0;
+  int scoped;
+  int rc = 1;
+
+  if(!query)
+    return 1;
+  if(rasqal_query_prepare(query, (const unsigned char*)
+                          "SELECT (?x + 1 AS ?y) "
+                          "(COALESCE(?x, \"a\") + 1 AS ?bad) WHERE {}", NULL))
+    goto tidy;
+  v = rasqal_variables_table_get_by_name(query->vars_table,
+      RASQAL_VARIABLE_TYPE_NORMAL, (const unsigned char*)"y");
+  x = rasqal_variables_table_get_by_name(query->vars_table,
+      RASQAL_VARIABLE_TYPE_NORMAL, (const unsigned char*)"x");
+  bad = rasqal_variables_table_get_by_name(query->vars_table,
+      RASQAL_VARIABLE_TYPE_NORMAL, (const unsigned char*)"bad");
+  rs = rasqal_new_empty_rowsource(world, query);
+  if(!rs || !x || !v || !v->expression || !bad || !bad->expression ||
+     rasqal_rowsource_prepare_expression(rs, rs, v->expression) ||
+     rasqal_rowsource_prepare_expression(rs, rs, bad->expression))
+    goto tidy;
+  stale = rasqal_new_integer_literal(world, RASQAL_LITERAL_INTEGER, 9);
+  if(!stale)
+    goto tidy;
+  rasqal_variable_set_value(x, stale);
+  scope.query = query;
+  scope.rowsource = rs;
+  /* Both paths return NULL for an unbound operand and a type error.
+   * Only adding a string to an integer sets the error flag. */
+  for(scoped = 0; scoped <= 1; scoped++) {
+    int expect_error;
+    for(expect_error = 0; expect_error <= 1; expect_error++) {
+      rasqal_expression* expr = expect_error ? bad->expression : v->expression;
+      error = 0;
+      result = rasqal_rowsource_evaluate_expression(rs, expr,
+                                                    scoped ? &scope : NULL,
+                                                    &error);
+      if(result || (error != 0) != expect_error || x->value != stale) {
+        fprintf(stderr, "Unexpected result for %s %s expression\n",
+                scoped ? "scoped" : "ordinary",
+                expect_error ? "type error" : "unbound");
+        if(result)
+          rasqal_free_literal(result);
+        goto tidy;
+      }
+    }
+  }
+
+  rc = 0;
+
+  tidy:
+  if(rs)
+    rasqal_free_rowsource(rs);
+  rasqal_free_query(query);
+  return rc;
+}
+
+
+static int
 test_null_variable_lookup(void)
 {
   rasqal_graph_pattern gp = { 0 };
@@ -424,6 +491,12 @@ main(int argc, char **argv) {
 
   if(test_expression_binding(world)) {
     fprintf(stderr, "%s: initial expression binding test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_scoped_expression_error(world)) {
+    fprintf(stderr, "%s: scoped expression error test failed\n", program);
     rc = 1;
     goto tidy;
   }

@@ -560,63 +560,49 @@ rasqal_expression_resolve_variables_with_scope(rasqal_expression* expr,
  * @expr: expression to evaluate
  * @eval_context: evaluation context
  * @scope_context: scope context for variable resolution
+ * @error_p: required pointer to the error flag, initially zero
  *
  * Evaluate an expression with scope-aware variable resolution.
  *
- * Return value: evaluation result (caller owns) or NULL on failure
+ * Return value: a literal owned by the caller, or NULL for an unbound
+ * result or failure.  Only failure sets @error_p to a nonzero value.
  */
 rasqal_literal*
 rasqal_expression_evaluate_with_scope(rasqal_expression* expr,
                                       rasqal_evaluation_context* eval_context,
-                                      rasqal_variable_lookup_context* scope_context)
+                                      rasqal_variable_lookup_context* scope_context,
+                                      int* error_p)
 {
   rasqal_literal* result = NULL;
-  int error = 0;
-  rasqal_expression* scope_expr;
+  rasqal_expression* scope_expr = NULL;
 
+  RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(error_p, intp, NULL);
+  *error_p = 1;
   if(!expr || !eval_context || !scope_context)
-    return NULL;
+    goto tidy;
 
   RASQAL_DEBUG2("Evaluating expression with scope-aware variable resolution (type: %d)\n", expr->op);
 
-  /* Special handling for EXISTS expressions to avoid recursion */
-  if(expr->op == RASQAL_EXPR_EXISTS || expr->op == RASQAL_EXPR_NOT_EXISTS) {
-    RASQAL_DEBUG1("EXISTS expression detected, skipping scope-aware evaluation to avoid recursion\n");
-    /* For EXISTS expressions, skip scope-aware preprocessing and evaluate directly */
-    return rasqal_expression_evaluate2(expr, eval_context, &error);
+  /* EXISTS evaluates its own graph pattern.  Resolving it here recurses. */
+  if(expr->op != RASQAL_EXPR_EXISTS && expr->op != RASQAL_EXPR_NOT_EXISTS) {
+    scope_expr = rasqal_new_expression_from_expression(expr);
+    if(!scope_expr)
+      goto tidy;
+    if(rasqal_expression_resolve_variables_with_scope(scope_expr, scope_context))
+      goto tidy;
   }
 
-  /* For scope-aware evaluation, we need to pre-resolve variables in the expression
-     according to scope rules before evaluation */
+  *error_p = 0;
+  result = rasqal_expression_evaluate2(scope_expr ? scope_expr : expr,
+                                       eval_context, error_p);
 
-  /* Copy the expression to avoid modifying the original */
-  scope_expr = rasqal_new_expression_from_expression(expr);
-  if(!scope_expr) {
-    RASQAL_DEBUG1("Failed to copy expression for scope-aware evaluation\n");
-    return NULL;
-  }
-
-  /* Resolve variables in the copied expression using scope-aware lookup */
-  if(!rasqal_expression_resolve_variables_with_scope(scope_expr, scope_context)) {
-    RASQAL_DEBUG1("Variables resolved successfully, evaluating expression\n");
-
-    /* Evaluate the expression with resolved variables */
-    result = rasqal_expression_evaluate2(scope_expr, eval_context, &error);
-
-    if(error) {
-      RASQAL_DEBUG2("Expression evaluation failed with error: %d\n", error);
-      if(result)
-        rasqal_free_literal(result);
-      result = NULL;
-    }
-  } else {
-    RASQAL_DEBUG1("Variable resolution failed - cannot evaluate expression\n");
+  tidy:
+  if(scope_expr)
+    rasqal_free_expression(scope_expr);
+  if(*error_p && result) {
+    rasqal_free_literal(result);
     result = NULL;
   }
-
-  /* Clean up the copied expression */
-  rasqal_free_expression(scope_expr);
-
   return result;
 }
 
@@ -1557,12 +1543,16 @@ static int test_scope_aware_expression_evaluation(rasqal_world* world, rasqal_qu
         if(var_literal) {
           expr = rasqal_new_literal_expression(world, var_literal);
           if(expr) {
-            result = rasqal_expression_evaluate_with_scope(expr, eval_context, &scope_context);
-            if(result) {
-              printf("PASS: Scope-aware expression evaluation for variable reference\n");
-              rasqal_free_literal(result);
+            int error = 0;
+            result = rasqal_expression_evaluate_with_scope(expr, eval_context,
+                                                           &scope_context, &error);
+            if(result || error) {
+              fprintf(stderr, "FAIL: Expected an unbound variable without error\n");
+              failures++;
+              if(result)
+                rasqal_free_literal(result);
             } else {
-              printf("PASS: Scope-aware expression evaluation returned NULL (expected for GROUP scope)\n");
+              printf("PASS: Scoped variable is unbound without error\n");
             }
             rasqal_free_expression(expr); /* This will also free var_literal and test_var_copy */
           } else {

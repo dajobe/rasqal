@@ -616,7 +616,7 @@ int rasqal_rowsource_get_variable_offset_by_name_with_scope(rasqal_rowsource* ro
 
 /* Expression Variable Resolution with Scope */
 int rasqal_expression_resolve_variables_with_scope(rasqal_expression* expr, rasqal_variable_lookup_context* context);
-rasqal_literal* rasqal_expression_evaluate_with_scope(rasqal_expression* expr, rasqal_evaluation_context* eval_context, rasqal_variable_lookup_context* scope_context);
+rasqal_literal* rasqal_expression_evaluate_with_scope(rasqal_expression* expr, rasqal_evaluation_context* eval_context, rasqal_variable_lookup_context* scope_context, int* error_p);
 
 /* Scope Boundary and Access Control Functions */
 int rasqal_validate_scope_boundaries(rasqal_query_scope* scope, rasqal_variable* variable);

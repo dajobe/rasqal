@@ -135,7 +135,8 @@ rasqal_join_rowsource_init(rasqal_rowsource* rowsource, void *user_data)
       }
       scope_context.binding_precedence = RASQAL_VAR_PRECEDENCE_LOCAL_FIRST;
 
-      result = rasqal_expression_evaluate_with_scope(con->expr, query->eval_context, &scope_context);
+      result = rasqal_expression_evaluate_with_scope(con->expr, query->eval_context,
+                                                      &scope_context, &error);
     } else {
       result = rasqal_expression_evaluate2(con->expr, query->eval_context, &error);
     }
@@ -681,12 +682,15 @@ const char* const join_2_data_3x2_rows[] =
 typedef struct {
   rasqal_join_type join_type;
   int expected;
+  int constant_error;
 } join_test_config_type;
 
-#define JOIN_TESTS_COUNT 2
+#define JOIN_TESTS_COUNT 4
 const join_test_config_type join_test_config[JOIN_TESTS_COUNT] = { 
-  { RASQAL_JOIN_TYPE_NATURAL, 2 },
-  { RASQAL_JOIN_TYPE_LEFT, 3 },
+  { RASQAL_JOIN_TYPE_NATURAL, 2, 0 },
+  { RASQAL_JOIN_TYPE_LEFT, 3, 0 },
+  { RASQAL_JOIN_TYPE_NATURAL, 0, 1 },
+  { RASQAL_JOIN_TYPE_LEFT, 3, 1 },
 };
 
 
@@ -723,6 +727,8 @@ main(int argc, char *argv[])
   for(test_count = 0; test_count < JOIN_TESTS_COUNT; test_count++) {
     rasqal_join_type join_type = join_test_config[test_count].join_type;
     int expected_count = join_test_config[test_count].expected;
+    rasqal_query_scope scope = { 0 };
+    rasqal_expression* condition = NULL;
     int vars_count;
 
     fprintf(stderr, "%s: test #%d  join type %d\n", program, test_count,
@@ -770,15 +776,47 @@ main(int argc, char *argv[])
     /* vars_seq and seq are now owned by right_rs */
     vars_seq = seq = NULL;
 
+    /* A constant evaluation error rejects every candidate.  A left
+     * join must still emit each left row with no right bindings. */
+    if(join_test_config[test_count].constant_error) {
+      rasqal_literal* result;
+      rasqal_variable_lookup_context context = { 0 };
+      int error = 0;
+
+      condition = rasqal_new_2op_expression(world, RASQAL_EXPR_SLASH,
+          rasqal_new_literal_expression(world,
+              rasqal_new_integer_literal(world, RASQAL_LITERAL_INTEGER, 1)),
+          rasqal_new_literal_expression(world,
+              rasqal_new_integer_literal(world, RASQAL_LITERAL_INTEGER, 0)));
+      if(!condition) {
+        failures++;
+        goto tidy;
+      }
+      context.query = query;
+      context.current_scope = context.search_scope = &scope;
+      result = rasqal_expression_evaluate_with_scope(condition,
+                    query->eval_context, &context, &error);
+      if(result || !error) {
+        fprintf(stderr, "%s: expected a division by zero error\n", program);
+        if(result)
+          rasqal_free_literal(result);
+        rasqal_free_expression(condition);
+        failures++;
+        goto tidy;
+      }
+    }
     rowsource = rasqal_new_join_rowsource(world, query, left_rs, right_rs,
-                                          join_type, NULL, NULL);
+                                          join_type, condition,
+                                          condition ? &scope : NULL);
+    if(condition)
+      rasqal_free_expression(condition);
+    /* The constructor consumes both inputs even on failure. */
+    left_rs = right_rs = NULL;
     if(!rowsource) {
       fprintf(stderr, "%s: failed to create join rowsource\n", program);
       failures++;
       goto tidy;
     }
-    /* left_rs and right_rs are now owned by rowsource */
-    left_rs = right_rs = NULL;
 
     seq = rasqal_rowsource_read_all_rows(rowsource);
     if(!seq) {
@@ -795,6 +833,17 @@ main(int argc, char *argv[])
               program, count, expected_count);
       failures++;
       goto tidy;
+    }
+
+    if(join_test_config[test_count].constant_error) {
+      for(i = 0; i < count; i++) {
+        rasqal_row* row = (rasqal_row*)raptor_sequence_get_at(seq, i);
+        if(row->size != expected_size || row->values[2] || row->values[3]) {
+          fprintf(stderr, "%s: unexpected right binding on row %d\n", program, i);
+          failures++;
+          goto tidy;
+        }
+      }
     }
 
     size = rasqal_rowsource_get_size(rowsource);

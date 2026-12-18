@@ -234,9 +234,10 @@ rasqal_rowsource_evaluate_expression(rasqal_rowsource* rowsource,
   rasqal_evaluation_context* context = rowsource->query->eval_context;
   rasqal_literal* result;
 
+  RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(error_p, intp, NULL);
   rasqal_rowsource_save_variables(rowsource);
   if(scope)
-    result = rasqal_expression_evaluate_with_scope(expr, context, scope);
+    result = rasqal_expression_evaluate_with_scope(expr, context, scope, error_p);
   else
     result = rasqal_expression_evaluate2(expr, context, error_p);
   rasqal_rowsource_restore_variables(rowsource);
