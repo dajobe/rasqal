@@ -204,6 +204,38 @@ class TestSparqlTestRunner(SparqlTestFrameworkTestBase):
                 summary = runner.run_single_test_with_components(config)
                 self.assertTrue(summary["is_success"], summary)
 
+    def test_tsv_string_comparison(self):
+        from sparql_test_framework.runners.result_comparer import ResultComparer
+
+        comparer = ResultComparer()
+        config = SimpleNamespace(result_file=Path("result.tsv"), test_type=None)
+        suffix = "^^<http://www.w3.org/2001/XMLSchema#string>"
+        escaped = r'"a\"b\\c\t\n"'
+        for left, right, match in [
+            ('"foo"', '"foo"' + suffix, True),
+            ('""', '""' + suffix, True),
+            (escaped, escaped + suffix, True),
+            ('"foo"', '"Foo"' + suffix, False),
+            ('"foo"', '"foo"@en', False),
+            ('"1"', '"1"^^<http://www.w3.org/2001/XMLSchema#integer>', False),
+            ('"_:a"' + suffix, "_:a", False),
+            ("1.0e6", "1.0E6", False),
+        ]:
+            for actual, expected in [(left, right), (right, left)]:
+                with self.subTest(actual=actual, expected=expected):
+                    result = comparer.compare_results(
+                        f"?x\n{actual}\n", f"?x\n{expected}\n", "bindings", config
+                    )
+                    self.assertEqual(result.is_match, match)
+                    self.assertEqual(result.comparison_method, "tsv")
+
+        config.result_file = Path("result.csv")
+        result = comparer.compare_results(
+            'x\n"""foo"""\n', f'x\n"""foo""{suffix}"\n', "bindings", config
+        )
+        self.assertEqual(result.comparison_method, "csv")
+        self.assertFalse(result.is_match)
+
     def test_csv_result_comparison(self):
         runner = SparqlTestRunner()
         runner.args = SimpleNamespace(use_rasqal_compare=False)

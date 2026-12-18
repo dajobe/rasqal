@@ -33,7 +33,7 @@ from typing import Optional
 from ..config import TestConfig
 from ..test_types import DIFF_EXIT_DIFFERENT, EXIT_SUCCESS, TestType
 from .rdf_results import (
-    RDF_FORMATS, equivalent, json_boolean, json_rows, rdf_boolean, rdf_rows,
+    RDF_FORMATS, XSD_STRING, equivalent, json_boolean, json_rows, rdf_boolean, rdf_rows,
     same_bindings, triples,
 )
 from .xml_processor import SPARQL_NS
@@ -88,6 +88,15 @@ def expected_boolean(content: str, source: Optional[Path]) -> bool:
     raise ValueError(f"Invalid boolean result: {value!r}")
 
 
+_TSV_STRING = re.compile(r'("(?:[^"\\]|\\.)*")\^\^<' + re.escape(XSD_STRING) + '>')
+
+
+def _tsv_term(field: str) -> str:
+    """Omit an explicit xsd:string datatype without decoding the lexical form."""
+    match = _TSV_STRING.fullmatch(field)
+    return match.group(1) if match else field
+
+
 def tabular_rows(content: str, fmt: str, ordered: bool):
     """Read CSV records or TSV fields, which use RDF quoting rules."""
     stream = io.StringIO(content, newline="")
@@ -111,7 +120,7 @@ def tabular_rows(content: str, fmt: str, ordered: bool):
             row = [""]  # A single unbound variable.
         if len(row) != len(header):
             raise ValueError(f"Wrong field count on {fmt.upper()} line {records.line_num}")
-        rows.append(tuple(row))
+        rows.append(tuple(map(_tsv_term, row)) if fmt == "tsv" else tuple(row))
     return header, rows, ordered
 
 
