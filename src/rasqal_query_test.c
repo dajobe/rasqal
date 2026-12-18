@@ -65,10 +65,8 @@ main(int argc, char **argv) {
 #else
 
 static int
-test_expression_binding(rasqal_world* world)
+check_expression_binding(rasqal_world* world, const char* text, int rows)
 {
-  const unsigned char* text = (const unsigned char*)
-    "SELECT ?y WHERE { FILTER(BOUND(?x)) BIND(COALESCE(?x, 0) AS ?y) }";
   rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
   rasqal_query_results* results = NULL;
   rasqal_literal* value;
@@ -77,7 +75,7 @@ test_expression_binding(rasqal_world* world)
 
   if(!query)
     return 1;
-  if(rasqal_query_prepare(query, text, NULL))
+  if(rasqal_query_prepare(query, (const unsigned char*)text, NULL))
     goto tidy;
   /* Replace the caller's original value before building any rowsources. */
   for(n = 6; n <= 7; n++) {
@@ -91,12 +89,20 @@ test_expression_binding(rasqal_world* world)
     }
   }
   for(n = 0; n < 2; n++) {
+    int i;
     results = rasqal_query_execute(query);
-    if(!results || rasqal_query_results_finished(results))
+    if(!results)
       goto tidy;
-    value = rasqal_query_results_get_binding_value(results, 0);
-    if(!value || !rasqal_literal_as_string(value) ||
-       strcmp((const char*)rasqal_literal_as_string(value), "7"))
+    for(i = 0; i < rows; i++) {
+      if(rasqal_query_results_finished(results))
+        goto tidy;
+      value = rasqal_query_results_get_binding_value(results, 0);
+      if(!value || !rasqal_literal_as_string(value) ||
+         strcmp((const char*)rasqal_literal_as_string(value), "7"))
+        goto tidy;
+      rasqal_query_results_next(results);
+    }
+    if(!rasqal_query_results_finished(results))
       goto tidy;
     rasqal_free_query_results(results);
     results = NULL;
@@ -104,10 +110,35 @@ test_expression_binding(rasqal_world* world)
   rc = 0;
 
   tidy:
+  if(rc)
+    fprintf(stderr, "Unexpected result for caller binding ?x = 7 in %s\n", text);
   if(results)
     rasqal_free_query_results(results);
   rasqal_free_query(query);
   return rc;
+}
+
+
+static int
+test_expression_binding(rasqal_world* world)
+{
+  int failures = 0;
+
+  failures += check_expression_binding(world,
+      "SELECT ?y { FILTER(BOUND(?x)) BIND(COALESCE(?x, 0) AS ?y) }", 1);
+
+  /* The private VALUES column writes to the same query variable that
+   * the caller supplied, but only ?a is exported to the outer query. */
+  failures += check_expression_binding(world,
+      "SELECT ?y { { SELECT ?a { VALUES (?a ?x) { (1 8) (2 9) } } } "
+      "FILTER(?x = 7) BIND(?x AS ?y) }", 2);
+  failures += check_expression_binding(world,
+      "SELECT ?y { { SELECT ?a { VALUES (?a ?x) { (1 8) (2 9) } } } "
+      "OPTIONAL { VALUES ?y { 7 } FILTER(?x = ?y) } }", 2);
+  failures += check_expression_binding(world,
+      "SELECT (?x AS ?y) { { SELECT ?a { VALUES (?a ?x) "
+      "{ (1 8) (2 9) } } } }", 2);
+  return failures;
 }
 
 
