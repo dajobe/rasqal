@@ -1588,12 +1588,10 @@ rasqal_algebra_select_graph_pattern_to_algebra(rasqal_query* query,
   rasqal_algebra_node* where_node;
   rasqal_algebra_node* node;
   rasqal_algebra_aggregate* ae;
-  rasqal_bindings* bindings;
   
   where_gp = rasqal_graph_pattern_get_sub_graph_pattern(gp, 0);
   projection = gp->projection;
   modifier = gp->modifier;
-  bindings = gp->bindings;
 
   where_node = rasqal_algebra_graph_pattern_to_algebra(query, where_gp);
   if(!where_node)
@@ -1620,22 +1618,9 @@ rasqal_algebra_select_graph_pattern_to_algebra(rasqal_query* query,
   if(!node)
     goto fail;
 
-  /* Join trailing VALUES after HAVING, before projecting local bindings. */
-  if(bindings) {
-    rasqal_algebra_node* bindings_node;
-
-    bindings_node = rasqal_algebra_bindings_to_algebra(query, bindings);
-    if(!bindings_node) {
-      rasqal_free_algebra_node(node);
-      goto fail;
-    }
-
-    node = rasqal_new_2op_algebra_node(query,
-                                       RASQAL_ALGEBRA_OPERATOR_JOIN,
-                                       node, bindings_node);
-    if(!node)
-      goto fail;
-  }
+  node = rasqal_algebra_query_add_values(query, node, gp->bindings);
+  if(!node)
+    goto fail;
 
   /* Expand SELECT * for subqueries before adding projection */
   if(projection && projection->wildcard) {
@@ -2526,21 +2511,6 @@ rasqal_algebra_query_to_algebra(rasqal_query* query)
   if(!node)
     return NULL;
 
-  /* FIXME - this does not seem right to be here */
-  if(query->bindings) {
-    rasqal_algebra_node* bindings_node;
-
-    bindings_node = rasqal_algebra_bindings_to_algebra(query, query->bindings);
-    if(!bindings_node) {
-      rasqal_free_algebra_node(node);
-      return NULL;
-    }
-
-    node = rasqal_new_2op_algebra_node(query,
-                                       RASQAL_ALGEBRA_OPERATOR_JOIN,
-                                       node, bindings_node);
-  }
-
   rasqal_algebra_node_visit(query, node, 
                             rasqal_algebra_remove_znodes,
                             &modified);
@@ -2881,6 +2851,29 @@ rasqal_algebra_query_add_aggregation(rasqal_query* query,
     rasqal_free_algebra_node(node);
 
   return NULL;
+}
+
+
+/* Join trailing VALUES after HAVING and before SELECT expressions
+ * (SPARQL 1.1 section 18.2.4.3).  Takes ownership of node. */
+rasqal_algebra_node*
+rasqal_algebra_query_add_values(rasqal_query* query, rasqal_algebra_node* node,
+                                rasqal_bindings* bindings)
+{
+  rasqal_algebra_node* values;
+
+  if(!bindings)
+    return node;
+
+  values = rasqal_algebra_bindings_to_algebra(query, bindings);
+  /* An empty graph pattern is the identity for a join. */
+  if(!values || rasqal_algebra_node_is_empty(node)) {
+    rasqal_free_algebra_node(node);
+    return values;
+  }
+
+  return rasqal_new_2op_algebra_node(query, RASQAL_ALGEBRA_OPERATOR_JOIN,
+                                     node, values);
 }
 
 

@@ -37,5 +37,26 @@ const regression_test tests_57[] = {
     "<http://example.org/graph>\t3\t20\n"
     "<http://example.org/other>\t3\t10\n"
     "<http://example.org/other>\t3\t20\n" },
+  EXPLICIT("trailing VALUES preserves duplicate aggregate results",
+           "(COUNT(*) AS ?n)",
+           "{ ?x ?p ?h } VALUES (?v ?w) { (10 1) (20 2) }",
+           "?n\n3\n3\n"),
+  EXPLICIT("inline VALUES contributes to the aggregate",
+           "(COUNT(*) AS ?n)",
+           "{ ?x ?p ?h VALUES (?v ?w) { (10 1) (20 2) } }",
+           "?n\n6\n"),
+  EXPLICIT("empty trailing VALUES removes the aggregate result",
+           "(COUNT(*) AS ?n)", "{ ?x ?p ?h } VALUES ?v {}",
+           "?n\n"),
+  EXPLICIT("trailing VALUES after HAVING before SELECT expressions",
+           "?x (COUNT(*) AS ?n) (?v + 1 AS ?w)",
+           "{ ?x ?p ?h } GROUP BY ?x HAVING(COUNT(*) > 1) "
+           "ORDER BY ?w VALUES ?v { 2 1 }",
+           "?x\t?n\t?w\n"
+           "<http://example.org/a>\t2\t2\n"
+           "<http://example.org/a>\t2\t3\n"),
+  EXPLICIT("trailing VALUES with empty WHERE", "(?v + 1 AS ?w)",
+           "{} ORDER BY ?w VALUES ?v { 2 1 }",
+           "?w\n2\n3\n"),
   TEST_END
 };

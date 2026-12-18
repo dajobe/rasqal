@@ -174,6 +174,12 @@ main(int argc, char *argv[])
     FAIL;
   }
 
+  node = rasqal_algebra_query_add_values(query, node, query->bindings);
+  if(!node) {
+    fprintf(stderr, "%s: Failed to add trailing VALUES\n", program);
+    FAIL;
+  }
+
   node = rasqal_algebra_query_add_orderby(query, node, query->projection,
                                           query->modifier);
   if(!node) {
