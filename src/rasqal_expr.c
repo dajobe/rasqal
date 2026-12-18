@@ -2243,7 +2243,11 @@ rasqal_expression_compare(rasqal_expression* e1, rasqal_expression* e2,
       if(rc)
         break;
 
-      rc = rasqal_literal_compare(e1->literal, e2->literal, flags, error_p);
+      /* An omitted separator is not an unbound expression. */
+      if(!e1->literal || !e2->literal)
+        rc = (e1->literal != NULL) - (e2->literal != NULL);
+      else
+        rc = rasqal_literal_compare(e1->literal, e2->literal, flags, error_p);
       break;
 
     case RASQAL_EXPR_IN:

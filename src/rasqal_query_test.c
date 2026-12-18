@@ -250,6 +250,60 @@ test_expression_binding(rasqal_world* world)
 
 
 static int
+test_group_concat(rasqal_world* world)
+{
+  static const unsigned char text[] =
+    "SELECT (GROUP_CONCAT(?o; SEPARATOR='::') AS ?multi) "
+    "(GROUP_CONCAT(?o; SEPARATOR='') AS ?empty) "
+    "(GROUP_CONCAT(?o) AS ?default) WHERE { VALUES (?k ?o) { "
+    "(1 ''@en) (1 ''@en) (2 'b'@en) (2 'b'@fr) "
+    "(3 'c'@fr) (3 'c'@fr) (4 'd') (4 'd'@fr) "
+    "} } GROUP BY ?k ORDER BY ?k";
+  static const char* const expected[][4] = {
+    { "::", "", " ", "en" },
+    { "b::b", "bb", "b b", NULL },
+    { "c::c", "cc", "c c", "fr" },
+    { "d::d", "dd", "d d", NULL }
+  };
+  rasqal_query* query = rasqal_new_query(world, "sparql11", NULL);
+  rasqal_query_results* results = NULL;
+  int row, col;
+  int rc = 1;
+
+  if(!query)
+    return 1;
+  if(rasqal_query_prepare(query, text, NULL))
+    goto tidy;
+  results = rasqal_query_execute(query);
+  if(!results)
+    goto tidy;
+  for(row = 0; row < 4; row++) {
+    const char* language = expected[row][3];
+    if(rasqal_query_results_finished(results))
+      goto tidy;
+    for(col = 0; col < 3; col++) {
+      rasqal_literal* value = rasqal_query_results_get_binding_value(results, col);
+      if(!value || !value->string ||
+         strcmp((const char*)value->string, expected[row][col]) ||
+         (language ? (!value->language || strcmp(value->language, language)) :
+                     value->language != NULL)) {
+        fprintf(stderr, "Unexpected GROUP_CONCAT row %d column %d\n", row, col);
+        goto tidy;
+      }
+    }
+    rasqal_query_results_next(results);
+  }
+  rc = !rasqal_query_results_finished(results);
+
+  tidy:
+  if(results)
+    rasqal_free_query_results(results);
+  rasqal_free_query(query);
+  return rc;
+}
+
+
+static int
 test_scoped_expression_error(rasqal_world* world)
 {
   static const rasqal_rowsource_handler handler = {
@@ -647,6 +701,12 @@ main(int argc, char **argv) {
 
   if(test_expression_binding(world)) {
     fprintf(stderr, "%s: initial expression binding test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_group_concat(world)) {
+    fprintf(stderr, "%s: GROUP_CONCAT test failed\n", program);
     rc = 1;
     goto tidy;
   }

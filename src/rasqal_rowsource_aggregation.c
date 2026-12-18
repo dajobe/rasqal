@@ -149,14 +149,14 @@ typedef struct
   /* literal for computation (e.g. current MAX, MIN seen) */
   rasqal_literal* l;
 
-  /* number of steps executed - used for AVG in calculating result */
+  /* Rows for AVG or successfully appended values for GROUP_CONCAT */
   int count;
 
   /* error happened */
   int error;
 
-  /* separator for GROUP_CONCAT */
-  unsigned char separator[2];
+  /* GROUP_CONCAT borrows the separator from the expression. */
+  const unsigned char* separator;
   
   /* string buffer for GROUP_CONCAT */
   raptor_stringbuffer *sb;
@@ -189,8 +189,8 @@ rasqal_builtin_agg_expression_execute_init(rasqal_world *world,
       return NULL;
     }
 
-    b->separator[0] = (unsigned char)' ';
-    b->separator[1] = (unsigned char)'\0';
+    b->separator = expr->literal ? expr->literal->string :
+                                   (const unsigned char*)" ";
   }
   
   return b;
@@ -265,8 +265,8 @@ rasqal_builtin_agg_expression_execute_step(void* user_data,
   }
     
 
-  /* Other aggregate functions count every row */
-  b->count++;
+  if(b->expr->op == RASQAL_EXPR_AVG)
+    b->count++;
 
   for(i = 0; (l = (rasqal_literal*)raptor_sequence_get_at(literals, i)); i++) {
     rasqal_literal* result = NULL;
@@ -285,12 +285,23 @@ rasqal_builtin_agg_expression_execute_step(void* user_data,
       
       str = RASQAL_GOOD_CAST(const unsigned char*, rasqal_literal_as_string_flags(l, 0, &error));
 
-      if(!error) {
-        if(raptor_stringbuffer_length(b->sb))
-          raptor_stringbuffer_append_counted_string(b->sb, b->separator, 1, 1);
+      if(error || !str)
+        continue;
 
-        raptor_stringbuffer_append_string(b->sb, str, 1); 
+      /* Keep the first tagged literal only while all tags agree. */
+      if(!b->count && l->language)
+        b->l = rasqal_new_literal_from_literal(l);
+      else if(b->l && (!l->language || strcmp(b->l->language, l->language))) {
+        rasqal_free_literal(b->l);
+        b->l = NULL;
       }
+
+      if((b->count && raptor_stringbuffer_append_string(b->sb, b->separator, 1)) ||
+         raptor_stringbuffer_append_string(b->sb, str, 1)) {
+        b->error = 1;
+        return b->error;
+      }
+      b->count++;
       continue;
     }
   
@@ -359,7 +370,7 @@ rasqal_builtin_agg_expression_execute_result(void* user_data)
   if(b->expr->op == RASQAL_EXPR_GROUP_CONCAT) {
     size_t len;
     unsigned char* str;
-    rasqal_literal* result;
+    char* language = NULL;
       
     len = raptor_stringbuffer_length(b->sb);
     str = RASQAL_MALLOC(unsigned char*, len + 1);
@@ -375,9 +386,16 @@ rasqal_builtin_agg_expression_execute_result(void* user_data)
     str[len] = '\0';
 #endif
 
-    result = rasqal_new_string_literal(b->world, str, NULL, NULL, NULL);
-
-    return result;
+    if(b->l) {
+      size_t size = strlen(b->l->language) + 1;
+      language = RASQAL_MALLOC(char*, size);
+      if(!language) {
+        RASQAL_FREE(char*, str);
+        return NULL;
+      }
+      memcpy(language, b->l->language, size);
+    }
+    return rasqal_new_string_literal(b->world, str, language, NULL, NULL);
   }
   
     

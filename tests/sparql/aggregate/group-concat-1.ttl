@@ -9,349 +9,349 @@
                                       rs:value      "Alabama"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Jeff Richard"
+                                      rs:value      "Jeff\nRichard"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Alaska"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Lisa Mark"
+                                      rs:value      "Lisa\nMark"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Arizona"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "John Jon"
+                                      rs:value      "John\nJon"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Arkansas"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Blanche Mark"
+                                      rs:value      "Blanche\nMark"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "California"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Barbara Dianne"
+                                      rs:value      "Barbara\nDianne"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Colorado"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Mark Michael"
+                                      rs:value      "Mark\nMichael"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Connecticut"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Christopher Joe"
+                                      rs:value      "Christopher\nJoe"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Delaware"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Ted Tom"
+                                      rs:value      "Ted\nTom"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Florida"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Bill George"
+                                      rs:value      "Bill\nGeorge"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Georgia"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Johnny Saxby"
+                                      rs:value      "Johnny\nSaxby"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Hawaii"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Daniel Daniel"
+                                      rs:value      "Daniel\nDaniel"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Idaho"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Jim Mike"
+                                      rs:value      "Jim\nMike"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Illinois"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Dick Roland"
+                                      rs:value      "Dick\nRoland"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Indiana"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Evan Richard"
+                                      rs:value      "Evan\nRichard"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Iowa"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Chuck Tom"
+                                      rs:value      "Chuck\nTom"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Kansas"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Pat Sam"
+                                      rs:value      "Pat\nSam"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Kentucky"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Jim Mitch"
+                                      rs:value      "Jim\nMitch"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Louisiana"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "David Mary"
+                                      rs:value      "David\nMary"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Maine"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Olympia Susan"
+                                      rs:value      "Olympia\nSusan"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Maryland"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Barbara Ben"
+                                      rs:value      "Barbara\nBen"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Massachusetts"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "John Scott"
+                                      rs:value      "John\nScott"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Michigan"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Carl Debbie"
+                                      rs:value      "Carl\nDebbie"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Minnesota"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Al Amy"
+                                      rs:value      "Al\nAmy"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Mississippi"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Roger Thad"
+                                      rs:value      "Roger\nThad"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Missouri"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Claire Kit"
+                                      rs:value      "Claire\nKit"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Montana"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Jon Max"
+                                      rs:value      "Jon\nMax"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Nebraska"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Ben Mike"
+                                      rs:value      "Ben\nMike"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Nevada"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Harry John"
+                                      rs:value      "Harry\nJohn"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "New Hampshire"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Jeanne Judd"
+                                      rs:value      "Jeanne\nJudd"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "New Jersey"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Bob Frank"
+                                      rs:value      "Bob\nFrank"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "New Mexico"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Jeff Tom"
+                                      rs:value      "Jeff\nTom"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "New York"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Chuck Kirsten"
+                                      rs:value      "Chuck\nKirsten"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "North Carolina"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Kay Richard"
+                                      rs:value      "Kay\nRichard"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "North Dakota"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Byron Kent"
+                                      rs:value      "Byron\nKent"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Ohio"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "George Sherrod"
+                                      rs:value      "George\nSherrod"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Oklahoma"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Jim Tom"
+                                      rs:value      "Jim\nTom"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Oregon"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Jeff Ron"
+                                      rs:value      "Jeff\nRon"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Pennsylvania"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Arlen Bob"
+                                      rs:value      "Arlen\nBob"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Rhode Island"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Jack Sheldon"
+                                      rs:value      "Jack\nSheldon"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "South Carolina"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Jim Lindsey"
+                                      rs:value      "Jim\nLindsey"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "South Dakota"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "John Tim"
+                                      rs:value      "John\nTim"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Tennessee"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Bob Lamar"
+                                      rs:value      "Bob\nLamar"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Texas"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "John Kay"
+                                      rs:value      "John\nKay"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Utah"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Bob Orrin"
+                                      rs:value      "Bob\nOrrin"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Vermont"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Bernie Patrick"
+                                      rs:value      "Bernie\nPatrick"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Virginia"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Jim Mark"
+                                      rs:value      "Jim\nMark"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Washington"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Maria Patty"
+                                      rs:value      "Maria\nPatty"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "West Virginia"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Carte Jay"
+                                      rs:value      "Carte\nJay"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Wisconsin"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "Herb Russ"
+                                      rs:value      "Herb\nRuss"
                                     ] 
       ] ;
       rs:solution   [ rs:binding    [ rs:variable   "state" ;
                                       rs:value      "Wyoming"
                                     ] ; 
                       rs:binding    [ rs:variable   "residents" ;
-                                      rs:value      "John Mike"
+                                      rs:value      "John\nMike"
                                     ] 
       ] .
