@@ -1252,6 +1252,8 @@ struct rasqal_rowsource_s
   int offset;
 
   unsigned int generate_group : 1;
+  /* A saved value can itself be NULL. */
+  unsigned int variables_saved : 1;
 
   /* Expression variables absent from this rowsource's input. */
   struct rasqal_saved_variable_s* saved_variables;

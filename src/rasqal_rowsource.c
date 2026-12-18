@@ -210,6 +210,7 @@ rasqal_rowsource_save_variables(rasqal_rowsource* rowsource)
     saved->variable->value = saved->initial
         ? rasqal_new_literal_from_literal(saved->initial->value) : NULL;
   }
+  rowsource->variables_saved = 1;
 }
 
 
@@ -222,6 +223,7 @@ rasqal_rowsource_restore_variables(rasqal_rowsource* rowsource)
     rasqal_variable_set_value(saved->variable, saved->value);
     saved->value = NULL;
   }
+  rowsource->variables_saved = 0;
 }
 
 
@@ -264,6 +266,9 @@ rasqal_free_rowsource(rasqal_rowsource *rowsource)
 
   if(--rowsource->usage)
     return;
+
+  if(rowsource->variables_saved)
+    rasqal_rowsource_restore_variables(rowsource);
 
   if(rowsource->handler->finish)
     rowsource->handler->finish(rowsource, rowsource->user_data);

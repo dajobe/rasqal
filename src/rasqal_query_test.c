@@ -202,7 +202,23 @@ test_scoped_expression_error(rasqal_world* world)
     }
   }
 
+  /* An interrupted save must also restore an originally unbound variable. */
+  rasqal_variable_set_value(x, NULL);
+  rasqal_rowsource_save_variables(rs);
+  stale = rasqal_new_integer_literal(world, RASQAL_LITERAL_INTEGER, 9);
+  if(!stale)
+    goto tidy;
+  rasqal_variable_set_value(x, stale);
   rasqal_free_rowsource(rs);
+  rs = NULL;
+  if(x->value)
+    goto tidy;
+
+  /* Repeat with a bound variable on a rowsource without a query. */
+  stale = rasqal_new_integer_literal(world, RASQAL_LITERAL_INTEGER, 9);
+  if(!stale)
+    goto tidy;
+  rasqal_variable_set_value(x, stale);
   rs = rasqal_new_rowsource_from_handler(world, NULL, NULL, &handler, NULL, 0);
   if(!rs || rasqal_rowsource_prepare_expression(rs, rs, v->expression))
     goto tidy;
@@ -214,7 +230,13 @@ test_scoped_expression_error(rasqal_world* world)
   }
   if(!error)
     goto tidy;
-  rc = 0;
+  rasqal_rowsource_save_variables(rs);
+  if(x->value)
+    goto tidy;
+  rasqal_free_rowsource(rs);
+  rs = NULL;
+  if(x->value == stale)
+    rc = 0;
 
   tidy:
   if(rs)
