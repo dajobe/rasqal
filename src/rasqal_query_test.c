@@ -64,6 +64,113 @@ main(int argc, char **argv) {
 }
 #else
 
+static rasqal_row*
+read_cache_test_row(rasqal_rowsource* rs, void* user_data)
+{
+  rasqal_row* row;
+  /* Only the lifetime test supplies a finish flag and produces a row. */
+  if(!user_data || rs->count)
+    return NULL;
+  row = rasqal_new_row(rs);
+  if(row) {
+    row->offset = 3;
+    row->group_id = 5;
+  }
+  return row;
+}
+
+
+static int
+test_empty_row_cache(rasqal_world* world)
+{
+  static const rasqal_rowsource_handler handler = {
+    .version = 1, .name = "empty-cache-test", .read_row = read_cache_test_row
+  };
+  rasqal_rowsource* rs;
+  raptor_sequence* rows;
+  rasqal_row* row;
+  int failed = 1;
+
+  rs = rasqal_new_rowsource_from_handler(world, NULL, NULL, &handler,
+                                          NULL, RASQAL_ROWSOURCE_FLAGS_SAVE_ROWS);
+  if(!rs)
+    return 1;
+  rows = rasqal_rowsource_read_all_rows(rs);
+  if(!rows || raptor_sequence_size(rows) || !rs->rows_sequence)
+    goto tidy;
+  if(rasqal_rowsource_reset(rs))
+    goto tidy;
+  row = rasqal_rowsource_read_row(rs);
+  if(row) {
+    rasqal_free_row(row);
+    goto tidy;
+  }
+  if(rasqal_rowsource_reset(rs))
+    goto tidy;
+  raptor_free_sequence(rows);
+  rows = rasqal_rowsource_read_all_rows(rs);
+  failed = !rows || raptor_sequence_size(rows);
+
+  tidy:
+  if(rows)
+    raptor_free_sequence(rows);
+  rasqal_free_rowsource(rs);
+  return failed;
+}
+
+
+static int
+finish_cache_test(rasqal_rowsource* rs, void* user_data)
+{
+  int* finished = (int*)user_data;
+  *finished = 1;
+  return 0;
+}
+
+
+static int
+test_cached_row_lifetime(rasqal_world* world)
+{
+  static const rasqal_rowsource_handler handler = {
+    .version = 1, .name = "cache-test", .finish = finish_cache_test,
+    .read_row = read_cache_test_row
+  };
+  int finished = 0;
+  int failed = 1;
+  rasqal_rowsource* rs;
+  raptor_sequence* rows;
+  rasqal_row* row;
+
+  rs = rasqal_new_rowsource_from_handler(world, NULL, &finished, &handler,
+                                          NULL, RASQAL_ROWSOURCE_FLAGS_SAVE_ROWS);
+  if(!rs)
+    return 1;
+  rows = rasqal_rowsource_read_all_rows(rs);
+  if(!rows || raptor_sequence_size(rows) != 1)
+    goto tidy;
+  row = (rasqal_row*)raptor_sequence_get_at(rows, 0);
+  row->group_id = 9;
+  if(rasqal_rowsource_reset(rs))
+    goto tidy;
+  row = rasqal_rowsource_read_row(rs);
+  if(row) {
+    raptor_free_sequence(rows);
+    rows = NULL;
+    rasqal_free_rowsource(rs);
+    rs = NULL;
+    /* Only the replayed row should still own the rowsource. */
+    failed = finished || !row->rowsource || row->offset != 3 || row->group_id != 5;
+    rasqal_free_row(row);
+  }
+
+  tidy:
+  if(rows)
+    raptor_free_sequence(rows);
+  rasqal_free_rowsource(rs);
+  return failed || !finished;
+}
+
+
 static int
 check_expression_binding(rasqal_world* world, const char* text, int rows)
 {
@@ -522,6 +629,18 @@ main(int argc, char **argv) {
 
   if(test_query_round_trip(world, "sparql11-update", modify, check_modify)) {
     fprintf(stderr, "%s: SPARQL Update Modify test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_empty_row_cache(world)) {
+    fprintf(stderr, "%s: empty row cache test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_cached_row_lifetime(world)) {
+    fprintf(stderr, "%s: cached row lifetime test failed\n", program);
     rc = 1;
     goto tidy;
   }

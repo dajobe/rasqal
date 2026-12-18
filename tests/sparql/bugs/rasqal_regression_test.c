@@ -57,6 +57,8 @@ static const struct {
   { "50", tests_50, 100 },
   { "51", tests_51, 100 },
   { "52", tests_52, 100 },
+  /* Aggregate aliases trigger unrelated unused-variable warnings. */
+  { "57", tests_57, 0 },
   { NULL, NULL, 0 }
 };
 
@@ -89,7 +91,8 @@ regression_log(void* data, raptor_log_message* message)
 
 /* Use a stable graph name so the expected TSV is independent of srcdir. */
 static int
-add_graph(rasqal_world* world, rasqal_query* query, const regression_test* test)
+add_graph(rasqal_world* world, rasqal_query* query, const regression_test* test,
+          const char* graph_name)
 {
   raptor_world* rworld = rasqal_world_get_raptor(world);
   unsigned char* uri = raptor_uri_filename_to_uri_string(test->data);
@@ -103,8 +106,8 @@ add_graph(rasqal_world* world, rasqal_query* query, const regression_test* test)
   raptor_free_memory(uri);
   if(!source)
     return 1;
-  if(test->kind == NAMED_GRAPH_QUERY) {
-    name = raptor_new_uri(rworld, (const unsigned char*)"http://example.org/graph");
+  if(graph_name) {
+    name = raptor_new_uri(rworld, (const unsigned char*)graph_name);
     if(!name) {
       raptor_free_uri(source);
       return 1;
@@ -159,8 +162,15 @@ run_test(rasqal_world* world, const char* issue, const regression_test* test)
   }
   if(rasqal_query_prepare(query, text, NULL))
     goto tidy;
-  if(test->data && add_graph(world, query, test))
-    goto tidy;
+  if(test->data) {
+    int named = test->kind == NAMED_GRAPH_QUERY ||
+                test->kind == TWO_NAMED_GRAPHS_QUERY;
+    if(add_graph(world, query, test, named ? "http://example.org/graph" : NULL))
+      goto tidy;
+    if(test->kind == TWO_NAMED_GRAPHS_QUERY &&
+       add_graph(world, query, test, "http://example.org/other"))
+      goto tidy;
+  }
   results = rasqal_query_execute(query);
   if(!results)
     goto tidy;

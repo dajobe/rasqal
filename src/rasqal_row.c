@@ -143,6 +143,14 @@ rasqal_new_row_for_size(rasqal_world* world, int size)
 rasqal_row*
 rasqal_new_row_from_row(rasqal_row* row)
 {
+  /* A row owned by its rowsource cannot lend its weak reference to a
+   * caller that may keep the result beyond the rowsource's lifetime. */
+  if(row->rowsource && (row->flags & RASQAL_ROW_FLAG_WEAK_ROWSOURCE)) {
+    rasqal_row* copy = rasqal_new_row_from_row_deep(row);
+    if(copy)
+      rasqal_row_set_rowsource(copy, row->rowsource);
+    return copy;
+  }
   row->usage++;
   return row;
 }
@@ -162,6 +170,10 @@ rasqal_new_row_from_row_deep(rasqal_row* row)
   rasqal_row* new_row;
 
   new_row = rasqal_new_row_common(row->rowsource->world, row->size, row->order_size);
+  if(!new_row)
+    return NULL;
+  new_row->offset = row->offset;
+  new_row->group_id = row->group_id;
   if(row->values) {
     int i;
     for(i = 0; i < row->size; i++)
@@ -208,7 +220,7 @@ rasqal_free_row(rasqal_row* row)
     RASQAL_FREE(array, row->order_values);
   }
 
-  if(row->rowsource)
+  if(row->rowsource && !(row->flags & RASQAL_ROW_FLAG_WEAK_ROWSOURCE))
     rasqal_free_rowsource(row->rowsource);
 
   RASQAL_FREE(rasqal_row, row);
@@ -742,7 +754,7 @@ rasqal_row_set_rowsource(rasqal_row* row, rasqal_rowsource* rowsource)
 /* Set/reset a row's rowsource to a weak reference; one that should
  * NOT be freed.
  *
- *  *DANGEROUS* : should only be used by the rasqal_rowsequence_rowsource class
+ * Only use for private rows whose lifetime is bounded by the rowsource.
  */
 void
 rasqal_row_set_weak_rowsource(rasqal_row* row, rasqal_rowsource* rowsource)

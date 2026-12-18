@@ -29,6 +29,7 @@ typedef enum {
   INLINE_QUERY,
   INVALID_QUERY,
   NAMED_GRAPH_QUERY,
+  TWO_NAMED_GRAPHS_QUERY,
   FILE_QUERY
 } regression_kind;
 
@@ -65,5 +66,6 @@ extern const regression_test tests_49[];
 extern const regression_test tests_50[];
 extern const regression_test tests_51[];
 extern const regression_test tests_52[];
+extern const regression_test tests_57[];
 
 #endif

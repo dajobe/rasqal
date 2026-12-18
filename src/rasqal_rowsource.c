@@ -408,15 +408,26 @@ rasqal_rowsource_read_row(rasqal_rowsource *rowsource)
     row = rowsource->handler->read_row(rowsource, rowsource->user_data);
     /* row is owned by us */
 
-    if(row && rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SAVE_ROWS) {
+    if(rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SAVE_ROWS) {
+      /* Replay needs a sequence even when the first read returns no row. */
       if(!rowsource->rows_sequence) {
         rowsource->rows_sequence = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
                                                        (raptor_data_print_handler)rasqal_row_print);
         rowsource->offset = 0;
       }
-      /* copy to save it away */
-      row = rasqal_new_row_from_row(row);
-      raptor_sequence_push(rowsource->rows_sequence, row);
+      /* A cached row must not keep its own rowsource alive.  Only the
+       * private copy borrows the rowsource.  The caller owns the original. */
+      if(row && rowsource->rows_sequence) {
+        rasqal_row* saved;
+        if(row->rowsource == rowsource) {
+          saved = rasqal_new_row_from_row_deep(row);
+          if(saved)
+            rasqal_row_set_weak_rowsource(saved, rowsource);
+        } else
+          saved = rasqal_new_row_from_row(row);
+        if(saved)
+          raptor_sequence_push(rowsource->rows_sequence, saved);
+      }
     }
   } else {
     /* No read_row handler - falling back to read_all_rows approach */
@@ -445,7 +456,8 @@ cleanup:
   if(!row) {
     if(rowsource) {
       rowsource->finished = 1;
-      if(rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SAVE_ROWS)
+      if(rowsource->rows_sequence &&
+         (rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SAVE_ROWS))
         rowsource->flags |= RASQAL_ROWSOURCE_FLAGS_SAVED_ROWS;
     }
   } else {
@@ -570,7 +582,9 @@ rasqal_rowsource_read_all_rows(rasqal_rowsource *rowsource)
   }
 
   done:
-  if(seq && rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SAVE_ROWS) {
+  /* The read_row loop has already cached its rows individually. */
+  if(seq && rowsource->handler->read_all_rows &&
+     (rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SAVE_ROWS)) {
     raptor_sequence* new_seq;
 
     /* Save a complete copy of all rows */
