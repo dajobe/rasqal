@@ -128,6 +128,44 @@ class TestResultComparer(unittest.TestCase):
             )
             self.assertFalse(result.is_match)
 
+    def test_srx_blank_node_mapping(self):
+        def document(rows, term="literal"):
+            results = "".join(
+                f'<result><binding name="x"><bnode>{node}</bnode></binding>'
+                f'<binding name="y"><{term}>{value}</{term}></binding></result>'
+                for node, value in rows
+            )
+            return (
+                '<sparql xmlns="http://www.w3.org/2005/sparql-results#">'
+                '<head><variable name="x"/><variable name="y"/></head>'
+                f'<results>{results}</results></sparql>'
+            )
+
+        self.mock_config.result_file = Path("result.srx")
+        shared = document([("a", 1), ("a", 2)])
+        split = document([("b", 1), ("c", 2)])
+        grouped = document([("a", 1), ("a", 2), ("b", 3)])
+        regrouped = document([("c", 1), ("d", 2), ("d", 3)])
+        cycle = document([("a", "b"), ("b", "a")], "bnode")
+        loops = document([("c", "c"), ("d", "d")], "bnode")
+        for actual, expected, matches in (
+            (document([("z", 2), ("z", 1)]), shared, True),
+            (document([("z", 1), ("a", 2)]), split, True),
+            (split, shared, False),
+            (shared, split, False),
+            (regrouped, grouped, False),
+            (cycle, loops, False),
+            (document([("z", 1), ("z", 1)]), shared, False),
+            (document([("z", 1)]), document([("a", 1), ("a", 1)]), False),
+            (document([("z", 1), ("z", 1)]), document([("a", 1), ("a", 1)]), True),
+        ):
+            with self.subTest(actual=actual, expected=expected):
+                result = self.comparer.compare_results(
+                    actual, expected, "bindings", self.mock_config
+                )
+                self.assertIsNone(result.error_message)
+                self.assertEqual(result.is_match, matches, result.error_message)
+
     def test_init_without_rasqal_compare(self):
         """Test initialization without rasqal-compare."""
         comparer = ResultComparer(use_rasqal_compare=False)

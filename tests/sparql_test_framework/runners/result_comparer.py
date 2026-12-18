@@ -39,6 +39,25 @@ from .xml_processor import SPARQL_NS
 from ..utils import run_command, find_tool
 
 
+def _srx_rows(normalized: str):
+    """Separate blank node labels from the normalized XML of each solution."""
+    ns = f"{{{SPARQL_NS}}}"
+    root = ET.fromstring(normalized)
+    results = root.find(f"{ns}results")
+    rows = []
+    if results is not None:
+        for result in results.findall(f"{ns}result"):
+            labels = []
+            for node in result.findall(f"{ns}binding/{ns}bnode"):
+                labels.append("_:" + (node.text or ""))
+                node.text = None
+            # Keep binding positions, term types and literal metadata intact.
+            rows.append((ET.tostring(result, encoding="unicode"), *labels))
+        results.clear()
+    # SRX normalization already treats solutions as unordered.
+    return ET.tostring(root, encoding="unicode"), rows, False
+
+
 def expected_boolean(content: str, source: Optional[Path]) -> bool:
     """Decode an ASK expectation according to its result format."""
     if source is None or source.suffix == ".srj":
@@ -141,9 +160,11 @@ class ResultComparer:
                     )
                 if path and path.suffix == ".srj":
                     return self.compare_srj_results(actual, expected, config)
-                # Check if the content is in SRX format
-                if actual.strip().startswith("<?xml") or expected.strip().startswith(
-                    "<?xml"
+                # The XML declaration is optional in SRX documents.
+                if (
+                    (path and path.suffix == ".srx")
+                    or actual.lstrip().startswith("<?xml")
+                    or expected.lstrip().startswith("<?xml")
                 ):
                     return self.compare_srx_results(actual, expected, config)
                 else:
@@ -326,6 +347,14 @@ class ResultComparer:
             self.logger.debug(f"Expected normalized: {expected_normalized}")
 
             is_match = actual_normalized == expected_normalized
+            if (
+                not is_match
+                and "bnode" in actual_normalized
+                and "bnode" in expected_normalized
+            ):
+                is_match = same_bindings(
+                    _srx_rows(actual_normalized), _srx_rows(expected_normalized)
+                )
             self.logger.debug(f"SRX comparison result: {is_match}")
 
             if not is_match:
