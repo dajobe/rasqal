@@ -10,6 +10,7 @@ from ..utils import find_tool, run_command
 
 
 RDF_FORMATS = {".ttl", ".rdf", ".n3", ".nt"}
+XSD_STRING = "http://www.w3.org/2001/XMLSchema#string"
 
 
 def triples(content, source=None):
@@ -34,7 +35,7 @@ def triples(content, source=None):
             literal, _, suffix = obj.rpartition('"')
             if suffix.startswith("@"):
                 obj = literal + '"' + suffix.lower()
-            elif suffix == "^^<http://www.w3.org/2001/XMLSchema#string>":
+            elif suffix == f"^^<{XSD_STRING}>":
                 obj = literal + '"'
         graph[subject, predicate, obj] = None
     return list(graph)
@@ -137,8 +138,14 @@ def json_rows(content):
     data = json.loads(content)
 
     def term(value):
-        if isinstance(value, dict) and value.get("type") == "bnode":
-            return "_:" + value["value"]
+        if isinstance(value, dict):
+            if value.get("type") == "bnode":
+                return "_:" + value["value"]
+            if value.get("type") == "literal":
+                if "xml:lang" in value:
+                    value["xml:lang"] = value["xml:lang"].lower()
+                elif value.get("datatype") == XSD_STRING:
+                    del value["datatype"]
         return json.dumps(value, sort_keys=True)
 
     rows = [

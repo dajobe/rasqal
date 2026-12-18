@@ -21,6 +21,7 @@ complete terms and further detail along with the license texts for
 the licenses in COPYING.LIB, COPYING and LICENSE-2.0.txt respectively.
 """
 
+import json
 import os
 import sys
 import tempfile
@@ -357,6 +358,36 @@ class TestResultComparer(unittest.TestCase):
         # Should be sorted and whitespace normalized
         expected = "1,2,3\n4,5,6\ns,p,o"
         self.assertEqual(normalized, expected)
+
+    def test_json_literal_identity(self):
+        self.mock_config.result_file = Path("expected.srj")
+        self.mock_config.test_type = TestType.QUERY_EVALUATION_TEST.value
+        xsd = "http://www.w3.org/2001/XMLSchema#"
+
+        def result(value, metadata):
+            term = {"type": "literal", "value": value, **metadata}
+            return json.dumps({
+                "head": {"vars": ["x"]},
+                "results": {"bindings": [{"x": term}]},
+            })
+
+        en = {"xml:lang": "en"}
+        integer = {"datatype": xsd + "integer"}
+        for left, right, matches in [
+            (result("cat", en), result("cat", {"xml:lang": "EN"}), True),
+            (result("cat", {}), result("cat", {"datatype": xsd + "string"}), True),
+            (result("cat", en), result("cat", {"xml:lang": "fr"}), False),
+            (result("cat", en), result("cat", {}), False),
+            (result("cat", en), result("Cat", en), False),
+            (result("01", integer), result("1", integer), False),
+            (result("1", integer), result("1", {"datatype": xsd + "decimal"}), False),
+        ]:
+            with self.subTest(left=left, right=right):
+                comparison = self.comparer.compare_results(
+                    left, right, "bindings", self.mock_config
+                )
+                self.assertIsNone(comparison.error_message)
+                self.assertEqual(comparison.is_match, matches)
 
     def test_json_blank_nodes_and_multiplicity(self):
         row = '{"x":{"type":"bnode","value":"a"}}'
