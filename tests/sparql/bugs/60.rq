@@ -1,0 +1,11 @@
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT (DATATYPE("1"^^xsd:short + "2"^^xsd:short) AS ?sum)
+       (DATATYPE("1"^^xsd:byte - "2"^^xsd:unsignedInt) AS ?difference)
+       (DATATYPE("3"^^xsd:positiveInteger * "4"^^xsd:int) AS ?product)
+       (DATATYPE("1"^^xsd:short / "2"^^xsd:short) AS ?quotient)
+       (DATATYPE(1.5 + "2"^^xsd:short) AS ?decimal)
+       (DATATYPE("1"^^xsd:short * "2"^^xsd:float) AS ?float)
+       (DATATYPE(1e0 - "2"^^xsd:short) AS ?double)
+       ("2147483647"^^xsd:int + "1"^^xsd:short AS ?overflow)
+       ("4294967296"^^xsd:long - "1"^^xsd:byte AS ?large)
+WHERE {}

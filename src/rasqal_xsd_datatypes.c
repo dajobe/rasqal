@@ -522,7 +522,7 @@ static const char* const sparql_xsd_names[SPARQL_XSD_NAMES_COUNT + 1] =
   /* all of the following always type-promote to xsd:integer */
   "nonPositiveInteger", "negativeInteger",
   "long", "int", "short", "byte",
-  "nonNegativeInteger", "unsignedLong", "postiveInteger",
+  "nonNegativeInteger", "unsignedLong", "positiveInteger",
   "unsignedInt", "unsignedShort", "unsignedByte",
   /* RASQAL_LITERAL_DATE onwards (NOT next to dateTime) */
   "date",

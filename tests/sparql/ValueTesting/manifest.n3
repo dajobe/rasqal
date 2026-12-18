@@ -83,7 +83,7 @@
 
      [  mf:name    "typePromotion-decimal-decimal-fail" ;
         rdfs:comment
-            "Test: product of type promotion within the xsd:decimal type tree. The test verifies that adding xsd:unsignedByte and xsd:unsignedShort results in xsd:unsignedShort according to XML Schema type promotion rules." ;
+            "Reject xsd:unsignedShort as the result type of unsignedByte + unsignedShort." ;
         mf:action
             [ qt:data   <typePromotion-0.n3> ;
               qt:query  <typePromotion-decimal-decimal-fail.rq> ] ;
@@ -146,7 +146,7 @@
 
      [  mf:name    "typePromotion-decimal-decimal-pass" ;
         rdfs:comment
-            "Test: product of type promotion within the xsd:decimal type tree. Verifies that unsignedByte + unsignedShort produces xsd:decimal result type." ;
+            "Verify that unsignedByte + unsignedShort produces an xsd:integer." ;
         mf:action
             [ qt:data   <typePromotion-0.n3> ;
               qt:query  <typePromotion-decimal-decimal-pass.rq> ] ;

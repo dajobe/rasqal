@@ -8,4 +8,4 @@ SELECT ?one ?two
          ?two rdfs:value ?twoL .
          FILTER ( datatype(?oneL) = xsd:unsignedByte && 
                   datatype(?twoL) = xsd:unsignedShort && 
-                  datatype(?oneL + ?twoL) = xsd:decimal ) }
+                  datatype(?oneL + ?twoL) = xsd:integer ) }

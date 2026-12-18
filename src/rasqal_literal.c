@@ -1943,14 +1943,11 @@ rasqal_literal_promote_numerics(rasqal_literal* l1, rasqal_literal* l2,
   rasqal_literal_type promotion_type;
   rasqal_literal_type result_type = RASQAL_LITERAL_UNKNOWN;
 
-  /* Check for integer subtype promotion (decimal subtype hierarchy) */
-  if(type1 == RASQAL_LITERAL_INTEGER_SUBTYPE &&
-     type2 == RASQAL_LITERAL_INTEGER_SUBTYPE) {
-    /* Both are integer subtypes - promote within decimal subtype hierarchy */
-    /* The actual target subtype is determined by rasqal_xsd_decimal_subtype_promote_uri() */
-    result_type = RASQAL_LITERAL_INTEGER_SUBTYPE;
-    goto done;
-  }
+  /* Derived integers use the same numeric operators as xsd:integer. */
+  if(type1 == RASQAL_LITERAL_INTEGER_SUBTYPE)
+    type1 = RASQAL_LITERAL_INTEGER;
+  if(type2 == RASQAL_LITERAL_INTEGER_SUBTYPE)
+    type2 = RASQAL_LITERAL_INTEGER;
 
   /* B1 1.b http://www.w3.org/TR/xpath20/#dt-type-promotion */
   if(type1 == RASQAL_LITERAL_DECIMAL &&
@@ -3644,6 +3641,7 @@ rasqal_literal_add(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
   type = rasqal_literal_promote_numerics(l1, l2, flags);
   switch(type) {
     case RASQAL_LITERAL_INTEGER:
+    case RASQAL_LITERAL_INTEGER_SUBTYPE:
       i = rasqal_literal_as_integer(l1, &error);
       if(error)
         break;
@@ -3659,10 +3657,7 @@ rasqal_literal_add(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
       /* Result does not fit in an int so calculate it as a decimal */
       FALLTHROUGH_IS_OK
 
-    case RASQAL_LITERAL_INTEGER_SUBTYPE:
-      /* Per W3C SPARQL tests, operations on integer subtypes produce
-       * xsd:decimal result (the common ancestor type in the decimal tree).
-       */
+    case RASQAL_LITERAL_DECIMAL:
       l1_p = rasqal_new_literal_from_promotion(l1, RASQAL_LITERAL_DECIMAL, flags);
       if(l1_p)
         l2_p = rasqal_new_literal_from_promotion(l2, RASQAL_LITERAL_DECIMAL, flags);
@@ -3687,21 +3682,6 @@ rasqal_literal_add(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
         break;
 
       result = rasqal_new_numeric_literal(l1->world, type, d);
-      break;
-      
-    case RASQAL_LITERAL_DECIMAL:
-      l1_p = rasqal_new_literal_from_promotion(l1, type, flags);
-      if(l1_p)
-        l2_p = rasqal_new_literal_from_promotion(l2, type, flags);
-      if(l1_p && l2_p) {
-        dec = rasqal_new_xsd_decimal(l1->world);
-        if(rasqal_xsd_decimal_add(dec, l1_p->value.decimal,
-                                  l2_p->value.decimal)) {
-          error = 1;
-          rasqal_free_xsd_decimal(dec);
-        } else
-          result = rasqal_new_decimal_literal_from_decimal(l1->world, NULL, dec);
-      }
       break;
       
     case RASQAL_LITERAL_UNKNOWN:
@@ -3755,6 +3735,7 @@ rasqal_literal_subtract(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
   type = rasqal_literal_promote_numerics(l1, l2, flags);
   switch(type) {
     case RASQAL_LITERAL_INTEGER:
+    case RASQAL_LITERAL_INTEGER_SUBTYPE:
       i = rasqal_literal_as_integer(l1, &error);
       if(error)
         break;
@@ -3769,10 +3750,7 @@ rasqal_literal_subtract(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
       /* Result does not fit in an int so calculate it as a decimal */
       FALLTHROUGH_IS_OK
 
-    case RASQAL_LITERAL_INTEGER_SUBTYPE:
-      /* Per W3C SPARQL tests, operations on integer subtypes produce
-       * xsd:decimal result.
-       */
+    case RASQAL_LITERAL_DECIMAL:
       l1_p = rasqal_new_literal_from_promotion(l1, RASQAL_LITERAL_DECIMAL, flags);
       if(l1_p)
         l2_p = rasqal_new_literal_from_promotion(l2, RASQAL_LITERAL_DECIMAL, flags);
@@ -3797,21 +3775,6 @@ rasqal_literal_subtract(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
         break;
 
       result = rasqal_new_numeric_literal(l1->world, type, d);
-      break;
-      
-    case RASQAL_LITERAL_DECIMAL:
-      l1_p = rasqal_new_literal_from_promotion(l1, type, flags);
-      if(l1_p)
-        l2_p = rasqal_new_literal_from_promotion(l2, type, flags);
-      if(l1_p && l2_p) {
-        dec = rasqal_new_xsd_decimal(l1->world);
-        if(rasqal_xsd_decimal_subtract(dec, l1_p->value.decimal,
-                                       l2_p->value.decimal)) {
-          error = 1;
-          rasqal_free_xsd_decimal(dec);
-        } else
-          result = rasqal_new_decimal_literal_from_decimal(l1->world, NULL, dec);
-      }
       break;
       
     case RASQAL_LITERAL_UNKNOWN:
@@ -3865,6 +3828,7 @@ rasqal_literal_multiply(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
   type = rasqal_literal_promote_numerics(l1, l2, flags);
   switch(type) {
     case RASQAL_LITERAL_INTEGER:
+    case RASQAL_LITERAL_INTEGER_SUBTYPE:
       i = rasqal_literal_as_integer(l1, &error);
       if(error)
         break;
@@ -3879,10 +3843,7 @@ rasqal_literal_multiply(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
       /* Result does not fit in an int so calculate it as a decimal */
       FALLTHROUGH_IS_OK
 
-    case RASQAL_LITERAL_INTEGER_SUBTYPE:
-      /* Per W3C SPARQL tests, operations on integer subtypes produce
-       * xsd:decimal result.
-       */
+    case RASQAL_LITERAL_DECIMAL:
       l1_p = rasqal_new_literal_from_promotion(l1, RASQAL_LITERAL_DECIMAL, flags);
       if(l1_p)
         l2_p = rasqal_new_literal_from_promotion(l2, RASQAL_LITERAL_DECIMAL, flags);
@@ -3907,21 +3868,6 @@ rasqal_literal_multiply(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
         break;
 
       result = rasqal_new_numeric_literal(l1->world, type, d);
-      break;
-      
-    case RASQAL_LITERAL_DECIMAL:
-      l1_p = rasqal_new_literal_from_promotion(l1, type, flags);
-      if(l1_p)
-        l2_p = rasqal_new_literal_from_promotion(l2, type, flags);
-      if(l1_p && l2_p) {
-        dec = rasqal_new_xsd_decimal(l1->world);
-        if(rasqal_xsd_decimal_multiply(dec, l1_p->value.decimal,
-                                       l2_p->value.decimal)) {
-          error = 1;
-          rasqal_free_xsd_decimal(dec);
-        } else
-          result = rasqal_new_decimal_literal_from_decimal(l1->world, NULL, dec);
-      }
       break;
       
     case RASQAL_LITERAL_UNKNOWN:

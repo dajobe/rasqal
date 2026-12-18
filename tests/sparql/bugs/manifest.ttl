@@ -196,5 +196,14 @@
         mf:result  <47-partial-result.ttl>
      ]
 
+     [  mf:name    "60" ;
+        rdfs:comment
+            "Derived integer arithmetic and numeric promotion" ;
+        mf:action
+            [ qt:query  <60.rq> ;
+              qt:data   <regress.ttl> ] ;
+        mf:result  <60-result.ttl>
+     ]
+
     # End of tests
    ).

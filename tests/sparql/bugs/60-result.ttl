@@ -1,0 +1,17 @@
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rs: <http://www.w3.org/2001/sw/DataAccess/tests/result-set#> .
+
+[] a rs:ResultSet ;
+   rs:resultVariable "sum", "difference", "product", "quotient",
+                     "decimal", "float", "double", "overflow", "large" ;
+   rs:solution [
+      rs:binding [ rs:variable "sum" ; rs:value xsd:integer ],
+                 [ rs:variable "difference" ; rs:value xsd:integer ],
+                 [ rs:variable "product" ; rs:value xsd:integer ],
+                 [ rs:variable "quotient" ; rs:value xsd:decimal ],
+                 [ rs:variable "decimal" ; rs:value xsd:decimal ],
+                 [ rs:variable "float" ; rs:value xsd:float ],
+                 [ rs:variable "double" ; rs:value xsd:double ],
+                 [ rs:variable "overflow" ; rs:value 2147483648.0 ],
+                 [ rs:variable "large" ; rs:value 4294967295.0 ]
+   ] .
