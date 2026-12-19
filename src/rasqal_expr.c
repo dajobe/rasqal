@@ -2571,6 +2571,41 @@ int main(int argc, char *argv[]);
 #define assert_match(function, result, string) do { if(strcmp(result, string)) { fprintf(stderr, #function " failed - returned %s, expected %s\n", result, string); exit(1); } } while(0)
 
 
+static unsigned char*
+count_bnode_ids(rasqal_world* world, void* data, unsigned char* id)
+{
+  int* count = (int*)data;
+  (*count)++;
+  return rasqal_world_default_generate_bnodeid_handler(world, id);
+}
+
+
+static int
+test_sameterm_operands(rasqal_evaluation_context* context)
+{
+  rasqal_world* world = context->world;
+  rasqal_expression* expr;
+  rasqal_literal* result;
+  int count = 0;
+  int error = 0;
+
+  rasqal_world_set_generate_bnodeid_handler(world, &count, count_bnode_ids);
+  expr = rasqal_new_2op_expression(world, RASQAL_EXPR_SAMETERM,
+            rasqal_new_0op_expression(world, RASQAL_EXPR_BNODE),
+            rasqal_new_0op_expression(world, RASQAL_EXPR_BNODE));
+  result = rasqal_expression_evaluate2(expr, context, &error);
+  rasqal_world_set_generate_bnodeid_handler(world, NULL, NULL);
+  if(!result || rasqal_literal_as_boolean(result, &error) || error || count != 2) {
+    fprintf(stderr, "sameTerm(BNODE(), BNODE()) generated %d IDs, expected two distinct nodes\n", count);
+    error = 1;
+  }
+  if(result)
+    rasqal_free_literal(result);
+  rasqal_free_expression(expr);
+  return error;
+}
+
+
 int
 main(int argc, char *argv[]) 
 {
@@ -2631,6 +2666,8 @@ main(int argc, char *argv[])
 
   if(result)
     rasqal_free_literal(result);
+
+  error |= test_sameterm_operands(eval_context);
 
   rasqal_xsd_finish(world);
 
