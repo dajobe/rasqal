@@ -1990,6 +1990,7 @@ rasqal_expression_sequence_evaluate(rasqal_query* query,
       if(error_p)
         *error_p = error;
 
+      raptor_free_sequence(literal_seq);
       return NULL;
     }
 

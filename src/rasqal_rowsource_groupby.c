@@ -289,7 +289,7 @@ rasqal_groupby_rowsource_process(rasqal_rowsource* rowsource,
                                                         /* error_p */ NULL);
       
       if(!literal_seq) {
-        /* FIXME - what to do on errors? */
+        rasqal_free_row(row);
         continue;
       }
       
@@ -303,6 +303,7 @@ rasqal_groupby_rowsource_process(rasqal_rowsource* rowsource,
         node = RASQAL_CALLOC(rasqal_groupby_tree_node*, 1, sizeof(*node));
         if(!node) {
           raptor_free_sequence(literal_seq);
+          rasqal_free_row(row);
           return 1;
         }
 
@@ -315,6 +316,7 @@ rasqal_groupby_rowsource_process(rasqal_rowsource* rowsource,
         node->rows = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row, (raptor_data_print_handler)rasqal_row_print);
         if(!node->rows) {
           rasqal_free_groupby_tree_node(node);
+          rasqal_free_row(row);
           return 1;
         }
 
