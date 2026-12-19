@@ -886,7 +886,7 @@ rasqal_evaluate_filter_exists_pattern(rasqal_graph_pattern* gp,
     int expr_error = 0;
     int filter_error = 0;
     int filter_result;
-    rasqal_evaluation_context eval_context;
+    rasqal_evaluation_context eval_context = { 0 };
     rasqal_literal* expr_result;
     int i;
     rasqal_literal** old_values = NULL;
@@ -919,11 +919,6 @@ rasqal_evaluate_filter_exists_pattern(rasqal_graph_pattern* gp,
 
     eval_context.world = query->world;
     eval_context.query = query;
-    eval_context.base_uri = NULL;
-    eval_context.locator = NULL;
-    eval_context.flags = 0;
-    eval_context.seed = 0;
-    eval_context.random = NULL;
 
     {
       rasqal_row candidate = { 0 };
