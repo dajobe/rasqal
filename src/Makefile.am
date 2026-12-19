@@ -38,6 +38,7 @@ TESTS_ENVIRONMENT= \
   SPARQL_QUERY_FILE=$(top_srcdir)/tests/sparql/examples/ex11_1.rq
 
 TESTS=rasqal_algebra_test$(EXEEXT) \
+rasqal_bnode_test$(EXEEXT) \
 rasqal_expr_test$(EXEEXT)	\
 rasqal_expr_exists_test$(EXEEXT) strcasecmp_test$(EXEEXT) \
 rasqal_decimal_test$(EXEEXT) rasqal_datetime_test$(EXEEXT)	\
@@ -114,7 +115,7 @@ rasqal_query_scope.c rasqal_variable_resolution.c \
 rasqal_rowsource_empty.c rasqal_rowsource_exists.c \
 rasqal_rowsource_extend.c \
 rasqal_rowsource_union.c rasqal_rowsource_minus.c \
-rasqal_rowsource_rowsequence.c rasqal_query_transform.c rasqal_row.c \
+rasqal_rowsource_rowsequence.c rasqal_query_transform.c rasqal_row.c rasqal_bnode.c \
 rasqal_engine_algebra.c rasqal_triples_source.c \
 rasqal_rowsource_triples.c rasqal_rowsource_filter.c \
 rasqal_rowsource_sort.c rasqal_engine_sort.c \
@@ -250,6 +251,10 @@ if GETOPT
 sparql_parser_test_CPPFLAGS += -I$(top_srcdir)/getopt
 sparql_parser_test_LDADD += $(top_builddir)/getopt/libgetopt.la
 endif
+
+rasqal_bnode_test_SOURCES = rasqal_bnode.c
+rasqal_bnode_test_CPPFLAGS = -DSTANDALONE
+rasqal_bnode_test_LDADD = librasqal.la
 
 rasqal_expr_test_SOURCES = rasqal_expr.c
 rasqal_expr_test_CPPFLAGS = -DSTANDALONE

@@ -376,6 +376,12 @@ typedef struct {
 /* Forward declarations */
 struct rasqal_query_scope_s;
 typedef struct rasqal_query_scope_s rasqal_query_scope;
+typedef struct rasqal_bnode_bindings_s rasqal_bnode_bindings;
+
+typedef struct {
+  rasqal_bnode_bindings* inherited;
+  rasqal_bnode_bindings* local;
+} rasqal_bnode_scope;
 struct rasqal_rowsource_s;
 typedef struct rasqal_rowsource_s rasqal_rowsource;
 
@@ -883,6 +889,17 @@ struct rasqal_query_language_factory_s {
 
 
 #define RASQAL_ROW_FLAG_WEAK_ROWSOURCE 0x01
+
+/* rasqal_bnode.c */
+rasqal_bnode_bindings* rasqal_new_bnode_bindings_from_bnode_bindings(rasqal_bnode_bindings* bindings);
+void rasqal_free_bnode_bindings(rasqal_bnode_bindings* bindings);
+
+void rasqal_bnode_scope_init(rasqal_bnode_scope* scope, rasqal_bnode_bindings* inherited);
+void rasqal_bnode_scope_clear(rasqal_bnode_scope* scope);
+rasqal_literal* rasqal_bnode_scope_get(const rasqal_bnode_scope* scope, const unsigned char* key, size_t length);
+int rasqal_bnode_scope_add(rasqal_bnode_scope* scope, const unsigned char* key, size_t length, rasqal_literal* node);
+rasqal_bnode_bindings* rasqal_new_bnode_bindings_from_scope(const rasqal_bnode_scope* scope);
+rasqal_literal* rasqal_new_blank_literal(rasqal_world* world);
 
 typedef struct rasqal_bnode_binding_s {
   int usage;
