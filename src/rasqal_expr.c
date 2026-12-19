@@ -2248,7 +2248,10 @@ rasqal_expression_compare(rasqal_expression* e1, rasqal_expression* e2,
       if(rc)
         break;
 
-      /* An omitted separator is not an unbound expression. */
+      /* NULL means GROUP_CONCAT uses the default space separator.
+       * rasqal_literal_compare() reports an error for NULL, so compare
+       * two omitted separators as equal and sort them before explicit ones.
+       */
       if(!e1->literal || !e2->literal)
         rc = (e1->literal != NULL) - (e2->literal != NULL);
       else
