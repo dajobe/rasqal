@@ -137,6 +137,13 @@ rasqal_free_groupby_tree_node(rasqal_groupby_tree_node* node)
 }
 
 
+static void
+rasqal_groupby_tree_node_free_handler(void* data)
+{
+  rasqal_free_groupby_tree_node((rasqal_groupby_tree_node*)data);
+}
+
+
 static int
 rasqal_rowsource_groupby_tree_print_node(void *object, FILE *fh)
 {
@@ -268,7 +275,7 @@ rasqal_groupby_rowsource_process(rasqal_rowsource* rowsource,
 
 
   con->tree = raptor_new_avltree(rasqal_rowsource_groupby_literal_sequence_compare,
-                                 (raptor_data_free_handler)rasqal_free_groupby_tree_node,
+                                 rasqal_groupby_tree_node_free_handler,
                                  /* flags */ 0);
 
   if(!con->tree)
@@ -325,7 +332,7 @@ rasqal_groupby_rowsource_process(rasqal_rowsource* rowsource,
         /* node now owns literal_seq */
         node->literals = literal_seq;
 
-        node->rows = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row, (raptor_data_print_handler)rasqal_row_print);
+        node->rows = raptor_new_sequence(rasqal_row_free_handler, rasqal_row_print_handler);
         if(!node->rows) {
           rasqal_free_groupby_tree_node(node);
           rasqal_free_row(row);
@@ -540,6 +547,20 @@ rasqal_new_groupby_rowsource(rasqal_world *world,
 
 /* one more prototype */
 int main(int argc, char *argv[]);
+
+
+static void
+test_expression_free_handler(void* data)
+{
+  rasqal_free_expression((rasqal_expression*)data);
+}
+
+
+static int
+test_expression_print_handler(void* object, FILE* fh)
+{
+  return rasqal_expression_print((rasqal_expression*)object, fh);
+}
 
 
 /*
@@ -793,8 +814,8 @@ main(int argc, char *argv[])
     }
 
 
-    exprs_seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_expression,
-                                   (raptor_data_print_handler)rasqal_expression_print);
+    exprs_seq = raptor_new_sequence(test_expression_free_handler,
+                                   test_expression_print_handler);
 
     if(test_data[test_id].expr_vars[0] != NULL) {
       int vindex;

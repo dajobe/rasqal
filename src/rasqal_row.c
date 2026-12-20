@@ -490,14 +490,14 @@ rasqal_new_row_sequence(rasqal_world* world,
 #define GET_CELL(row, column, offset) \
   row_data[((((row)*vars_count)+(column))<<1)+(offset)]
 
-  seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
-                            (raptor_data_print_handler)rasqal_row_print);
+  seq = raptor_new_sequence(rasqal_row_free_handler,
+                            rasqal_row_print_handler);
   if(!seq)
     return NULL;
 
   if(vars_seq_p) {
-    vars_seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable,
-                                   (raptor_data_print_handler)rasqal_variable_print);
+    vars_seq = raptor_new_sequence(rasqal_variable_free_handler,
+                                   rasqal_variable_print_handler);
     if(!vars_seq) {
       raptor_free_sequence(seq);
       return NULL;
@@ -784,8 +784,8 @@ rasqal_row_sequence_copy(raptor_sequence *seq)
   int i;
   rasqal_row* row;
 
-  new_seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
-                                (raptor_data_print_handler)rasqal_row_print);
+  new_seq = raptor_new_sequence(rasqal_row_free_handler,
+                                rasqal_row_print_handler);
   if(!new_seq)
     return NULL;
   

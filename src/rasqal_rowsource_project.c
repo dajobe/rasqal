@@ -325,6 +325,20 @@ rasqal_new_project_rowsource(rasqal_world *world,
 int main(int argc, char *argv[]);
 
 
+static void
+test_variable_free_handler(void* data)
+{
+  rasqal_free_variable((rasqal_variable*)data);
+}
+
+
+static int
+test_variable_print_handler(void* object, FILE* fh)
+{
+  return rasqal_variable_print((rasqal_variable*)object, fh);
+}
+
+
 const char* const project_1_data_4x2_rows[] =
 {
   /* 4 variable names and 2 rows */
@@ -389,8 +403,8 @@ main(int argc, char *argv[])
   /* vars_seq and seq are now owned by input_rs */
   vars_seq = seq = NULL;
   
-  projection_seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable,
-                                       (raptor_data_print_handler)rasqal_variable_print);
+  projection_seq = raptor_new_sequence(test_variable_free_handler,
+                                       test_variable_print_handler);
   for(i = 0 ; i < EXPECTED_COLUMNS_COUNT; i++) {
     rasqal_variable* v;
     unsigned const char* name = (unsigned const char*)project_1_var_names[i];

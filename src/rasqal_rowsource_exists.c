@@ -239,7 +239,7 @@ rasqal_exists_match_triples(rasqal_graph_pattern* gp,
   int matched = 0;
   int rc;
 
-  triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
+  triples = raptor_new_sequence(rasqal_triple_free_handler,
                                 NULL);
   if(!triples) {
     query->failed = 1;
@@ -429,7 +429,7 @@ rasqal_evaluate_exists_pattern_unified(rasqal_graph_pattern* gp,
 
   matched = 0;
   sub.outer = econtext->outer_row;
-  sub.triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
+  sub.triples = raptor_new_sequence(rasqal_triple_free_handler,
                                     NULL);
   if(!sub.triples)
     goto failed;
@@ -852,8 +852,8 @@ rasqal_exists_rowsource_read_all_rows(rasqal_rowsource* rowsource,
   rasqal_row* row;
 
   /* Create sequence */
-  seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
-                            (raptor_data_print_handler)rasqal_row_print);
+  seq = raptor_new_sequence(rasqal_row_free_handler,
+                            rasqal_row_print_handler);
   if(!seq)
     return NULL;
 
@@ -1040,6 +1040,20 @@ test_filter_random(rasqal_world* world, rasqal_query* query,
 }
 
 
+static void
+test_triple_free_handler(void* data)
+{
+  rasqal_free_triple((rasqal_triple*)data);
+}
+
+
+static int
+test_triple_print_handler(void* object, FILE* fh)
+{
+  return rasqal_triple_print((rasqal_triple*)object, fh);
+}
+
+
 int main(int argc, char *argv[])
 {
   const char *program = rasqal_basename(argv[0]);
@@ -1105,8 +1119,8 @@ int main(int argc, char *argv[])
 
   /* Create a simple basic graph pattern for testing */
   {
-    raptor_sequence* triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
-                                                   (raptor_data_print_handler)rasqal_triple_print);
+    raptor_sequence* triples = raptor_new_sequence(test_triple_free_handler,
+                                                   test_triple_print_handler);
     if(!triples) {
       fprintf(stderr, "%s: Failed to create triples sequence\n", program);
       failures++;

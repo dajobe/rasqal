@@ -99,8 +99,8 @@ rasqal_new_rowsource_from_handler(rasqal_world* world,
   else
     rowsource->vars_table = NULL;
 
-  rowsource->variables_sequence = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable,
-                                                      (raptor_data_print_handler)rasqal_variable_print);
+  rowsource->variables_sequence = raptor_new_sequence(rasqal_variable_free_handler,
+                                                      rasqal_variable_print_handler);
   if(!rowsource->variables_sequence) {
     rasqal_free_rowsource(rowsource);
     return NULL;
@@ -525,8 +525,8 @@ rasqal_rowsource_read_row(rasqal_rowsource *rowsource)
     if(rowsource->cache_state == RASQAL_ROWSOURCE_CACHE_COLLECTING) {
       /* Replay needs a sequence even when the first read returns no row. */
       if(!rowsource->rows_sequence) {
-        rowsource->rows_sequence = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
-                                                       (raptor_data_print_handler)rasqal_row_print);
+        rowsource->rows_sequence = raptor_new_sequence(rasqal_row_free_handler,
+                                                       rasqal_row_print_handler);
         if(!rowsource->rows_sequence)
           goto failed;
         rowsource->offset = 0;
@@ -685,8 +685,8 @@ rasqal_rowsource_read_all_rows(rasqal_rowsource *rowsource)
     goto done;
   }
 
-  seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
-                            (raptor_data_print_handler)rasqal_row_print);
+  seq = raptor_new_sequence(rasqal_row_free_handler,
+                            rasqal_row_print_handler);
   if(!seq)
     goto failed;
 
@@ -709,8 +709,8 @@ rasqal_rowsource_read_all_rows(rasqal_rowsource *rowsource)
 
   /* A bulk handler may return NULL for normal exhaustion. */
   if(!seq) {
-    seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
-                              (raptor_data_print_handler)rasqal_row_print);
+    seq = raptor_new_sequence(rasqal_row_free_handler,
+                              rasqal_row_print_handler);
     if(!seq)
       goto failed;
   }

@@ -53,7 +53,7 @@ typedef struct
 
 
 static void
-rasqal_engine_rowsort_free_compare_data(const void* user_data)
+rasqal_engine_rowsort_free_compare_data(void* user_data)
 {
   rowsort_compare_data* rcd = (rowsort_compare_data*)user_data;
 
@@ -148,9 +148,9 @@ rasqal_engine_new_rowsort_map(int is_distinct, int compare_flags,
   rcd->order_conditions_sequence = order_conditions_sequence;
   
   return rasqal_new_map(rasqal_engine_rowsort_row_compare, rcd,
-                        (raptor_data_free_handler)rasqal_engine_rowsort_free_compare_data,
-                        (raptor_data_free_handler)rasqal_free_row,
-                        (raptor_data_free_handler)rasqal_free_row,
+                        rasqal_engine_rowsort_free_compare_data,
+                        rasqal_row_free_handler,
+                        rasqal_row_free_handler,
                         rasqal_engine_rowsort_map_print_row,
                         NULL,
                         0);

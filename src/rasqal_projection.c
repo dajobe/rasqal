@@ -129,8 +129,8 @@ rasqal_projection_add_variable(rasqal_projection* projection,
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(var, rasqal_variable, 1);
 
   if(!projection->variables) {
-    projection->variables = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable,
-                                                (raptor_data_print_handler)rasqal_variable_print);
+    projection->variables = raptor_new_sequence(rasqal_variable_free_handler,
+                                                rasqal_variable_print_handler);
     if(!projection->variables)
       return 1;
   }

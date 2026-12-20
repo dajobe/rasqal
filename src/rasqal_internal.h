@@ -55,6 +55,17 @@ extern "C" {
 #define RASQAL_NORETURN
 #endif
 
+#ifndef RASQAL_INTERNAL_API
+#  if defined(_WIN32) || defined(__CYGWIN__)
+     /* Windows: not marking dllexport keeps these out of the export table */
+#    define RASQAL_INTERNAL_API
+#  elif defined(__GNUC__) && (__GNUC__ >= 4)
+#    define RASQAL_INTERNAL_API __attribute__((visibility("hidden")))
+#  else
+#    define RASQAL_INTERNAL_API
+#  endif
+#endif
+
 /* Can be over-ridden or undefined in a config.h file or -Ddefine */
 #ifndef RASQAL_INLINE
 #define RASQAL_INLINE inline
@@ -1455,6 +1466,19 @@ unsigned char* rasqal_world_generate_bnodeid(rasqal_world* world, unsigned char 
 int rasqal_world_reset_now(rasqal_world* world);
 struct timeval* rasqal_world_get_now_timeval(rasqal_world* world);
 int rasqal_avltree_compare_pointers(const void* a, const void* b);
+RASQAL_INTERNAL_API void rasqal_row_free_handler(void* data);
+RASQAL_INTERNAL_API int rasqal_row_print_handler(void* object, FILE* fh);
+RASQAL_INTERNAL_API void rasqal_variable_free_handler(void* data);
+RASQAL_INTERNAL_API int rasqal_variable_print_handler(void* object, FILE* fh);
+RASQAL_INTERNAL_API void rasqal_expression_free_handler(void* data);
+RASQAL_INTERNAL_API int rasqal_expression_print_handler(void* object, FILE* fh);
+RASQAL_INTERNAL_API void rasqal_triple_free_handler(void* data);
+RASQAL_INTERNAL_API int rasqal_triple_print_handler(void* object, FILE* fh);
+RASQAL_INTERNAL_API void rasqal_graph_pattern_free_handler(void* data);
+RASQAL_INTERNAL_API int rasqal_graph_pattern_print_handler(void* object, FILE* fh);
+RASQAL_INTERNAL_API void rasqal_literal_free_handler(void* data);
+RASQAL_INTERNAL_API int rasqal_literal_print_handler(void* object, FILE* fh);
+RASQAL_INTERNAL_API void rasqal_data_graph_free_handler(void* data);
 
 /* Repeated small joins are quadratic in Raptor 2.0.15 and 2.0.16.
  * https://github.com/dajobe/raptor/issues/140

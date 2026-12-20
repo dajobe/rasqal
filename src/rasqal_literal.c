@@ -4883,6 +4883,20 @@ rasqal_literal_sequence_sort_map_print_literal_sequence(void *object, FILE *fh)
 }
 
 
+static void
+rasqal_raptor_sequence_free_handler(void* data)
+{
+  raptor_free_sequence((raptor_sequence*)data);
+}
+
+
+static int
+rasqal_raptor_sequence_print_handler(void* object, FILE* fh)
+{
+  return raptor_sequence_print((raptor_sequence*)object, fh);
+}
+
+
 /**
  * rasqal_new_literal_sequence_sort_map:
  * @compare_flags: flags for rasqal_literal_compare()
@@ -4910,7 +4924,7 @@ rasqal_new_literal_sequence_sort_map(int is_distinct, int compare_flags)
   return rasqal_new_map(rasqal_literal_sequence_sort_map_compare,
                         lsscd,
                         (raptor_data_free_handler)rasqal_free_memory,
-                        (raptor_data_free_handler)raptor_free_sequence,
+                        rasqal_raptor_sequence_free_handler,
                         NULL, /* free_value_fn */
                         rasqal_literal_sequence_sort_map_print_literal_sequence,
                         NULL,
@@ -4980,8 +4994,8 @@ rasqal_new_literal_sequence_of_sequence_from_data(rasqal_world* world,
 #define GET_CELL(row, column, offset) \
   row_data[((((row) * width) + (column))<<1) + (offset)]
 
-  seq = raptor_new_sequence((raptor_data_free_handler)raptor_free_sequence,
-                            (raptor_data_print_handler)raptor_sequence_print);
+  seq = raptor_new_sequence(rasqal_raptor_sequence_free_handler,
+                            rasqal_raptor_sequence_print_handler);
   if(!seq)
     return NULL;
 
@@ -4999,8 +5013,8 @@ rasqal_new_literal_sequence_of_sequence_from_data(rasqal_world* world,
     if(!data_values_seen)
       break;
     
-    row = raptor_new_sequence((raptor_data_free_handler)rasqal_free_literal,
-                              (raptor_data_print_handler)rasqal_literal_print);
+    row = raptor_new_sequence(rasqal_literal_free_handler,
+                              rasqal_literal_print_handler);
     if(!row) {
       raptor_free_sequence(seq); seq = NULL;
       goto tidy;

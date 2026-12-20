@@ -175,6 +175,13 @@ test_cached_row_lifetime(rasqal_world* world)
 }
 
 
+static void
+test_row_free_handler(void* data)
+{
+  rasqal_free_row((rasqal_row*)data);
+}
+
+
 /* A missing second row forces a copy failure after retaining the first. */
 static raptor_sequence*
 read_incomplete_sequence(rasqal_rowsource* rs, void* user_data)
@@ -182,7 +189,7 @@ read_incomplete_sequence(rasqal_rowsource* rs, void* user_data)
   raptor_sequence* rows;
   rasqal_row* row;
 
-  rows = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row, NULL);
+  rows = raptor_new_sequence(test_row_free_handler, NULL);
   if(!rows)
     return NULL;
   row = rasqal_new_row_for_size(rs->world, 0);

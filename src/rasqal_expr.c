@@ -1906,8 +1906,8 @@ rasqal_expression_copy_expression_sequence(raptor_sequence* exprs_seq)
   if(!exprs_seq)
     return NULL;
   
-  nexprs_seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_expression,
-                                   (raptor_data_print_handler)rasqal_expression_print);
+  nexprs_seq = raptor_new_sequence(rasqal_expression_free_handler,
+                                   rasqal_expression_print_handler);
   if(!nexprs_seq)
     return NULL;
 
@@ -1968,8 +1968,8 @@ rasqal_expression_sequence_evaluate(rasqal_evaluation_context* context,
     return NULL;
   }
 
-  literal_seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_literal,
-                                    (raptor_data_print_handler)rasqal_literal_print);
+  literal_seq = raptor_new_sequence(rasqal_literal_free_handler,
+                                    rasqal_literal_print_handler);
 
   for(i = 0; i < size; i++) {
     rasqal_expression* e;

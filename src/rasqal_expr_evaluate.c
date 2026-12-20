@@ -2001,8 +2001,8 @@ rasqal_expression_evaluate_exists(rasqal_expression *e,
     
     RASQAL_DEBUG1("EXISTS: Creating isolated pattern for expression evaluation\n");
     /* Extract triples from the basic pattern's start/end range */
-    exists_triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
-                                         (raptor_data_print_handler)rasqal_triple_print);
+    exists_triples = raptor_new_sequence(rasqal_triple_free_handler,
+                                         rasqal_triple_print_handler);
     if(!exists_triples) {
       if(error_p)
         *error_p = 1;
@@ -2256,8 +2256,8 @@ rasqal_expression_evaluate_not_exists(rasqal_expression *e,
     
     RASQAL_DEBUG1("NOT EXISTS: Creating isolated pattern for expression evaluation\n");
     /* Extract triples from the basic pattern's start/end range */
-    exists_triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
-                                         (raptor_data_print_handler)rasqal_triple_print);
+    exists_triples = raptor_new_sequence(rasqal_triple_free_handler,
+                                         rasqal_triple_print_handler);
     if(!exists_triples) {
       if(error_p)
         *error_p = 1;

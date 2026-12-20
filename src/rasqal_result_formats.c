@@ -113,12 +113,19 @@ rasqal_free_query_results_format_factory(rasqal_query_results_format_factory* fa
 }
 
 
+static void
+rasqal_query_results_format_factory_free_handler(void* data)
+{
+  rasqal_free_query_results_format_factory((rasqal_query_results_format_factory*)data);
+}
+
+
 int
 rasqal_init_result_formats(rasqal_world* world)
 {
   int rc = 0;
   
-  world->query_results_formats = raptor_new_sequence((raptor_data_free_handler)rasqal_free_query_results_format_factory, NULL);
+  world->query_results_formats = raptor_new_sequence(rasqal_query_results_format_factory_free_handler, NULL);
   if(!world->query_results_formats)
     return 1;
 

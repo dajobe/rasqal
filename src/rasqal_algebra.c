@@ -1779,8 +1779,8 @@ rasqal_algebra_has_correlated_not_exists(rasqal_algebra_node* node)
     return 0;
     
   /* Create sequences to collect variables */
-  not_exists_vars = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable, NULL);
-  rhs_bound_vars = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable, NULL);
+  not_exists_vars = raptor_new_sequence(rasqal_variable_free_handler, NULL);
+  rhs_bound_vars = raptor_new_sequence(rasqal_variable_free_handler, NULL);
   
   if(!not_exists_vars || !rhs_bound_vars) {
     if(not_exists_vars) raptor_free_sequence(not_exists_vars);
@@ -2242,8 +2242,8 @@ rasqal_algebra_get_bound_variables(rasqal_query* query)
   int i;
   int size;
   
-  seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable,
-                            (raptor_data_print_handler)rasqal_variable_print);
+  seq = raptor_new_sequence(rasqal_variable_free_handler,
+                            rasqal_variable_print_handler);
   if(!seq)
     return NULL;
 
@@ -2424,12 +2424,12 @@ rasqal_algebra_extract_aggregate_expressions(rasqal_query* query,
     return 1;
 
   /* Sequence to hold list of aggregate expressions */
-  seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_expression,
-                            (raptor_data_print_handler)rasqal_expression_print);
+  seq = raptor_new_sequence(rasqal_expression_free_handler,
+                            rasqal_expression_print_handler);
   ae->agg_exprs = seq;
 
-  seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable,
-                            (raptor_data_print_handler)rasqal_variable_print);
+  seq = raptor_new_sequence(rasqal_variable_free_handler,
+                            rasqal_variable_print_handler);
   ae->agg_vars_seq = seq;
 
   if(!ae->agg_exprs || !ae->agg_vars_seq)
@@ -2888,8 +2888,8 @@ rasqal_algebra_query_add_projection(rasqal_query* query,
   if(seq)
     vars_size = raptor_sequence_size(seq);
   
-  vars_seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable,
-                                 (raptor_data_print_handler)rasqal_variable_print);
+  vars_seq = raptor_new_sequence(rasqal_variable_free_handler,
+                                 rasqal_variable_print_handler);
   if(!vars_seq) {
     rasqal_free_algebra_node(node);
     return NULL;
@@ -3078,6 +3078,18 @@ check_aggregate_count(rasqal_world* world, const char* text, int expected)
 }
 
 
+static void
+test_expression_free_handler(void* data)
+{
+  rasqal_free_expression((rasqal_expression*)data);
+}
+
+
+static int
+test_expression_print_handler(void* object, FILE* fh)
+{
+  return rasqal_expression_print((rasqal_expression*)object, fh);
+}
 int
 main(int argc, char *argv[]) {
   char const *program = rasqal_basename(*argv);
@@ -3304,8 +3316,8 @@ main(int argc, char *argv[]) {
   /* This is an artificial order conditions sequence equivalent to
    * ORDER BY 1, 2 which would probably never appear in a query.
    */
-  conditions = raptor_new_sequence((raptor_data_free_handler)rasqal_free_expression,
-                                   (raptor_data_print_handler)rasqal_expression_print);
+  conditions = raptor_new_sequence(test_expression_free_handler,
+                                   test_expression_print_handler);
   if(!conditions)
     FAIL;
   lit3 = rasqal_new_integer_literal(world, RASQAL_LITERAL_INTEGER, 1);

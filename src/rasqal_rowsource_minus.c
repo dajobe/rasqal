@@ -298,8 +298,8 @@ rasqal_minus_read_row_simple(rasqal_rowsource* rowsource,
 
   /* Read all RHS rows once if we haven't done so yet */
   if(!con->rhs_rows_read) {
-    con->rhs_rows = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row, 
-                                        (raptor_data_print_handler)rasqal_row_print);
+    con->rhs_rows = raptor_new_sequence(rasqal_row_free_handler,
+                                        rasqal_row_print_handler);
     if(con->rhs_rows) {
       rasqal_row* rhs_row;
       while((rhs_row = rasqal_rowsource_read_row(con->rhs_rowsource)) != NULL) {
@@ -489,8 +489,8 @@ rasqal_minus_rowsource_read_all_rows(rasqal_rowsource* rowsource,
   if(con->failed)
     return NULL;
 
-  rows = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
-                             (raptor_data_print_handler)rasqal_row_print);
+  rows = raptor_new_sequence(rasqal_row_free_handler,
+                             rasqal_row_print_handler);
   if(!rows)
     return NULL;
 

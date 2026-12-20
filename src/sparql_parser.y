@@ -200,6 +200,146 @@ print_op_expr(sparql_op_expr* oe, FILE* fh)
 }
 
 
+static void
+free_op_expr_handler(void* data)
+{
+  free_op_expr((sparql_op_expr*)data);
+}
+
+
+static int
+print_op_expr_handler(void* object, FILE* fh)
+{
+  return print_op_expr((sparql_op_expr*)object, fh);
+}
+
+
+static void
+sparql_formula_free_handler(void* data)
+{
+  rasqal_free_formula((rasqal_formula*)data);
+}
+
+
+static int
+sparql_formula_print_handler(void* object, FILE* fh)
+{
+  return rasqal_formula_print((rasqal_formula*)object, fh);
+}
+
+
+static void
+sparql_uri_free_handler(void* data)
+{
+  raptor_free_uri((raptor_uri*)data);
+}
+
+
+static int
+sparql_uri_print_handler(void* object, FILE* fh)
+{
+  return raptor_uri_print((const raptor_uri*)object, fh);
+}
+
+
+static void
+sparql_row_free_handler(void* data)
+{
+  rasqal_free_row((rasqal_row*)data);
+}
+
+
+static int
+sparql_row_print_handler(void* object, FILE* fh)
+{
+  return rasqal_row_print((rasqal_row*)object, fh);
+}
+
+
+static void
+sparql_variable_free_handler(void* data)
+{
+  rasqal_free_variable((rasqal_variable*)data);
+}
+
+
+static int
+sparql_variable_print_handler(void* object, FILE* fh)
+{
+  return rasqal_variable_print((rasqal_variable*)object, fh);
+}
+
+
+static void
+sparql_expression_free_handler(void* data)
+{
+  rasqal_free_expression((rasqal_expression*)data);
+}
+
+
+static int
+sparql_expression_print_handler(void* object, FILE* fh)
+{
+  return rasqal_expression_print((rasqal_expression*)object, fh);
+}
+
+
+static void
+sparql_triple_free_handler(void* data)
+{
+  rasqal_free_triple((rasqal_triple*)data);
+}
+
+
+static int
+sparql_triple_print_handler(void* object, FILE* fh)
+{
+  return rasqal_triple_print((rasqal_triple*)object, fh);
+}
+
+
+static void
+sparql_graph_pattern_free_handler(void* data)
+{
+  rasqal_free_graph_pattern((rasqal_graph_pattern*)data);
+}
+
+
+static int
+sparql_graph_pattern_print_handler(void* object, FILE* fh)
+{
+  return rasqal_graph_pattern_print((rasqal_graph_pattern*)object, fh);
+}
+
+
+static void
+sparql_literal_free_handler(void* data)
+{
+  rasqal_free_literal((rasqal_literal*)data);
+}
+
+
+static int
+sparql_literal_print_handler(void* object, FILE* fh)
+{
+  return rasqal_literal_print((rasqal_literal*)object, fh);
+}
+
+
+static void
+sparql_data_graph_free_handler(void* data)
+{
+  rasqal_free_data_graph((rasqal_data_graph*)data);
+}
+
+
+static int
+sparql_data_graph_print_handler(void* object, FILE* fh)
+{
+  return rasqal_data_graph_print((rasqal_data_graph*)object, fh);
+}
+
+
 /*
  * sparql_new_object_formula:
  * @rq: query
@@ -224,8 +364,8 @@ sparql_new_object_formula(rasqal_query* rq, rasqal_formula* object)
   if(!formula)
     goto failed;
 
-  formula->triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
-                                         (raptor_data_print_handler)rasqal_triple_print);
+  formula->triples = raptor_new_sequence(sparql_triple_free_handler,
+                                         sparql_triple_print_handler);
   if(!formula->triples)
     goto failed;
 
@@ -1253,8 +1393,8 @@ ExpressionList: ExpressionList ',' Expression
 }
 | Expression
 {
-  $$ = raptor_new_sequence((raptor_data_free_handler)rasqal_free_expression,
-                           (raptor_data_print_handler)rasqal_expression_print);
+  $$ = raptor_new_sequence(sparql_expression_free_handler,
+                           sparql_expression_print_handler);
   if(!$$)
     YYERROR_MSG("ExpressionList 2: failed to create sequence");
 
@@ -1358,8 +1498,8 @@ ConstructQuery: CONSTRUCT ConstructTemplate
     int i;
     int size = raptor_sequence_size($5);
     
-    seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
-                              (raptor_data_print_handler)rasqal_triple_print);
+    seq = raptor_new_sequence(sparql_triple_free_handler,
+                              sparql_triple_print_handler);
     for(i = 0; i < size; i++) {
       rasqal_triple* t = (rasqal_triple*)raptor_sequence_get_at($5, i);
       t = rasqal_new_triple_from_triple(t);
@@ -1446,8 +1586,8 @@ VarOrIRIrefList: VarOrIRIrefList VarOrIRIref
 }
 | VarOrIRIref
 {
-  $$ = raptor_new_sequence((raptor_data_free_handler)rasqal_free_literal,
-                           (raptor_data_print_handler)rasqal_literal_print);
+  $$ = raptor_new_sequence(sparql_literal_free_handler,
+                           sparql_literal_print_handler);
   if(!$$)
     YYERROR_MSG("VarOrIRIrefList 3: cannot create seq");
   if(raptor_sequence_push($$, $1)) {
@@ -1826,8 +1966,8 @@ InsertClause: INSERT '{' ModifyTemplateList '}'
 
 UsingClauseList: UsingClause
 {
-  $$ = raptor_new_sequence((raptor_data_free_handler)rasqal_free_data_graph,
-                           (raptor_data_print_handler)rasqal_data_graph_print);
+  $$ = raptor_new_sequence(sparql_data_graph_free_handler,
+                           sparql_data_graph_print_handler);
   if(!$$) {
     rasqal_free_data_graph($1);
     YYERROR_MSG("UsingClauseList: cannot create dataset");
@@ -2103,8 +2243,8 @@ IriRefList: IriRefList URI_LITERAL
 }
 | URI_LITERAL
 {
-  $$ = raptor_new_sequence((raptor_data_free_handler)raptor_free_uri,
-                           (raptor_data_print_handler)raptor_uri_print);
+  $$ = raptor_new_sequence(sparql_uri_free_handler,
+                           sparql_uri_print_handler);
   if(!$$) {
     if($1)
       raptor_free_uri($1);
@@ -2329,7 +2469,7 @@ DatasetClauseList: DatasetClauseList DatasetClause
 }
 | DatasetClause
 {
-  $$ = raptor_new_sequence((raptor_data_free_handler)rasqal_free_data_graph, (raptor_data_print_handler)rasqal_data_graph_print);
+  $$ = raptor_new_sequence(sparql_data_graph_free_handler, sparql_data_graph_print_handler);
   if($$ && $1)
     raptor_sequence_push($$, $1);
 }
@@ -2453,8 +2593,8 @@ GroupConditionList: GroupConditionList GroupCondition
 }
 | GroupCondition
 {
-  $$ = raptor_new_sequence((raptor_data_free_handler)rasqal_free_expression,
-                           (raptor_data_print_handler)rasqal_expression_print);
+  $$ = raptor_new_sequence(sparql_expression_free_handler,
+                           sparql_expression_print_handler);
   if(!$$) {
     if($1)
       rasqal_free_expression($1);
@@ -2575,8 +2715,8 @@ HavingConditionList: HavingConditionList HavingCondition
 }
 | HavingCondition
 {
-  $$ = raptor_new_sequence((raptor_data_free_handler)rasqal_free_expression,
-                           (raptor_data_print_handler)rasqal_expression_print);
+  $$ = raptor_new_sequence(sparql_expression_free_handler,
+                           sparql_expression_print_handler);
   if(!$$) {
     if($1)
       rasqal_free_expression($1);
@@ -2667,8 +2807,8 @@ OrderConditionList: OrderConditionList OrderCondition
 }
 | OrderCondition
 {
-  $$ = raptor_new_sequence((raptor_data_free_handler)rasqal_free_expression,
-                           (raptor_data_print_handler)rasqal_expression_print);
+  $$ = raptor_new_sequence(sparql_expression_free_handler,
+                           sparql_expression_print_handler);
   if(!$$) {
     if($1)
       rasqal_free_expression($1);
@@ -2805,8 +2945,8 @@ VarList: VarList Var
 }
 | Var
 {
-  $$ = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable,
-                           (raptor_data_print_handler)rasqal_variable_print);
+  $$ = raptor_new_sequence(sparql_variable_free_handler,
+                           sparql_variable_print_handler);
   if(!$$)
     YYERROR_MSG("VarList 2: cannot create seq");
 
@@ -2853,8 +2993,8 @@ DataBlockRowList: DataBlockRowList DataBlockRow
 }
 | DataBlockRow
 {
-  $$ = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
-                           (raptor_data_print_handler)rasqal_row_print);
+  $$ = raptor_new_sequence(sparql_row_free_handler,
+                           sparql_row_print_handler);
   if(!$$) {
     if($1)
       rasqal_free_row($1);
@@ -2932,8 +3072,8 @@ DataBlockValueList: DataBlockValueList DataBlockValue
   rasqal_literal_print($1, stderr);
   fputc('\n', stderr);
 #endif
-  $$ = raptor_new_sequence((raptor_data_free_handler)rasqal_free_literal,
-                           (raptor_data_print_handler)rasqal_literal_print);
+  $$ = raptor_new_sequence(sparql_literal_free_handler,
+                           sparql_literal_print_handler);
   if(!$$) {
     if($1)
       rasqal_free_literal($1);
@@ -3384,8 +3524,8 @@ OptionalGraphPattern: OPTIONAL GroupGraphPattern
     /* Mark the graph pattern as a sub-pattern for proper scope handling */
     rasqal_graph_pattern_mark_as_subpattern($2);
 
-    seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_graph_pattern,
-                              (raptor_data_print_handler)rasqal_graph_pattern_print);
+    seq = raptor_new_sequence(sparql_graph_pattern_free_handler,
+                              sparql_graph_pattern_print_handler);
     if(!seq) {
       rasqal_free_graph_pattern($2);
       YYERROR_MSG("OptionalGraphPattern 1: cannot create sequence");
@@ -3426,8 +3566,8 @@ GraphGraphPattern: GRAPH VarOrIRIref GroupGraphPattern
     /* Mark the graph pattern as a sub-pattern for proper scope handling */
     rasqal_graph_pattern_mark_as_subpattern($3);
 
-    seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_graph_pattern,
-                              (raptor_data_print_handler)rasqal_graph_pattern_print);
+    seq = raptor_new_sequence(sparql_graph_pattern_free_handler,
+                              sparql_graph_pattern_print_handler);
     if(!seq) {
       rasqal_free_graph_pattern($3);
       YYERROR_MSG("GraphGraphPattern 1: cannot create sequence");
@@ -3643,8 +3783,8 @@ GroupOrUnionGraphPatternList: GroupOrUnionGraphPatternList UNION GroupGraphPatte
 | GroupGraphPattern
 {
   raptor_sequence *seq;
-  seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_graph_pattern,
-                            (raptor_data_print_handler)rasqal_graph_pattern_print);
+  seq = raptor_new_sequence(sparql_graph_pattern_free_handler,
+                            sparql_graph_pattern_print_handler);
   if(!seq) {
     if($1)
       rasqal_free_graph_pattern($1);
@@ -3705,8 +3845,8 @@ FunctionCall: IRIref '(' DistinctOpt ArgListNoBraces ParamsOpt ')'
   raptor_uri* uri = rasqal_literal_as_uri($1);
   
   if(!$4) {
-    $4 = raptor_new_sequence((raptor_data_free_handler)rasqal_free_expression,
-                             (raptor_data_print_handler)rasqal_expression_print);
+    $4 = raptor_new_sequence(sparql_expression_free_handler,
+                             sparql_expression_print_handler);
     if(!$4) {
       rasqal_free_literal($1);
       YYERROR_MSG("FunctionCall: cannot create sequence");
@@ -3744,8 +3884,8 @@ IRIrefBrace ArgListNoBraces ')'
   raptor_uri* uri = rasqal_literal_as_uri($1);
   
   if(!$2) {
-    $2 = raptor_new_sequence((raptor_data_free_handler)rasqal_free_expression,
-                             (raptor_data_print_handler)rasqal_expression_print);
+    $2 = raptor_new_sequence(sparql_expression_free_handler,
+                             sparql_expression_print_handler);
     if(!$2) {
       rasqal_free_literal($1);
       YYERROR_MSG("FunctionCall: cannot create sequence");
@@ -3786,8 +3926,8 @@ CoalesceExpression: COALESCE ArgList
   }
   
   if(!$2) {
-    $2 = raptor_new_sequence((raptor_data_free_handler)rasqal_free_expression,
-                             (raptor_data_print_handler)rasqal_expression_print);
+    $2 = raptor_new_sequence(sparql_expression_free_handler,
+                             sparql_expression_print_handler);
     if(!$2)
       YYERROR_MSG("FunctionCall: cannot create sequence");
   }
@@ -3820,8 +3960,8 @@ ArgListNoBraces: ArgListNoBraces ',' Expression
 }
 | Expression
 {
-  $$ = raptor_new_sequence((raptor_data_free_handler)rasqal_free_expression,
-                           (raptor_data_print_handler)rasqal_expression_print);
+  $$ = raptor_new_sequence(sparql_expression_free_handler,
+                           sparql_expression_print_handler);
   if(!$$) {
     if($1)
       rasqal_free_expression($1);
@@ -3836,8 +3976,8 @@ ArgListNoBraces: ArgListNoBraces ',' Expression
 }
 | /* empty */
 {
-  $$ = raptor_new_sequence((raptor_data_free_handler)rasqal_free_expression,
-                           (raptor_data_print_handler)rasqal_expression_print);
+  $$ = raptor_new_sequence(sparql_expression_free_handler,
+                           sparql_expression_print_handler);
 }
 ;
 
@@ -3857,8 +3997,8 @@ ConstructTriplesOpt: ConstructTriples
 }
 | /* empty */
 {
-  $$ = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
-                           (raptor_data_print_handler)rasqal_triple_print);
+  $$ = raptor_new_sequence(sparql_triple_free_handler,
+                           sparql_triple_print_handler);
   if(!$$) {
     YYERROR_MSG("ConstructTriplesOpt: cannot create sequence");
   }
@@ -4248,8 +4388,8 @@ Collection: '(' GraphNodeListNotEmpty ')'
   if(!$$)
     YYERR_MSG_GOTO(err_Collection, "Collection: cannot create formula");
 
-  $$->triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
-                                    (raptor_data_print_handler)rasqal_triple_print);
+  $$->triples = raptor_new_sequence(sparql_triple_free_handler,
+                                    sparql_triple_print_handler);
   if(!$$->triples)
     YYERR_MSG_GOTO(err_Collection, "Collection: cannot create sequence");
 
@@ -4370,8 +4510,8 @@ GraphNodeListNotEmpty: GraphNodeListNotEmpty GraphNode
 
   $$ = $1;
   if(!$$) {
-    $$ = raptor_new_sequence((raptor_data_free_handler)rasqal_free_formula,
-                             (raptor_data_print_handler)rasqal_formula_print);
+    $$ = raptor_new_sequence(sparql_formula_free_handler,
+                             sparql_formula_print_handler);
     if(!$$)
       YYERR_MSG_GOTO(err_GraphNodeListNotEmpty,
                      "GraphNodeListNotEmpty: cannot create formula");
@@ -4416,8 +4556,8 @@ GraphNodeListNotEmpty: GraphNodeListNotEmpty GraphNode
   if(!$1)
     $$ = NULL;
   else {
-    $$ = raptor_new_sequence((raptor_data_free_handler)rasqal_free_formula,
-                             (raptor_data_print_handler)rasqal_formula_print);
+    $$ = raptor_new_sequence(sparql_formula_free_handler,
+                             sparql_formula_print_handler);
     if(!$$) {
       rasqal_free_formula($1);
       YYERROR_MSG("GraphNodeListNotEmpty 2: cannot create sequence");
@@ -4745,8 +4885,8 @@ AdExOpExpressionListInner: '+' MultiplicativeExpression
 {
   sparql_op_expr* oe;
 
-  $$ = raptor_new_sequence((raptor_data_free_handler)free_op_expr,
-                           (raptor_data_print_handler)print_op_expr);
+  $$ = raptor_new_sequence(free_op_expr_handler,
+                           print_op_expr_handler);
   if(!$$)
     YYERROR_MSG("AdExOpExpressionListInner 1: failed to create sequence");
 
@@ -4764,8 +4904,8 @@ AdExOpExpressionListInner: '+' MultiplicativeExpression
 {
   sparql_op_expr* oe;
 
-  $$ = raptor_new_sequence((raptor_data_free_handler)free_op_expr,
-                           (raptor_data_print_handler)print_op_expr);
+  $$ = raptor_new_sequence(free_op_expr_handler,
+                           print_op_expr_handler);
   if(!$$)
     YYERROR_MSG("AdExOpExpressionListInner 2: failed to create sequence");
 
@@ -4811,8 +4951,8 @@ AdExOpExpressionListInner: '+' MultiplicativeExpression
     YYERROR_MSG("AdExOpExpressionListInner 3: cannot create plus expr");
   }
 
-  $$ = raptor_new_sequence((raptor_data_free_handler)free_op_expr,
-                           (raptor_data_print_handler)print_op_expr);
+  $$ = raptor_new_sequence(free_op_expr_handler,
+                           print_op_expr_handler);
   if(!$$) {
     free_op_expr(oe);
     YYERROR_MSG("AdExOpExpressionListInner 3: failed to create sequence");
@@ -4856,8 +4996,8 @@ AdExOpExpressionListInner: '+' MultiplicativeExpression
     YYERROR_MSG("AdExOpExpressionListInner 4: cannot create plus expr");
   }
 
-  $$ = raptor_new_sequence((raptor_data_free_handler)free_op_expr,
-                           (raptor_data_print_handler)print_op_expr);
+  $$ = raptor_new_sequence(free_op_expr_handler,
+                           print_op_expr_handler);
   if(!$$) {
     free_op_expr(oe);
     YYERROR_MSG("AdExOpExpressionListInner 4: failed to create sequence");
@@ -4910,8 +5050,8 @@ AdExOpUnaryExpressionList: AdExOpUnaryExpressionList AdExOpUnaryExpression
 }
 | AdExOpUnaryExpression
 {
-  $$ = raptor_new_sequence((raptor_data_free_handler)free_op_expr,
-                           (raptor_data_print_handler)print_op_expr);
+  $$ = raptor_new_sequence(free_op_expr_handler,
+                           print_op_expr_handler);
   if(!$$)
     YYERROR_MSG("AdExOpUnaryExpressionListOpt 2: failed to create sequence");
 
@@ -5007,8 +5147,8 @@ MuExOpUnaryExpressionList: MuExOpUnaryExpressionList MuExOpUnaryExpression
 }
 | MuExOpUnaryExpression
 {
-  $$ = raptor_new_sequence((raptor_data_free_handler)free_op_expr,
-                           (raptor_data_print_handler)print_op_expr);
+  $$ = raptor_new_sequence(free_op_expr_handler,
+                           print_op_expr_handler);
   if(!$$)
     YYERROR_MSG("MuExOpUnaryExpressionListOpt 2: failed to create sequence");
 
@@ -5354,8 +5494,8 @@ BuiltInCall: STR '(' Expression ')'
 
   /* Put the original graph pattern directly in the expression args
    * The EXISTS evaluation will handle the logic, not a graph pattern wrapper */
-  args = raptor_new_sequence((raptor_data_free_handler)rasqal_free_graph_pattern,
-                             (raptor_data_print_handler)rasqal_graph_pattern_print);
+  args = raptor_new_sequence(sparql_graph_pattern_free_handler,
+                             sparql_graph_pattern_print_handler);
   if(!args || raptor_sequence_push(args, $2)) {
     if(args)
       raptor_free_sequence(args);
@@ -5376,8 +5516,8 @@ BuiltInCall: STR '(' Expression ')'
 
   /* Put the original graph pattern directly in the expression args
    * The NOT EXISTS evaluation will handle the logic, not a graph pattern wrapper */
-  args = raptor_new_sequence((raptor_data_free_handler)rasqal_free_graph_pattern,
-                             (raptor_data_print_handler)rasqal_graph_pattern_print);
+  args = raptor_new_sequence(sparql_graph_pattern_free_handler,
+                             sparql_graph_pattern_print_handler);
   if(!args || raptor_sequence_push(args, $3)) {
     if(args)
       raptor_free_sequence(args);

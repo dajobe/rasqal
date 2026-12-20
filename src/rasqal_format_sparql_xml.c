@@ -1193,7 +1193,7 @@ rasqal_query_results_get_rowsource_sparql_xml(rasqal_query_results_formatter* fo
   if(!con)
     return NULL;
 
-  con->results_sequence = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row, (raptor_data_print_handler)rasqal_row_print);
+  con->results_sequence = raptor_new_sequence(rasqal_row_free_handler, rasqal_row_print_handler);
 
   con->vars_table = rasqal_new_variables_table_from_variables_table(vars_table);
   

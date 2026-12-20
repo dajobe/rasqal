@@ -350,13 +350,13 @@ rasqal_new_variables_table(rasqal_world* world)
   vt->usage = 1;
   vt->world = world;
 
-  vt->variables_sequence = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable,
-                                               (raptor_data_print_handler)rasqal_variable_print);
+  vt->variables_sequence = raptor_new_sequence(rasqal_variable_free_handler,
+                                               rasqal_variable_print_handler);
   if(!vt->variables_sequence)
     goto tidy;
 
-  vt->anon_variables_sequence = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable,
-                                                    (raptor_data_print_handler)rasqal_variable_print);
+  vt->anon_variables_sequence = raptor_new_sequence(rasqal_variable_free_handler,
+                                                    rasqal_variable_print_handler);
   if(!vt->anon_variables_sequence)
     goto tidy;
 
@@ -776,8 +776,8 @@ rasqal_variable_copy_variable_sequence(raptor_sequence* vars_seq)
   if(!vars_seq)
     return NULL;
   
-  nvars_seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable,
-                                  (raptor_data_print_handler)rasqal_variable_print);
+  nvars_seq = raptor_new_sequence(rasqal_variable_free_handler,
+                                  rasqal_variable_print_handler);
   if(!nvars_seq)
     return NULL;
 

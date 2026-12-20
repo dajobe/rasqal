@@ -340,8 +340,8 @@ rasqal_query_remove_duplicate_select_vars(rasqal_query* rq,
       if(!new_seq) {
         int j;
         new_seq = raptor_new_sequence(
-          (raptor_data_free_handler)rasqal_free_variable,
-          (raptor_data_print_handler)rasqal_variable_print);
+          rasqal_variable_free_handler,
+          rasqal_variable_print_handler);
         if(!new_seq)
           goto failed;
         for(j = 0; j < i; j++) {
@@ -545,7 +545,7 @@ rasqal_query_merge_triple_patterns(rasqal_query* query,
     }
   #endif
 
-    seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_graph_pattern, (raptor_data_print_handler)rasqal_graph_pattern_print);
+    seq = raptor_new_sequence(rasqal_graph_pattern_free_handler, rasqal_graph_pattern_print_handler);
     if(!seq)
       return 1;
 
@@ -675,7 +675,7 @@ rasqal_query_remove_empty_group_graph_patterns(rasqal_query* query,
     return 0;
   }
   
-  seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_graph_pattern, (raptor_data_print_handler)rasqal_graph_pattern_print);
+  seq = raptor_new_sequence(rasqal_graph_pattern_free_handler, rasqal_graph_pattern_print_handler);
   if(!seq) {
     RASQAL_DEBUG1("Cannot create new gp sequence\n");
     *modified = -1;
@@ -1825,8 +1825,8 @@ rasqal_graph_patterns_join(rasqal_graph_pattern *dest_gp,
 
   if(src_gp->graph_patterns) {
     if(!dest_gp->graph_patterns) {
-      dest_gp->graph_patterns = raptor_new_sequence((raptor_data_free_handler)rasqal_free_graph_pattern,
-                                                    (raptor_data_print_handler)rasqal_graph_pattern_print);
+      dest_gp->graph_patterns = raptor_new_sequence(rasqal_graph_pattern_free_handler,
+                                                    rasqal_graph_pattern_print_handler);
       if(!dest_gp->graph_patterns)
         return -1;
     }

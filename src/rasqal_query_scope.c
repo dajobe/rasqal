@@ -44,6 +44,13 @@
 
 #ifndef STANDALONE
 
+static void
+rasqal_query_scope_free_handler(void* data)
+{
+  rasqal_free_query_scope((rasqal_query_scope*)data);
+}
+
+
 /**
  * rasqal_new_query_scope:
  * @query: rasqal query (borrowed, must not be NULL)
@@ -121,8 +128,8 @@ rasqal_new_query_scope(rasqal_query* query, int scope_type, rasqal_query_scope* 
   scope->parent_scope = parent_scope;
 
   /* Create owned triples sequence */
-  scope->owned_triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
-                                           (raptor_data_print_handler)rasqal_triple_print);
+  scope->owned_triples = raptor_new_sequence(rasqal_triple_free_handler,
+                                           rasqal_triple_print_handler);
   if(!scope->owned_triples)
     goto tidy;
 
@@ -137,7 +144,7 @@ rasqal_new_query_scope(rasqal_query* query, int scope_type, rasqal_query_scope* 
     goto tidy;
 
   /* Create child scopes sequence */
-  scope->child_scopes = raptor_new_sequence((raptor_data_free_handler)rasqal_free_query_scope, NULL);
+  scope->child_scopes = raptor_new_sequence(rasqal_query_scope_free_handler, NULL);
   if(!scope->child_scopes)
     goto tidy;
 

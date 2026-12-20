@@ -167,6 +167,13 @@ print_help(rasqal_world* world, raptor_world* raptor_world_ptr)
 }
 
 
+static void
+testrunner_uri_free_handler(void* data)
+{
+  raptor_free_uri((raptor_uri*)data);
+}
+
+
 int
 main(int argc, char *argv[])
 {
@@ -311,7 +318,7 @@ main(int argc, char *argv[])
   }
 
   /* A sequence of owned URIs */
-  seq = raptor_new_sequence((raptor_data_free_handler)raptor_free_uri, NULL);
+  seq = raptor_new_sequence(testrunner_uri_free_handler, NULL);
   raptor_sequence_push(seq, raptor_uri_copy(uri));
 
   result = manifest_manifests_run(mw, seq, base_uri,

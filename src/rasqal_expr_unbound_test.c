@@ -20,6 +20,13 @@
 
 static int verbose = 1;
 
+
+static void
+test_expression_free_handler(void* data)
+{
+  rasqal_free_expression((rasqal_expression*)data);
+}
+
 static void
 print_result_prefix(const char* name)
 {
@@ -257,7 +264,7 @@ test_in_expressions_unbound(rasqal_world* world, rasqal_query* query,
 
   print_result_prefix(test_name);
 
-  args = raptor_new_sequence((raptor_data_free_handler)rasqal_free_expression, NULL);
+  args = raptor_new_sequence(test_expression_free_handler, NULL);
   raptor_sequence_push(args, rasqal_new_expression_from_expression(const_expr));
 
   in_e = rasqal_new_set_expression(world, RASQAL_EXPR_IN,
@@ -274,7 +281,7 @@ test_in_expressions_unbound(rasqal_world* world, rasqal_query* query,
   rasqal_free_expression(in_e);
 
   /* fresh clones for NOT IN */
-  args2 = raptor_new_sequence((raptor_data_free_handler)rasqal_free_expression, NULL);
+  args2 = raptor_new_sequence(test_expression_free_handler, NULL);
   raptor_sequence_push(args2, rasqal_new_expression_from_expression(const_expr));
   notin_e = rasqal_new_set_expression(world, RASQAL_EXPR_NOT_IN,
                                       rasqal_new_expression_from_expression(var_expr), args2);
