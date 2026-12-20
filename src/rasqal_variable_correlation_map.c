@@ -71,7 +71,7 @@ rasqal_new_variable_correlation_map(void)
   map->requires_lhs_context = 0;
   map->lhs_variables = NULL;
   map->rhs_not_exists_vars = NULL;
-  map->correlation_pairs = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable, NULL);
+  map->correlation_pairs = raptor_new_sequence(rasqal_variable_free_handler, NULL);
   map->saved_bindings = NULL;
   
   if(!map->correlation_pairs) {
@@ -199,7 +199,7 @@ rasqal_algebra_analyze_direct_minus_correlation(rasqal_algebra_node* lhs_node,
     return NULL;
   
   /* Extract all variables used in RHS patterns (not just NOT EXISTS) */
-  rhs_variables = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable, NULL);
+  rhs_variables = raptor_new_sequence(rasqal_variable_free_handler, NULL);
   if(!rhs_variables) {
     rasqal_free_variable_correlation_map(map);
     return NULL;

@@ -135,8 +135,8 @@ rasqal_new_bindings_from_var_values(rasqal_query* query,
     fputc('\n', stderr);
   }
 #endif
-  varlist = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable,
-                                (raptor_data_print_handler)rasqal_variable_print);
+  varlist = raptor_new_sequence(rasqal_variable_free_handler,
+                                rasqal_variable_print_handler);
   if(!varlist) {
     RASQAL_DEBUG1("Cannot create varlist sequence");
     goto tidy;
@@ -152,8 +152,8 @@ rasqal_new_bindings_from_var_values(rasqal_query* query,
   if(values)
     size = raptor_sequence_size(values);
 
-  rowlist = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
-                                (raptor_data_print_handler)rasqal_row_print);
+  rowlist = raptor_new_sequence(rasqal_row_free_handler,
+                                rasqal_row_print_handler);
   if(!rowlist) {
     RASQAL_DEBUG1("cannot create rowlist sequence");
     goto tidy;

@@ -682,6 +682,13 @@ print_diff_output(rasqal_query_results_compare_result* result,
 }
 
 
+static void
+rasqal_compare_data_graph_free_handler(void* data)
+{
+  rasqal_free_data_graph((rasqal_data_graph*)data);
+}
+
+
 int
 main(int argc, char *argv[])
 {
@@ -941,7 +948,7 @@ main(int argc, char *argv[])
 
   /* Load data graphs if provided */
   if(data_filename || named_graph_filename) {
-    data_graphs = raptor_new_sequence((raptor_data_free_handler)rasqal_free_data_graph, NULL);
+    data_graphs = raptor_new_sequence(rasqal_compare_data_graph_free_handler, NULL);
     if(!data_graphs) {
       fprintf(stderr, "%s: Failed to create data graphs sequence\n", program);
       rc = 2;

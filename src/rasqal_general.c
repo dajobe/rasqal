@@ -47,6 +47,7 @@
 /* prototypes for helper functions */
 static void rasqal_delete_query_language_factories(rasqal_world*);
 static void rasqal_free_query_language_factory(rasqal_query_language_factory *factory);
+static void rasqal_query_language_factory_free_handler(void* data);
 
 
 /* statics */
@@ -177,7 +178,7 @@ rasqal_world_open(rasqal_world *world)
   if(rc)
     return rc;
 
-  world->query_languages = raptor_new_sequence((raptor_data_free_handler)rasqal_free_query_language_factory, NULL);
+  world->query_languages = raptor_new_sequence(rasqal_query_language_factory_free_handler, NULL);
   if(!world->query_languages)
     return 1;
   
@@ -322,6 +323,13 @@ rasqal_free_query_language_factory(rasqal_query_language_factory *factory)
     factory->finish_factory(factory);
 
   RASQAL_FREE(rasqal_query_language_factory, factory);
+}
+
+
+static void
+rasqal_query_language_factory_free_handler(void* data)
+{
+  rasqal_free_query_language_factory((rasqal_query_language_factory*)data);
 }
 
 
@@ -1305,3 +1313,94 @@ rasqal_sign_free(void *ptr)
   free(p);
 }
 #endif
+
+
+RASQAL_INTERNAL_API void
+rasqal_row_free_handler(void* data)
+{
+  rasqal_free_row((rasqal_row*)data);
+}
+
+
+RASQAL_INTERNAL_API int
+rasqal_row_print_handler(void* object, FILE* fh)
+{
+  return rasqal_row_print((rasqal_row*)object, fh);
+}
+
+
+RASQAL_INTERNAL_API void
+rasqal_variable_free_handler(void* data)
+{
+  rasqal_free_variable((rasqal_variable*)data);
+}
+
+
+RASQAL_INTERNAL_API int
+rasqal_variable_print_handler(void* object, FILE* fh)
+{
+  return rasqal_variable_print((rasqal_variable*)object, fh);
+}
+
+
+RASQAL_INTERNAL_API void
+rasqal_expression_free_handler(void* data)
+{
+  rasqal_free_expression((rasqal_expression*)data);
+}
+
+
+RASQAL_INTERNAL_API int
+rasqal_expression_print_handler(void* object, FILE* fh)
+{
+  return rasqal_expression_print((rasqal_expression*)object, fh);
+}
+
+
+RASQAL_INTERNAL_API void
+rasqal_triple_free_handler(void* data)
+{
+  rasqal_free_triple((rasqal_triple*)data);
+}
+
+
+RASQAL_INTERNAL_API int
+rasqal_triple_print_handler(void* object, FILE* fh)
+{
+  return rasqal_triple_print((rasqal_triple*)object, fh);
+}
+
+
+RASQAL_INTERNAL_API void
+rasqal_graph_pattern_free_handler(void* data)
+{
+  rasqal_free_graph_pattern((rasqal_graph_pattern*)data);
+}
+
+
+RASQAL_INTERNAL_API int
+rasqal_graph_pattern_print_handler(void* object, FILE* fh)
+{
+  return rasqal_graph_pattern_print((rasqal_graph_pattern*)object, fh);
+}
+
+
+RASQAL_INTERNAL_API void
+rasqal_literal_free_handler(void* data)
+{
+  rasqal_free_literal((rasqal_literal*)data);
+}
+
+
+RASQAL_INTERNAL_API int
+rasqal_literal_print_handler(void* object, FILE* fh)
+{
+  return rasqal_literal_print((rasqal_literal*)object, fh);
+}
+
+
+RASQAL_INTERNAL_API void
+rasqal_data_graph_free_handler(void* data)
+{
+  rasqal_free_data_graph((rasqal_data_graph*)data);
+}

@@ -872,6 +872,13 @@ typedef enum {
 } roqet_mode;
 
 
+static void
+roqet_data_graph_free_handler(void* data)
+{
+  rasqal_free_data_graph((rasqal_data_graph*)data);
+}
+
+
 int
 main(int argc, char *argv[]) 
 { 
@@ -1163,7 +1170,7 @@ main(int argc, char *argv[])
           }
           
           if(!data_graphs) {
-            data_graphs = raptor_new_sequence((raptor_data_free_handler)rasqal_free_data_graph,
+            data_graphs = raptor_new_sequence(roqet_data_graph_free_handler,
                                               NULL);
 
             if(!data_graphs) {

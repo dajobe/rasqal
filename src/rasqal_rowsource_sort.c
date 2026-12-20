@@ -109,8 +109,8 @@ rasqal_sort_rowsource_process(rasqal_rowsource* rowsource,
   if(con->seq)
     return 0;
 
-  con->seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
-                                 (raptor_data_print_handler)rasqal_row_print);
+  con->seq = raptor_new_sequence(rasqal_row_free_handler,
+                                 rasqal_row_print_handler);
   if(!con->seq)
     return 1;
   

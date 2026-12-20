@@ -43,6 +43,34 @@
 
 /* Test program for EXISTS expression evaluation */
 
+static void
+test_triple_free_handler(void* data)
+{
+  rasqal_free_triple((rasqal_triple*)data);
+}
+
+
+static int
+test_triple_print_handler(void* object, FILE* fh)
+{
+  return rasqal_triple_print((rasqal_triple*)object, fh);
+}
+
+
+static void
+test_graph_pattern_free_handler(void* data)
+{
+  rasqal_free_graph_pattern((rasqal_graph_pattern*)data);
+}
+
+
+static int
+test_graph_pattern_print_handler(void* object, FILE* fh)
+{
+  return rasqal_graph_pattern_print((rasqal_graph_pattern*)object, fh);
+}
+
+
 int main(int argc, char *argv[])
 {
   const char *program = rasqal_basename(argv[0]);
@@ -144,14 +172,14 @@ int main(int argc, char *argv[])
     raptor_sequence* triples;
 
     /* Create an empty basic graph pattern for testing */
-    triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
-                                 (raptor_data_print_handler)rasqal_triple_print);
+    triples = raptor_new_sequence(test_triple_free_handler,
+                                 test_triple_print_handler);
     if(triples) {
       test_pattern = rasqal_new_basic_graph_pattern(query, triples, 0, 0, 1);
       if(test_pattern) {
         /* Create EXISTS expression */
-        raptor_sequence* args = raptor_new_sequence((raptor_data_free_handler)rasqal_free_graph_pattern, 
-                                                    (raptor_data_print_handler)rasqal_graph_pattern_print);
+        raptor_sequence* args = raptor_new_sequence(test_graph_pattern_free_handler,
+                                                    test_graph_pattern_print_handler);
         if(args) {
           raptor_sequence_push(args, test_pattern);
           exists_expr = rasqal_new_expr_seq_expression(world, RASQAL_EXPR_EXISTS, args);
@@ -187,14 +215,14 @@ int main(int argc, char *argv[])
     raptor_sequence* triples;
 
     /* Create an empty basic graph pattern for testing */
-    triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
-                                 (raptor_data_print_handler)rasqal_triple_print);
+    triples = raptor_new_sequence(test_triple_free_handler,
+                                 test_triple_print_handler);
     if(triples) {
       test_pattern = rasqal_new_basic_graph_pattern(query, triples, 0, 0, 1);
       if(test_pattern) {
         /* Create NOT EXISTS expression */
-        raptor_sequence* args = raptor_new_sequence((raptor_data_free_handler)rasqal_free_graph_pattern, 
-                                                    (raptor_data_print_handler)rasqal_graph_pattern_print);
+        raptor_sequence* args = raptor_new_sequence(test_graph_pattern_free_handler,
+                                                    test_graph_pattern_print_handler);
         if(args) {
           raptor_sequence_push(args, test_pattern);
           not_exists_expr = rasqal_new_expr_seq_expression(world, RASQAL_EXPR_NOT_EXISTS, args);
@@ -302,14 +330,14 @@ int main(int argc, char *argv[])
 
     if(test_graph_origin) {
       /* Create empty basic graph pattern */
-      triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
-                                   (raptor_data_print_handler)rasqal_triple_print);
+      triples = raptor_new_sequence(test_triple_free_handler,
+                                   test_triple_print_handler);
       if(triples) {
         test_pattern = rasqal_new_basic_graph_pattern(query, triples, 0, 0, 1);
         if(test_pattern) {
           /* Create EXISTS expression */
-          raptor_sequence* args = raptor_new_sequence((raptor_data_free_handler)rasqal_free_graph_pattern, 
-                                                    (raptor_data_print_handler)rasqal_graph_pattern_print);
+          raptor_sequence* args = raptor_new_sequence(test_graph_pattern_free_handler,
+                                                    test_graph_pattern_print_handler);
           if(args) {
             raptor_sequence_push(args, test_pattern);
             exists_expr = rasqal_new_expr_seq_expression(world, RASQAL_EXPR_EXISTS, args);
@@ -362,14 +390,14 @@ int main(int argc, char *argv[])
 
     if(graph_origin) {
       /* Create empty pattern for EXISTS */
-      triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
-                                   (raptor_data_print_handler)rasqal_triple_print);
+      triples = raptor_new_sequence(test_triple_free_handler,
+                                   test_triple_print_handler);
       if(triples) {
         exists_pattern = rasqal_new_basic_graph_pattern(query, triples, 0, 0, 1);
         if(exists_pattern) {
           /* Create EXISTS expression */
-          raptor_sequence* args = raptor_new_sequence((raptor_data_free_handler)rasqal_free_graph_pattern, 
-                                                    (raptor_data_print_handler)rasqal_graph_pattern_print);
+          raptor_sequence* args = raptor_new_sequence(test_graph_pattern_free_handler,
+                                                    test_graph_pattern_print_handler);
           if(args) {
             raptor_sequence_push(args, exists_pattern);
             exists_expr = rasqal_new_expr_seq_expression(world, RASQAL_EXPR_EXISTS, args);
@@ -499,16 +527,16 @@ int main(int argc, char *argv[])
         if(subj && pred && obj) {
           test_triple = rasqal_new_triple(subj, pred, obj);
           if(test_triple) {
-            triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
-                                         (raptor_data_print_handler)rasqal_triple_print);
+            triples = raptor_new_sequence(test_triple_free_handler,
+                                         test_triple_print_handler);
             if(triples) {
               raptor_sequence_push(triples, test_triple);
 
               exists_pattern = rasqal_new_basic_graph_pattern(query, triples, 0, 0, 1);
               if(exists_pattern) {
                 /* Create EXISTS expression */
-                raptor_sequence* args = raptor_new_sequence((raptor_data_free_handler)rasqal_free_graph_pattern, 
-                                                    (raptor_data_print_handler)rasqal_graph_pattern_print);
+                raptor_sequence* args = raptor_new_sequence(test_graph_pattern_free_handler,
+                                                    test_graph_pattern_print_handler);
                 if(args) {
                   raptor_sequence_push(args, exists_pattern);
                   exists_expr = rasqal_new_expr_seq_expression(world, RASQAL_EXPR_EXISTS, args);

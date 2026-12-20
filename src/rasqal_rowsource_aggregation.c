@@ -434,8 +434,8 @@ rasqal_aggregation_rowsource_init(rasqal_rowsource* rowsource, void *user_data)
 
   con = (rasqal_aggregation_rowsource_context*)user_data;
 
-  con->input_values = raptor_new_sequence((raptor_data_free_handler)rasqal_free_literal,
-                                          (raptor_data_print_handler)rasqal_literal_print);
+  con->input_values = raptor_new_sequence(rasqal_literal_free_handler,
+                                          rasqal_literal_print_handler);
     
 
   con->last_group_id = -1;
@@ -564,8 +564,8 @@ rasqal_aggregation_row_key(rasqal_rowsource* input, rasqal_row* row)
   int i;
   raptor_sequence* seq;
 
-  seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_literal,
-                            (raptor_data_print_handler)rasqal_literal_print);
+  seq = raptor_new_sequence(rasqal_literal_free_handler,
+                            rasqal_literal_print_handler);
   if(!seq)
     return NULL;
 
@@ -1031,8 +1031,8 @@ rasqal_new_aggregation_rowsource(rasqal_world *world, rasqal_query* query,
     } else {
       /* single argument */
       
-      expr_data->exprs_seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_expression,
-                                               (raptor_data_print_handler)rasqal_expression_print);
+      expr_data->exprs_seq = raptor_new_sequence(rasqal_expression_free_handler,
+                                               rasqal_expression_print_handler);
       raptor_sequence_push(expr_data->exprs_seq,
                            rasqal_new_expression_from_expression(expr->arg1));
     }
@@ -1067,6 +1067,34 @@ rasqal_new_aggregation_rowsource(rasqal_world *world, rasqal_query* query,
 
 /* one more prototype */
 int main(int argc, char *argv[]);
+
+
+static void
+test_expression_free_handler(void* data)
+{
+  rasqal_free_expression((rasqal_expression*)data);
+}
+
+
+static int
+test_expression_print_handler(void* object, FILE* fh)
+{
+  return rasqal_expression_print((rasqal_expression*)object, fh);
+}
+
+
+static void
+test_variable_free_handler(void* data)
+{
+  rasqal_free_variable((rasqal_variable*)data);
+}
+
+
+static int
+test_variable_print_handler(void* object, FILE* fh)
+{
+  return rasqal_variable_print((rasqal_variable*)object, fh);
+}
 
 
 #define AGGREGATION_TESTS_COUNT 6
@@ -1293,8 +1321,8 @@ main(int argc, char *argv[])
       goto tidy;
     }
 
-    expr_args_seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_expression,
-                                        (raptor_data_print_handler)rasqal_expression_print);
+    expr_args_seq = raptor_new_sequence(test_expression_free_handler,
+                                        test_expression_print_handler);
 
     if(test_data[test_id].expr_agg_vars[0] != NULL) {
       int vindex;
@@ -1338,14 +1366,14 @@ main(int argc, char *argv[])
     /* expr_args_seq is now owned by expr */
     expr_args_seq = NULL;
 
-    exprs_seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_expression,
-                                    (raptor_data_print_handler)rasqal_expression_print);
+    exprs_seq = raptor_new_sequence(test_expression_free_handler,
+                                    test_expression_print_handler);
     raptor_sequence_push(exprs_seq, expr);
     /* expr is now owned by exprs_seq */
     expr = NULL;
     
-    vars_seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable,
-                                   (raptor_data_print_handler)rasqal_variable_print);
+    vars_seq = raptor_new_sequence(test_variable_free_handler,
+                                   test_variable_print_handler);
     raptor_sequence_push(vars_seq, output_var);
     /* output_var is now owned by vars_seq */
     output_var = NULL;

@@ -124,7 +124,7 @@ rasqal_new_service(rasqal_world* world, raptor_uri* service_uri,
     int i;
     rasqal_data_graph* dg;
     
-    svc->data_graphs = raptor_new_sequence((raptor_data_free_handler)rasqal_free_data_graph,
+    svc->data_graphs = raptor_new_sequence(rasqal_data_graph_free_handler,
                                            NULL);
 
     if(!svc->data_graphs) {

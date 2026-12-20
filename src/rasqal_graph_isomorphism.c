@@ -101,6 +101,13 @@ rasqal_free_graph_isomorphism_signature_compartment(rasqal_graph_isomorphism_sig
 }
 
 
+static void
+rasqal_graph_isomorphism_signature_compartment_free_handler(void* data)
+{
+  rasqal_free_graph_isomorphism_signature_compartment((rasqal_graph_isomorphism_signature_compartment*)data);
+}
+
+
 /*
  * VF2 Algorithm State Structure
  *
@@ -269,7 +276,7 @@ rasqal_graph_isomorphism_compartmentalize_by_signature(raptor_sequence* blank_no
     return NULL;
 
   /* sequence of rasqal_graph_isomorphism_signature_compartment* that we own */
-  compartments = raptor_new_sequence((raptor_data_free_handler)rasqal_free_graph_isomorphism_signature_compartment, NULL);
+  compartments = raptor_new_sequence(rasqal_graph_isomorphism_signature_compartment_free_handler, NULL);
   if(!compartments)
     return NULL;
 
@@ -1471,6 +1478,13 @@ print_test_result(const char* test_name, int result)
   printf("%s: %s\n", test_name, result ? "PASS" : "FAIL");
 }
 
+static void
+test_statement_free_handler(void* data)
+{
+  raptor_free_statement((raptor_statement*)data);
+}
+
+
 static int
 test_signature_generation(rasqal_world* world)
 {
@@ -1487,7 +1501,7 @@ test_signature_generation(rasqal_world* world)
   rasqal_blank_node_signature* signature2 = NULL;
   int result = 0;
 
-  triples = raptor_new_sequence((raptor_data_free_handler)raptor_free_statement, NULL);
+  triples = raptor_new_sequence(test_statement_free_handler, NULL);
   if(!triples)
     goto cleanup;
 
@@ -1578,7 +1592,7 @@ test_compartmentalization(rasqal_world* world)
   raptor_statement* triple3 = NULL;
   int result = 0;
 
-  triples = raptor_new_sequence((raptor_data_free_handler)raptor_free_statement, NULL);
+  triples = raptor_new_sequence(test_statement_free_handler, NULL);
   blank_nodes = raptor_new_sequence(NULL, NULL);
 
   if(!triples || !blank_nodes)

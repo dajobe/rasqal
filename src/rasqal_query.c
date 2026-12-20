@@ -75,6 +75,48 @@
 static int rasqal_query_add_query_result(rasqal_query* query, rasqal_query_results* query_results);
 
 
+static void
+rasqal_prefix_free_handler(void* data)
+{
+  rasqal_free_prefix((rasqal_prefix*)data);
+}
+
+
+static int
+rasqal_prefix_print_handler(void* object, FILE* fh)
+{
+  return rasqal_prefix_print((rasqal_prefix*)object, fh);
+}
+
+
+static int
+rasqal_data_graph_print_handler(void* object, FILE* fh)
+{
+  return rasqal_data_graph_print((rasqal_data_graph*)object, fh);
+}
+
+
+static void
+rasqal_update_operation_free_handler(void* data)
+{
+  rasqal_free_update_operation((rasqal_update_operation*)data);
+}
+
+
+static int
+rasqal_update_operation_print_handler(void* object, FILE* fh)
+{
+  return rasqal_update_operation_print((rasqal_update_operation*)object, fh);
+}
+
+
+static void
+rasqal_query_results_remove_query_reference_handler(void* data)
+{
+  rasqal_query_results_remove_query_reference((rasqal_query_results*)data);
+}
+
+
 /**
  * rasqal_new_query:
  * @world: rasqal_world object
@@ -129,19 +171,19 @@ rasqal_new_query(rasqal_world *world, const char *name,
   if(!query->vars_table)
     goto tidy;
 
-  query->triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple, (raptor_data_print_handler)rasqal_triple_print);
+  query->triples = raptor_new_sequence(rasqal_triple_free_handler, rasqal_triple_print_handler);
   if(!query->triples)
     goto tidy;
 
-  query->prefixes = raptor_new_sequence((raptor_data_free_handler)rasqal_free_prefix, (raptor_data_print_handler)rasqal_prefix_print);
+  query->prefixes = raptor_new_sequence(rasqal_prefix_free_handler, rasqal_prefix_print_handler);
   if(!query->prefixes)
     goto tidy;
 
-  query->data_graphs = raptor_new_sequence((raptor_data_free_handler)rasqal_free_data_graph, (raptor_data_print_handler)rasqal_data_graph_print);
+  query->data_graphs = raptor_new_sequence(rasqal_data_graph_free_handler, rasqal_data_graph_print_handler);
   if(!query->data_graphs)
     goto tidy;
 
-  query->results = raptor_new_sequence((raptor_data_free_handler)rasqal_query_results_remove_query_reference, NULL);
+  query->results = raptor_new_sequence(rasqal_query_results_remove_query_reference_handler, NULL);
   if(!query->results)
     goto tidy;
 
@@ -1071,7 +1113,7 @@ rasqal_query_add_prefix(rasqal_query* query, rasqal_prefix* prefix)
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(prefix, rasqal_prefix, 1);
 
   if(!query->prefixes) {
-    query->prefixes = raptor_new_sequence((raptor_data_free_handler)rasqal_free_prefix, (raptor_data_print_handler)rasqal_prefix_print);
+    query->prefixes = raptor_new_sequence(rasqal_prefix_free_handler, rasqal_prefix_print_handler);
     if(!query->prefixes)
       return 1;
   } else {
@@ -2107,7 +2149,7 @@ rasqal_query_add_update_operation(rasqal_query* query,
     return 1;
 
   if(!query->updates) {
-    query->updates = raptor_new_sequence((raptor_data_free_handler)rasqal_free_update_operation, (raptor_data_print_handler)rasqal_update_operation_print);
+    query->updates = raptor_new_sequence(rasqal_update_operation_free_handler, rasqal_update_operation_print_handler);
     if(!query->updates) {
       rasqal_free_update_operation(update);
       return 1;

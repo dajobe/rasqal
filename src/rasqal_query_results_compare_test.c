@@ -41,6 +41,20 @@
 
 #define NTESTS 8
 
+
+static void
+test_statement_free_handler(void* data)
+{
+  raptor_free_statement((raptor_statement*)data);
+}
+
+
+static int
+test_statement_print_handler(void* object, FILE* fh)
+{
+  return raptor_statement_print((const raptor_statement*)object, fh);
+}
+
 static void
 print_test_result(const char* test_name, int result)
 {
@@ -805,8 +819,8 @@ test_advanced_graph_comparison(rasqal_world* world)
   }
 
   /* Create test data */
-  triples = raptor_new_sequence((raptor_data_free_handler)raptor_free_statement, 
-                                (raptor_data_print_handler)raptor_statement_print);
+  triples = raptor_new_sequence(test_statement_free_handler,
+                                test_statement_print_handler);
   /* The blank nodes (raptor_term*) are owned by the raptor_statement*
    * in the triples sequence above so we don't need to free them here.
    * These are weak references.

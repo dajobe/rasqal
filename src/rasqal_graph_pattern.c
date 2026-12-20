@@ -1001,7 +1001,7 @@ rasqal_graph_pattern_add_sub_graph_pattern(rasqal_graph_pattern* graph_pattern,
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(sub_graph_pattern, rasqal_graph_pattern, 1);
 
   if(!graph_pattern->graph_patterns) {
-    graph_pattern->graph_patterns = raptor_new_sequence((raptor_data_free_handler)rasqal_free_graph_pattern, (raptor_data_print_handler)rasqal_graph_pattern_print);
+    graph_pattern->graph_patterns = raptor_new_sequence(rasqal_graph_pattern_free_handler, rasqal_graph_pattern_print_handler);
 
     if(!graph_pattern->graph_patterns) {
       if(sub_graph_pattern)
@@ -1202,8 +1202,8 @@ rasqal_new_basic_graph_pattern_from_formula_exists(rasqal_query* query,
   int triple_pattern_size = 0;
 
   /* Create a separate triples sequence for EXISTS patterns */
-  raptor_sequence *exists_triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
-                                                        (raptor_data_print_handler)rasqal_triple_print);
+  raptor_sequence *exists_triples = raptor_new_sequence(rasqal_triple_free_handler,
+                                                        rasqal_triple_print_handler);
   if(!exists_triples) {
     rasqal_free_formula(formula);
     return NULL;
@@ -1261,7 +1261,7 @@ rasqal_new_2_group_graph_pattern(rasqal_query* query,
 {
   raptor_sequence *seq;
 
-  seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_graph_pattern, (raptor_data_print_handler)rasqal_graph_pattern_print);
+  seq = raptor_new_sequence(rasqal_graph_pattern_free_handler, rasqal_graph_pattern_print_handler);
   if(!seq) {
     if(first_gp)
       rasqal_free_graph_pattern(first_gp);
@@ -1832,8 +1832,8 @@ rasqal_graph_pattern_get_flattened_triples(rasqal_query* query,
 
   memset(&state, '\0', sizeof(state));
 
-  state.triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
-                                      (raptor_data_print_handler)rasqal_triple_print);
+  state.triples = raptor_new_sequence(rasqal_triple_free_handler,
+                                      rasqal_triple_print_handler);
   state.origin = NULL;
   
   if(rasqal_graph_pattern_get_flattened_triples_visit(query, graph_pattern,
@@ -1869,8 +1869,8 @@ rasqal_graph_pattern_get_triples(rasqal_query* query,
 
   if (graph_pattern->triples) {
     int i;
-    triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
-                                      (raptor_data_print_handler)rasqal_triple_print);
+    triples = raptor_new_sequence(rasqal_triple_free_handler,
+                                      rasqal_triple_print_handler);
   
     for(i = graph_pattern->start_column; i <= graph_pattern->end_column; i++) {
       rasqal_triple *t = (rasqal_triple*)raptor_sequence_get_at(graph_pattern->triples, i);

@@ -1018,7 +1018,7 @@ collect_rows_with_ownership(rasqal_query_results* results,
   if(!results || !compare)
     return NULL;
 
-  rows = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
+  rows = raptor_new_sequence(rasqal_row_free_handler,
                              (raptor_data_print_handler)NULL);
   if(!rows) {
     rasqal_query_results_compare_add_difference(compare, "Failed to create row sequence", NULL, NULL);

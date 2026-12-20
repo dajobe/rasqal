@@ -40,6 +40,21 @@
 #include "rasqal.h"
 #include "rasqal_internal.h"
 
+#if !defined(STANDALONE) || defined(RASQAL_INTERNAL_FUNCTIONS)
+static void
+rasqal_raptor_statement_free_handler(void* data)
+{
+  raptor_free_statement((raptor_statement*)data);
+}
+
+
+static int
+rasqal_raptor_statement_print_handler(void* object, FILE* fh)
+{
+  return raptor_statement_print((const raptor_statement*)object, fh);
+}
+#endif
+
 #ifndef STANDALONE
 
 /*
@@ -272,8 +287,8 @@ rasqal_query_results_statement_handler(void *user_data,
 
 
   if(!query_results->results_sequence) {
-    query_results->results_sequence = raptor_new_sequence((raptor_data_free_handler)raptor_free_statement,
-                                                         (raptor_data_print_handler)raptor_statement_print);
+    query_results->results_sequence = raptor_new_sequence(rasqal_raptor_statement_free_handler,
+                                                         rasqal_raptor_statement_print_handler);
     if(!query_results->results_sequence)
       return;
   }
@@ -1785,8 +1800,8 @@ rasqal_query_results_ensure_row_sequence(rasqal_query_results* results)
     return 0;
 
   results->results_sequence = raptor_new_sequence(
-      (raptor_data_free_handler)rasqal_free_row,
-      (raptor_data_print_handler)rasqal_row_print);
+      rasqal_row_free_handler,
+      rasqal_row_print_handler);
   results->result_count = 0;
   return !results->results_sequence;
 }
@@ -2200,8 +2215,8 @@ rasqal_query_results_add_triple(rasqal_query_results* query_results,
     return 1;
 
   if(!query_results->results_sequence) {
-    query_results->results_sequence = raptor_new_sequence((raptor_data_free_handler)raptor_free_statement,
-                                                          (raptor_data_print_handler)raptor_statement_print);
+    query_results->results_sequence = raptor_new_sequence(rasqal_raptor_statement_free_handler,
+                                                          rasqal_raptor_statement_print_handler);
     if(!query_results->results_sequence)
       return 1;
   }
