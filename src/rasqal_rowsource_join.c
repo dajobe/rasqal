@@ -416,7 +416,11 @@ rasqal_join_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 
       con->right_rows_joined_count = 0;
 
-      rasqal_rowsource_reset(con->right);
+      if(rasqal_rowsource_reset(con->right)) {
+        query->failed = 1;
+        con->failed = 1;
+        return NULL;
+      }
       con->state = JS_READ_RIGHT;
     }
 
@@ -434,6 +438,8 @@ rasqal_join_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 #endif
 
     if(!right_row) {
+      if(query->failed)
+        return NULL;
       con->state = JS_START;
       /* An unmatched OPTIONAL contributes the left solution once. */
       if(con->join_type == RASQAL_JOIN_TYPE_LEFT &&

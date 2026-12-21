@@ -674,6 +674,179 @@ test_reset_requirements(rasqal_world* world)
 }
 
 
+typedef struct {
+  int failure;
+  int resets;
+  int empty;
+  int read_after_failure;
+} reset_probe;
+
+
+static int
+reset_probe_input(rasqal_rowsource* rs, void* user_data)
+{
+  reset_probe* probe = (reset_probe*)user_data;
+  probe->resets++;
+  return probe->failure;
+}
+
+
+static rasqal_row*
+read_reset_probe(rasqal_rowsource* rs, void* user_data)
+{
+  reset_probe* probe = (reset_probe*)user_data;
+  if(rs->query->failed || (probe->resets && probe->failure))
+    probe->read_after_failure = 1;
+  return probe->empty ? NULL : read_cache_test_row(rs, user_data);
+}
+
+
+enum {
+  RESET_GRAPH,
+  RESET_JOIN,
+  RESET_OPTIONAL,
+  RESET_CORRELATED_MINUS,
+  RESET_MINUS_LEFT,
+  RESET_MINUS_RIGHT,
+  RESET_UNION
+};
+
+
+static int
+test_reset_result(rasqal_world* world, int test, int store, int failure)
+{
+  static const rasqal_rowsource_handler handler = {
+    .version = 1, .name = "reset-probe", .read_row = read_reset_probe,
+    .reset = reset_probe_input
+  };
+  static const unsigned char text[] =
+    "SELECT ?g FROM NAMED <urn:first> FROM NAMED <urn:second> "
+    "WHERE { GRAPH ?g {} }";
+  rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+  rasqal_engine_algebra_data data = { 0 };
+  rasqal_engine_error error = RASQAL_ENGINE_OK;
+  reset_probe probe = { failure, 0, 0, 0 };
+  reset_probe sibling = { 0, 0, 0, 0 };
+  rasqal_rowsource* input;
+  rasqal_rowsource* other;
+  int expected = 1;
+  int before_reset = 0;
+  int count = 0;
+  int rc = 1;
+
+  if(!query)
+    return 1;
+  if(rasqal_query_prepare(query, text, NULL))
+    goto tidy;
+  data.query = query;
+  input = rasqal_new_rowsource_from_handler(world, query, &probe, &handler,
+                                            query->vars_table, 0);
+  if(!input)
+    goto tidy;
+
+  if(test == RESET_JOIN || test == RESET_OPTIONAL) {
+    /* Only a successful empty right side can give an unmatched left row. */
+    probe.empty = test == RESET_OPTIONAL;
+    data.rowsource = rasqal_new_join_rowsource(world, query,
+        rasqal_new_empty_rowsource(world, query), input,
+        test == RESET_JOIN ? RASQAL_JOIN_TYPE_NATURAL : RASQAL_JOIN_TYPE_LEFT,
+        NULL, NULL);
+  } else if(test == RESET_CORRELATED_MINUS) {
+    data.rowsource = rasqal_new_minus_rowsource(world, query,
+        rasqal_new_empty_rowsource(world, query), input, 1);
+  } else {
+    /* GRAPH returns one row before rewinding its child for the next graph.
+     * For MINUS this also exercises cleanup of a populated right cache. */
+    if(test == RESET_MINUS_LEFT || test == RESET_MINUS_RIGHT) {
+      other = rasqal_new_rowsource_from_handler(world, query, &sibling,
+                                                &handler, query->vars_table, 0);
+      input = rasqal_new_minus_rowsource(world, query,
+          test == RESET_MINUS_LEFT ? input : other,
+          test == RESET_MINUS_LEFT ? other : input, 0);
+      if(!input)
+        goto tidy;
+    }
+    data.rowsource = rasqal_new_graph_rowsource(world, query, input,
+        rasqal_query_get_variable(query, 0));
+    if(!data.rowsource)
+      goto tidy;
+    before_reset = 1;
+    expected = 2;
+    if(test == RESET_GRAPH)
+      data.rowsource->cache_state = RASQAL_ROWSOURCE_CACHE_COLLECTING;
+    if(test == RESET_UNION) {
+      other = rasqal_new_rowsource_from_handler(world, query, &sibling,
+                                                &handler, query->vars_table, 0);
+      data.rowsource = rasqal_new_union_rowsource(world, query, data.rowsource,
+                                                  other, NULL);
+      expected++;
+    }
+  }
+  if(!data.rowsource)
+    goto tidy;
+
+  if(store) {
+    raptor_sequence* rows = rasqal_query_engine_algebra.get_all_rows(&data,
+                                                                      &error);
+    if(rows) {
+      count = raptor_sequence_size(rows);
+      raptor_free_sequence(rows);
+    } else
+      count = -1;
+  } else {
+    rasqal_row* row;
+    while((row = rasqal_query_engine_algebra.get_row(&data, &error))) {
+      rasqal_free_row(row);
+      if(++count > expected)
+        goto tidy;
+    }
+  }
+
+  if(probe.resets != 1 || probe.read_after_failure || sibling.read_after_failure)
+    goto tidy;
+  /* Only normal exhaustion completes the cache for replay. */
+  if(test == RESET_GRAPH &&
+     data.rowsource->cache_state != (failure ? RASQAL_ROWSOURCE_CACHE_COLLECTING
+                                             : RASQAL_ROWSOURCE_CACHE_COMPLETE))
+    goto tidy;
+  if(failure) {
+    if(!query->failed || error != RASQAL_ENGINE_FAILED ||
+       count != (store ? -1 : before_reset))
+      goto tidy;
+    if(test == RESET_MINUS_LEFT && sibling.resets)
+      goto tidy;
+  } else if(query->failed || count != expected ||
+            error != (store ? RASQAL_ENGINE_OK : RASQAL_ENGINE_FINISHED))
+    goto tidy;
+  rc = 0;
+
+  tidy:
+  if(rc)
+    fprintf(stderr, "Reset case %d store %d failure %d: %d rows, error %d\n",
+            test, store, failure, count, error);
+  if(data.rowsource)
+    rasqal_free_rowsource(data.rowsource);
+  rasqal_free_query(query);
+  return rc;
+}
+
+
+static int
+test_rowsource_resets(rasqal_world* world)
+{
+  int test;
+  int store;
+  int failure;
+
+  for(test = RESET_GRAPH; test <= RESET_UNION; test++)
+    for(store = 0; store <= 1; store++)
+      for(failure = -1; failure <= 1; failure++)
+        if(test_reset_result(world, test, store, failure))
+          return 1;
+  return 0;
+}
+
+
 static int
 test_scoped_expression_error(rasqal_world* world)
 {
@@ -1128,6 +1301,12 @@ main(int argc, char **argv) {
 
   if(test_reset_requirements(world)) {
     fprintf(stderr, "%s: rowsource reset requirements test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_rowsource_resets(world)) {
+    fprintf(stderr, "%s: rowsource reset test failed\n", program);
     rc = 1;
     goto tidy;
   }

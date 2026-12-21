@@ -425,14 +425,15 @@ rasqal_rowsource_export_row(rasqal_rowsource* rowsource, rasqal_row* row)
  *
  * If a row is returned, it is owned by the caller.
  *
- * Return value: row or NULL when no more rows are available
+ * Return value: row or NULL on exhaustion or query failure
  **/
 rasqal_row*
 rasqal_rowsource_read_row(rasqal_rowsource *rowsource)
 {
   rasqal_row* row = NULL;
   
-  if(!rowsource || rowsource->finished)
+  if(!rowsource || rowsource->finished ||
+     (rowsource->query && rowsource->query->failed))
     return NULL;
 
   if(rowsource->cache_state == RASQAL_ROWSOURCE_CACHE_COMPLETE) {
@@ -462,6 +463,15 @@ rasqal_rowsource_read_row(rasqal_rowsource *rowsource)
   if(rowsource->handler->read_row) {
     row = rowsource->handler->read_row(rowsource, rowsource->user_data);
     /* row is owned by us */
+
+    /* A nested failure is not EOF. Do not emit a fallback row or mark
+     * a partial cache complete as the failure unwinds. */
+    if(rowsource->query && rowsource->query->failed) {
+      if(row)
+        rasqal_free_row(row);
+      rowsource->finished = 1;
+      return NULL;
+    }
 
     /* Strip keys before caching so every replay sees the exported row. */
     if(row && (rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SUBQUERY)) {
@@ -584,7 +594,7 @@ rasqal_rowsource_read_all_rows(rasqal_rowsource *rowsource)
 {
   raptor_sequence* seq;
 
-  if(!rowsource)
+  if(!rowsource || (rowsource->query && rowsource->query->failed))
     return NULL;
 
   if(rowsource->cache_state == RASQAL_ROWSOURCE_CACHE_COMPLETE) {
@@ -605,10 +615,7 @@ rasqal_rowsource_read_all_rows(rasqal_rowsource *rowsource)
 
   if(rowsource->handler->read_all_rows) {
     seq = rowsource->handler->read_all_rows(rowsource, rowsource->user_data);
-    if(!seq) {
-      seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
-                                (raptor_data_print_handler)rasqal_row_print);
-    } else if(rowsource->generate_group) {
+    if(seq && rowsource->generate_group) {
       int i;
       rasqal_row* row;
       
@@ -644,6 +651,17 @@ rasqal_rowsource_read_all_rows(rasqal_rowsource *rowsource)
   }
 
   done:
+  if(rowsource->query && rowsource->query->failed) {
+    if(seq)
+      raptor_free_sequence(seq);
+    return NULL;
+  }
+
+  /* A bulk handler may return NULL for normal exhaustion. */
+  if(!seq)
+    seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
+                              (raptor_data_print_handler)rasqal_row_print);
+
   if(seq && rowsource->handler->read_all_rows &&
      (rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SUBQUERY)) {
     int i;
@@ -862,6 +880,10 @@ rasqal_rowsource_print_row_sequence(rasqal_rowsource* rowsource,
  * INTERNAL - Rewind a complete saved result or reset the handler.
  * When switching graphs, call rasqal_rowsource_set_origin() first to
  * invalidate results before resetting the input tree.
+ *
+ * Reset handlers propagate child errors to their caller. A read handler
+ * that encounters a reset error must set query->failed before returning
+ * NULL so the engine can distinguish the failure from exhaustion.
  *
  * Return value: non-0 on failure
  **/

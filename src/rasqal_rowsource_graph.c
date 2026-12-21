@@ -224,6 +224,7 @@ rasqal_graph_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
     if(rasqal_graph_next_dg(con) || con->finished)
       break;
     if(rasqal_rowsource_reset(con->rowsource)) {
+      rowsource->query->failed = 1;
       con->finished = 1;
       break;
     }

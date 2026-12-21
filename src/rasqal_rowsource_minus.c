@@ -380,9 +380,11 @@ rasqal_minus_read_row_correlated(rasqal_rowsource* rowsource,
 
     lhs_row = con->current_lhs_row;
 
-    /* SPARQL 1.2 Enhanced: Nested MINUS-aware correlated evaluation
-     * Handle complex nested MINUS structures with proper variable context propagation */
-    rasqal_rowsource_reset(con->rhs_rowsource);
+    if(rasqal_rowsource_reset(con->rhs_rowsource)) {
+      rowsource->query->failed = 1;
+      con->failed = 1;
+      return NULL;
+    }
 
     /* Enhanced SPARQL 1.2: Nested MINUS architecture enhancement
      * The recursive correlation analysis now properly identifies nested dependencies,
@@ -508,12 +510,10 @@ static int
 rasqal_minus_rowsource_reset(rasqal_rowsource* rowsource, void *user_data)
 {
   rasqal_minus_rowsource_context* con;
+  int rc;
   
   con = (rasqal_minus_rowsource_context*)user_data;
   
-  rasqal_rowsource_reset(con->lhs_rowsource);
-  rasqal_rowsource_reset(con->rhs_rowsource);
-
   /* Clear cached state */
   if(con->current_lhs_row) {
     rasqal_free_row(con->current_lhs_row);
@@ -527,8 +527,11 @@ rasqal_minus_rowsource_reset(rasqal_rowsource* rowsource, void *user_data)
   con->rhs_rows_read = 0;
   
   con->offset = 0;
-  
-  return 0;
+
+  rc = rasqal_rowsource_reset(con->lhs_rowsource);
+  if(rc)
+    return rc;
+  return rasqal_rowsource_reset(con->rhs_rowsource);
 }
 
 
