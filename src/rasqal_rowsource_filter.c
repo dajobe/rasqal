@@ -54,9 +54,6 @@ typedef struct
   /* offset into results for current row */
   int offset;
 
-  /* graph origin for GRAPH pattern context (or NULL) */
-  rasqal_literal* graph_origin;
-
   /* Scope context for variable resolution */
   rasqal_query_scope* evaluation_scope;
 
@@ -101,9 +98,6 @@ rasqal_filter_rowsource_finish(rasqal_rowsource* rowsource, void *user_data)
   if(con->expr)
     rasqal_free_expression(con->expr);
 
-  if(con->graph_origin)
-    rasqal_free_literal(con->graph_origin);
-
   RASQAL_FREE(rasqal_filter_rowsource_context, con);
 
   return 0;
@@ -121,18 +115,14 @@ rasqal_filter_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 
   while(1) {
     rasqal_literal* result;
-    rasqal_row* saved_row = query->evaluation_row;
+    rasqal_evaluation_context context;
+    rasqal_row* saved_row = rowsource->query->evaluation_row;
     int bresult = 1;
     int error = 0;
 
     row = rasqal_rowsource_read_row(con->rowsource);
     if(!row)
       break;
-
-    /* Set graph origin in evaluation context for proper EXISTS evaluation */
-    if(con->graph_origin) {
-      rasqal_evaluation_context_set_graph_origin(query->eval_context, con->graph_origin);
-    }
 
     /* Bind row variables with scope awareness for SPARQL 1.2 compliance */
     if(con->evaluation_scope) {
@@ -149,10 +139,11 @@ rasqal_filter_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
       rasqal_row_bind_variables(row, query->vars_table);
     }
     
-    query->evaluation_row = row;
+    rasqal_rowsource_init_evaluation_context(rowsource, &context);
+    rowsource->query->evaluation_row = row;
     result = rasqal_rowsource_evaluate_expression(rowsource, con->expr, NULL,
-                                                  &error);
-    query->evaluation_row = saved_row;
+                                                  &context, &error);
+    rowsource->query->evaluation_row = saved_row;
 #ifdef RASQAL_DEBUG
     if(rasqal_get_debug_level() >= 2) {
       RASQAL_DEBUG1("filter expression result: ");
@@ -252,29 +243,6 @@ rasqal_filter_rowsource_get_inner_rowsource(rasqal_rowsource* rowsource,
 }
 
 
-static int
-rasqal_filter_rowsource_set_origin(rasqal_rowsource* rowsource,
-                                   void *user_data, rasqal_literal *origin)
-{
-  rasqal_filter_rowsource_context *con;
-  con = (rasqal_filter_rowsource_context*)user_data;
-
-
-  /* Free existing graph origin */
-  if(con->graph_origin)
-    rasqal_free_literal(con->graph_origin);
-
-  /* Store copy of new graph origin */
-  con->graph_origin = origin ? rasqal_new_literal_from_literal(origin) : NULL;
-
-  /* Propagate to inner rowsource */
-  if(con->rowsource)
-    rasqal_rowsource_set_origin(con->rowsource, origin);
-
-  return 0;
-}
-
-
 static const rasqal_rowsource_handler rasqal_filter_rowsource_handler = {
   /* .version =          */ 1,
   "filter",
@@ -286,7 +254,7 @@ static const rasqal_rowsource_handler rasqal_filter_rowsource_handler = {
   /* .reset =            */ rasqal_filter_rowsource_reset,
   /* .set_requirements = */ NULL,
   /* .get_inner_rowsource = */ rasqal_filter_rowsource_get_inner_rowsource,
-  /* .set_origin =       */ rasqal_filter_rowsource_set_origin,
+  /* .set_origin =       */ NULL,
 };
 
 

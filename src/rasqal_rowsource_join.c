@@ -449,13 +449,15 @@ rasqal_join_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 
     if(con->expr) {
       rasqal_literal *result;
-      rasqal_row* saved_row = query->evaluation_row;
       rasqal_row candidate = { 0 };
+      rasqal_evaluation_context context;
+      rasqal_row* saved_row = rowsource->query->evaluation_row;
       int error = 0;
 
       /* Avoid allocating a result row for candidates the filter rejects. */
       rasqal_join_rowsource_bind_columns(rowsource, con, right_row, NULL);
-      query->evaluation_row = &candidate;
+      rasqal_rowsource_init_evaluation_context(rowsource, &context);
+      rowsource->query->evaluation_row = &candidate;
 
       /* Use scope-aware evaluation if scope is available */
       if(con->evaluation_scope) {
@@ -475,12 +477,14 @@ rasqal_join_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
         scope_context.binding_precedence = RASQAL_VAR_PRECEDENCE_LOCAL_FIRST;
 
         result = rasqal_rowsource_evaluate_expression(rowsource, con->expr,
-                                                      &scope_context, &error);
+                                                      &scope_context,
+                                                      &context, &error);
       } else {
         result = rasqal_rowsource_evaluate_expression(rowsource, con->expr,
-                                                      NULL, &error);
+                                                      NULL, &context,
+                                                      &error);
       }
-      query->evaluation_row = saved_row;
+      rowsource->query->evaluation_row = saved_row;
       rasqal_row_clear_bnodes(&candidate);
 #ifdef RASQAL_DEBUG
       if(rasqal_get_debug_level() >= 2) {

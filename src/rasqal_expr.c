@@ -1928,8 +1928,7 @@ rasqal_expression_copy_expression_sequence(raptor_sequence* exprs_seq)
 
 /**
  * rasqal_expression_sequence_evaluate:
- * @query: query
- * @row: current solution
+ * @context: evaluation context for the current solution
  * @exprs_seq: sequence of #rasqal_expression to evaluate
  * @ignore_errors: non-0 to ignore errors in evaluation
  * @error_p: OUT: pointer to error flag (or NULL)
@@ -1947,8 +1946,7 @@ rasqal_expression_copy_expression_sequence(raptor_sequence* exprs_seq)
  * Return value: sequence of literals or NULL on failure
  */
 raptor_sequence*
-rasqal_expression_sequence_evaluate(rasqal_query* query,
-                                    rasqal_row* row,
+rasqal_expression_sequence_evaluate(rasqal_evaluation_context* context,
                                     raptor_sequence* exprs_seq,
                                     int ignore_errors,
                                     int* error_p)
@@ -1956,8 +1954,8 @@ rasqal_expression_sequence_evaluate(rasqal_query* query,
   int size;
   int i;
   raptor_sequence* literal_seq = NULL;
-  
-  if(!query || !exprs_seq) {
+
+  if(!context || !exprs_seq) {
     if(error_p)
       *error_p = 1;
     return NULL;
@@ -1977,12 +1975,9 @@ rasqal_expression_sequence_evaluate(rasqal_query* query,
     rasqal_expression* e;
     rasqal_literal *l;
     int error = 0;
-    rasqal_row* saved_row = query->evaluation_row;
     
     e = (rasqal_expression*)raptor_sequence_get_at(exprs_seq, i);
-    query->evaluation_row = row;
-    l = rasqal_expression_evaluate2(e, query->eval_context, &error);
-    query->evaluation_row = saved_row;
+    l = rasqal_expression_evaluate2(e, context, &error);
     if(error) {
       if(ignore_errors)
         continue;

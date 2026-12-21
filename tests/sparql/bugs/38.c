@@ -89,6 +89,22 @@ const regression_test tests_38[] = {
        "{ ?x :q ?shared MINUS { ?x :r ?v } } VALUES ?v { \"val\" }",
        "?x\t?shared\t?v\n"
        "<http://example.org/a>\t\"first\"\t\"val\"\n"),
+  NAMED("OPTIONAL condition inherits GRAPH", "?s ?z",
+        "{ GRAPH :graph { ?s :p \"private\" FILTER(true) OPTIONAL { ?s :q ?z "
+        "FILTER EXISTS { ?s :p ?x } } } }",
+        "?s\t?z\n<http://example.org/a>\t\"first\"\n"),
+  NAMED("subquery projection inherits GRAPH without FILTER", "?s ?x",
+        "{ GRAPH :graph { { SELECT ?s (IF(EXISTS { ?s :q ?z }, 1, 0) AS ?x) "
+        "WHERE { ?s :p \"private\" } } } }",
+        "?s\t?x\n<http://example.org/a>\t1\n"),
+  NAMED("subquery projection inherits GRAPH with FILTER", "?s ?x",
+        "{ GRAPH :graph { { SELECT ?s (IF(EXISTS { ?s :q ?z }, 1, 0) AS ?x) "
+        "WHERE { ?s :p \"private\" FILTER(true) } } } }",
+        "?s\t?x\n<http://example.org/a>\t1\n"),
+  NAMED("FILTER origin stays inside GRAPH", "?s ?x",
+        "{ GRAPH :graph { ?s :p \"private\" FILTER(true) } "
+        "BIND(IF(EXISTS { ?s :q ?z }, 1, 0) AS ?x) }",
+        "?s\t?x\n<http://example.org/a>\t0\n"),
   NAMED("graph origin with EXISTS", "?g ?x ?shared",
         "{ GRAPH ?g { ?x :q ?shared } FILTER EXISTS { ?g :p ?hidden } }",
         "?g\t?x\t?shared\n"),

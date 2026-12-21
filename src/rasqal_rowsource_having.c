@@ -113,6 +113,8 @@ rasqal_having_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 
   while(1) {
     raptor_sequence* literal_seq = NULL;
+    rasqal_evaluation_context context;
+    rasqal_row* saved_row = rowsource->query->evaluation_row;
     int bresult = 1;
     int error = 0;
 
@@ -120,10 +122,13 @@ rasqal_having_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
     if(!row)
       break;
 
-    literal_seq  = rasqal_expression_sequence_evaluate(rowsource->query, row,
+    rasqal_rowsource_init_evaluation_context(rowsource, &context);
+    rowsource->query->evaluation_row = row;
+    literal_seq = rasqal_expression_sequence_evaluate(&context,
                                                        con->exprs_seq,
                                                        /* ignore_errors */ 0,
                                                        &error);
+    rowsource->query->evaluation_row = saved_row;
     if(error) {
       if(literal_seq)
         raptor_free_sequence(literal_seq);

@@ -227,21 +227,46 @@ rasqal_rowsource_restore_variables(rasqal_rowsource* rowsource)
 }
 
 
+/**
+ * rasqal_rowsource_init_evaluation_context:
+ * @rowsource: rowsource evaluating the expression
+ * @context: OUT: caller-provided storage for a temporary evaluation context
+ *
+ * INTERNAL - Initialise a local context for the current graph.
+ *
+ * The caller's storage need not be initialised.  This shallow copy
+ * borrows the query's pointers, including its random generator.
+ * The rowsource selects the active graph.  NULL selects the default
+ * graph even if the query context has a named graph.
+ *
+ * Use the context only while the query and rowsource are alive and
+ * before the graph changes.  Do not call the context setters or
+ * rasqal_free_evaluation_context() on it.  No cleanup is required.
+ */
+void
+rasqal_rowsource_init_evaluation_context(rasqal_rowsource* rowsource,
+                                         rasqal_evaluation_context* context)
+{
+  /* Whole-structure assignment by value.  Pointer fields remain borrowed. */
+  *context = *rowsource->query->eval_context;
+  context->graph_origin = rowsource->graph_origin;
+}
+
+
 rasqal_literal*
 rasqal_rowsource_evaluate_expression(rasqal_rowsource* rowsource,
                                      rasqal_expression* expr,
                                      rasqal_variable_lookup_context* scope,
+                                     rasqal_evaluation_context* context,
                                      int* error_p)
 {
-  rasqal_evaluation_context* context;
   rasqal_literal* result;
 
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(error_p, intp, NULL);
-  if(!rowsource->query) {
+  if(!rowsource->query || !context) {
     *error_p = 1;
     return NULL;
   }
-  context = rowsource->query->eval_context;
   rasqal_rowsource_save_variables(rowsource);
   if(scope)
     result = rasqal_expression_evaluate_with_scope(expr, context, scope, error_p);
@@ -272,6 +297,9 @@ rasqal_free_rowsource(rasqal_rowsource *rowsource)
 
   if(rowsource->handler->finish)
     rowsource->handler->finish(rowsource, rowsource->user_data);
+
+  if(rowsource->graph_origin)
+    rasqal_free_literal(rowsource->graph_origin);
 
   if(rowsource->vars_table)
     rasqal_free_variables_table(rowsource->vars_table);
@@ -929,6 +957,11 @@ rasqal_rowsource_visitor_set_origin(rasqal_rowsource* rowsource,
                                     void *user_data)
 {
   rasqal_literal *literal = (rasqal_literal*)user_data;
+  rasqal_literal* origin = literal ? rasqal_new_literal_from_literal(literal) : NULL;
+
+  if(rowsource->graph_origin)
+    rasqal_free_literal(rowsource->graph_origin);
+  rowsource->graph_origin = origin;
 
   if(rowsource->handler->set_origin)
     return rowsource->handler->set_origin(rowsource, rowsource->user_data,

@@ -280,13 +280,18 @@ rasqal_groupby_rowsource_process(rasqal_rowsource* rowsource,
     
     if(con->exprs_seq) {
       raptor_sequence* literal_seq;
+      rasqal_evaluation_context context;
+      rasqal_row* saved_row = rowsource->query->evaluation_row;
       rasqal_groupby_tree_node key;
       rasqal_groupby_tree_node* node;
       
-      literal_seq = rasqal_expression_sequence_evaluate(rowsource->query, row,
+      rasqal_rowsource_init_evaluation_context(rowsource, &context);
+      rowsource->query->evaluation_row = row;
+      literal_seq = rasqal_expression_sequence_evaluate(&context,
                                                         con->exprs_seq,
                                                         /* ignore_errors */ 0,
                                                         /* error_p */ NULL);
+      rowsource->query->evaluation_row = saved_row;
       
       if(!literal_seq) {
         rasqal_free_row(row);

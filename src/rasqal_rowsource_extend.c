@@ -165,7 +165,8 @@ rasqal_extend_rowsource_finish(rasqal_rowsource* rowsource, void *user_data)
 static rasqal_literal*
 evaluate_extend_expression(rasqal_rowsource* rowsource,
                           rasqal_extend_rowsource_context* con,
-                          rasqal_row* input_row)
+                          rasqal_row* input_row,
+                          rasqal_evaluation_context* context)
 {
   rasqal_query* query = con->input_rs->query;
 
@@ -176,7 +177,7 @@ evaluate_extend_expression(rasqal_rowsource* rowsource,
     return NULL;
 
   result = rasqal_rowsource_evaluate_expression(rowsource, con->expr, NULL,
-                                                &error);
+                                                context, &error);
 
   if(error || !result)
     return NULL;
@@ -226,16 +227,16 @@ rasqal_extend_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
   output_row = rasqal_new_row_for_size(con->input_rs->world, output_size);
   if(output_row) {
     int i;
-    int j;
-
-    rasqal_query* query = rowsource->query;
-    rasqal_row* saved_row = query->evaluation_row;
+    rasqal_evaluation_context context;
+    rasqal_row* saved_row = rowsource->query->evaluation_row;
 
     /* Extend continues the input solution, including earlier BINDs. */
+    rasqal_rowsource_init_evaluation_context(rowsource, &context);
     rasqal_row_share_bnodes(output_row, input_row);
-    query->evaluation_row = output_row;
-    result = evaluate_extend_expression(rowsource, con, input_row);
-    query->evaluation_row = saved_row;
+    rowsource->query->evaluation_row = output_row;
+    result = evaluate_extend_expression(rowsource, con, input_row,
+                                        &context);
+    rowsource->query->evaluation_row = saved_row;
 
     /* Set the rowsource for proper variable resolution */
     rasqal_row_set_rowsource(output_row, rowsource);
@@ -258,6 +259,8 @@ rasqal_extend_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 
 #ifdef RASQAL_DEBUG
     if(rasqal_get_debug_level() >= 2) {
+      int j;
+
       /* Debug: Verify the variable binding */
       RASQAL_DEBUG2("EXTEND: Variable %s bound to: ", con->var->name);
       if(result) {

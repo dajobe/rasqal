@@ -250,6 +250,47 @@ test_expression_binding(rasqal_world* world)
 
 
 static int
+test_filter_graph_origin(rasqal_world* world)
+{
+  rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+  rasqal_rowsource* filter = NULL;
+  rasqal_expression* expr;
+  rasqal_literal* origin = NULL;
+  rasqal_row* row;
+  int rc = 1;
+
+  if(!query)
+    return 1;
+  if(rasqal_query_prepare(query, (const unsigned char*)"SELECT * WHERE {}", NULL))
+    goto tidy;
+  origin = rasqal_new_uri_literal(world,
+      raptor_new_uri(world->raptor_world_ptr, (const unsigned char*)"urn:graph"));
+  if(!origin)
+    goto tidy;
+  expr = rasqal_new_literal_expression(world, rasqal_new_boolean_literal(world, 1));
+  filter = rasqal_new_filter_rowsource(world, query,
+      rasqal_new_empty_rowsource(world, query), expr, NULL);
+  if(!filter)
+    goto tidy;
+  rasqal_free_expression(expr);
+  rasqal_rowsource_set_origin(filter, origin);
+  row = rasqal_rowsource_read_row(filter);
+  if(row) {
+    rasqal_free_row(row);
+    rc = query->eval_context->graph_origin != NULL;
+  }
+
+  tidy:
+  if(filter)
+    rasqal_free_rowsource(filter);
+  if(origin)
+    rasqal_free_literal(origin);
+  rasqal_free_query(query);
+  return rc;
+}
+
+
+static int
 test_group_concat(rasqal_world* world)
 {
   static const unsigned char text[] =
@@ -304,6 +345,51 @@ test_group_concat(rasqal_world* world)
 
 
 static int
+test_rowsource_graph_origin(rasqal_world* world)
+{
+  rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+  rasqal_rowsource* rs = NULL;
+  rasqal_evaluation_context context;
+  rasqal_literal* origin = NULL;
+  raptor_uri* uri;
+  int rc = 1;
+
+  if(!query)
+    return 1;
+  rs = rasqal_new_empty_rowsource(world, query);
+  if(!rs)
+    goto tidy;
+  uri = raptor_new_uri(rasqal_world_get_raptor(world),
+                       (const unsigned char*)"urn:graph");
+  if(!uri)
+    goto tidy;
+  origin = rasqal_new_uri_literal(world, uri);
+  if(!origin)
+    goto tidy;
+
+  rasqal_rowsource_set_origin(rs, origin);
+  rasqal_rowsource_init_evaluation_context(rs, &context);
+  if(context.graph_origin != origin || query->eval_context->graph_origin)
+    goto tidy;
+
+  /* The default graph must also override a graph on the shared context. */
+  rasqal_evaluation_context_set_graph_origin(query->eval_context, origin);
+  rasqal_rowsource_set_origin(rs, NULL);
+  rasqal_rowsource_init_evaluation_context(rs, &context);
+  if(!context.graph_origin && query->eval_context->graph_origin == origin)
+    rc = 0;
+
+  tidy:
+  if(origin)
+    rasqal_free_literal(origin);
+  if(rs)
+    rasqal_free_rowsource(rs);
+  rasqal_free_query(query);
+  return rc;
+}
+
+
+static int
 test_scoped_expression_error(rasqal_world* world)
 {
   static const rasqal_rowsource_handler handler = {
@@ -312,6 +398,7 @@ test_scoped_expression_error(rasqal_world* world)
   rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
   rasqal_rowsource* rs = NULL;
   rasqal_variable_lookup_context scope = { 0 };
+  rasqal_evaluation_context context;
   rasqal_literal* result;
   rasqal_variable *v, *x, *bad;
   rasqal_literal* stale;
@@ -342,6 +429,7 @@ test_scoped_expression_error(rasqal_world* world)
   rasqal_variable_set_value(x, stale);
   scope.query = query;
   scope.rowsource = rs;
+  rasqal_rowsource_init_evaluation_context(rs, &context);
   /* Both paths return NULL for an unbound operand and a type error.
    * Only adding a string to an integer sets the error flag. */
   for(scoped = 0; scoped <= 1; scoped++) {
@@ -351,7 +439,7 @@ test_scoped_expression_error(rasqal_world* world)
       error = 0;
       result = rasqal_rowsource_evaluate_expression(rs, expr,
                                                     scoped ? &scope : NULL,
-                                                    &error);
+                                                    &context, &error);
       if(result || (error != 0) != expect_error || x->value != stale) {
         fprintf(stderr, "Unexpected result for %s %s expression\n",
                 scoped ? "scoped" : "ordinary",
@@ -384,7 +472,8 @@ test_scoped_expression_error(rasqal_world* world)
   if(!rs || rasqal_rowsource_prepare_expression(rs, rs, v->expression))
     goto tidy;
   error = 0;
-  result = rasqal_rowsource_evaluate_expression(rs, v->expression, NULL, &error);
+  result = rasqal_rowsource_evaluate_expression(rs, v->expression, NULL,
+                                                query->eval_context, &error);
   if(result) {
     rasqal_free_literal(result);
     goto tidy;
@@ -705,8 +794,20 @@ main(int argc, char **argv) {
     goto tidy;
   }
 
+  if(test_filter_graph_origin(world)) {
+    fprintf(stderr, "%s: FILTER graph origin escaped its evaluation\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
   if(test_group_concat(world)) {
     fprintf(stderr, "%s: GROUP_CONCAT test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_rowsource_graph_origin(world)) {
+    fprintf(stderr, "%s: rowsource graph origin test failed\n", program);
     rc = 1;
     goto tidy;
   }

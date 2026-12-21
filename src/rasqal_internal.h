@@ -1259,6 +1259,7 @@ struct rasqal_rowsource_s
   rasqal_world* world;
 
   rasqal_query* query;
+  rasqal_literal* graph_origin; /* owned active named graph, or NULL */
   
   int flags;
   
@@ -1310,7 +1311,8 @@ int rasqal_rowsource_copy_variables(rasqal_rowsource *dest_rowsource, rasqal_row
 int rasqal_rowsource_prepare_expression(rasqal_rowsource* rowsource, rasqal_rowsource* input, rasqal_expression* expr);
 void rasqal_rowsource_save_variables(rasqal_rowsource* rowsource);
 void rasqal_rowsource_restore_variables(rasqal_rowsource* rowsource);
-rasqal_literal* rasqal_rowsource_evaluate_expression(rasqal_rowsource* rowsource, rasqal_expression* expr, rasqal_variable_lookup_context* scope, int* error_p);
+void rasqal_rowsource_init_evaluation_context(rasqal_rowsource* rowsource, rasqal_evaluation_context* context);
+rasqal_literal* rasqal_rowsource_evaluate_expression(rasqal_rowsource* rowsource, rasqal_expression* expr, rasqal_variable_lookup_context* scope, rasqal_evaluation_context* context, int* error_p);
 void rasqal_rowsource_print_row_sequence(rasqal_rowsource* rowsource,raptor_sequence* seq, FILE* fh);
 int rasqal_rowsource_reset(rasqal_rowsource* rowsource);
 int rasqal_rowsource_set_requirements(rasqal_rowsource* rowsource, unsigned int requirement);
@@ -1579,7 +1581,7 @@ int rasqal_expression_mentions_aggregate(rasqal_expression* e);
 
 raptor_sequence* rasqal_expression_copy_expression_sequence(raptor_sequence* exprs_seq);
 int rasqal_literal_sequence_compare(int compare_flags, raptor_sequence* values_a, raptor_sequence* values_b);
-raptor_sequence* rasqal_expression_sequence_evaluate(rasqal_query* query, rasqal_row* row, raptor_sequence* exprs_seq, int ignore_errors, int* error_p);
+raptor_sequence* rasqal_expression_sequence_evaluate(rasqal_evaluation_context* context, raptor_sequence* exprs_seq, int ignore_errors, int* error_p);
 int rasqal_literal_sequence_equals(raptor_sequence* values_a, raptor_sequence* values_b);
 
 
@@ -2253,7 +2255,7 @@ const char* rasqal_engine_error_as_string(rasqal_engine_error error);
 rasqal_map* rasqal_engine_new_rowsort_map(int is_distinct, int compare_flags, raptor_sequence* order_conditions_sequence);
 int rasqal_engine_rowsort_map_add_row(rasqal_map* map, rasqal_row* row);
 raptor_sequence* rasqal_engine_rowsort_map_to_sequence(rasqal_map* map, raptor_sequence* seq);
-int rasqal_engine_rowsort_calculate_order_values(rasqal_query* query, raptor_sequence* order_seq, rasqal_row* row);
+int rasqal_engine_rowsort_calculate_order_values(rasqal_rowsource* rowsource, raptor_sequence* order_seq, rasqal_row* row);
 
 
 typedef struct {
