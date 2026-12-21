@@ -771,9 +771,9 @@ rasqal_row_bind_variables(rasqal_row* row,
 
 /**
  * rasqal_row_sequence_copy:
- * @row_sequence: sequence of #raptor_row
+ * @seq: sequence of #rasqal_row
  *
- * INTERNAL - Deep copy a sequence of rows
+ * INTERNAL - Copy a complete sequence, retaining each row for the caller.
  *
  * Return value: new sequence of all rows (may be size 0) or NULL on failure
  **/
@@ -789,10 +789,15 @@ rasqal_row_sequence_copy(raptor_sequence *seq)
   if(!new_seq)
     return NULL;
   
-  for(i = 0; (row = (rasqal_row*)raptor_sequence_get_at(seq, i)); i++) {
-    row = rasqal_new_row_from_row(row);
-      
-    raptor_sequence_push(new_seq, row);
+  for(i = 0; i < raptor_sequence_size(seq); i++) {
+    row = (rasqal_row*)raptor_sequence_get_at(seq, i);
+    if(row)
+      row = rasqal_new_row_from_row(row);
+    /* Raptor releases the supplied row even when insertion fails. */
+    if(!row || raptor_sequence_push(new_seq, row)) {
+      raptor_free_sequence(new_seq);
+      return NULL;
+    }
   }
   
   return new_seq;

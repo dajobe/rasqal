@@ -175,6 +175,66 @@ test_cached_row_lifetime(rasqal_world* world)
 }
 
 
+/* A missing second row forces a copy failure after retaining the first. */
+static raptor_sequence*
+read_incomplete_sequence(rasqal_rowsource* rs, void* user_data)
+{
+  raptor_sequence* rows;
+  rasqal_row* row;
+
+  rows = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row, NULL);
+  if(!rows)
+    return NULL;
+  row = rasqal_new_row_for_size(rs->world, 0);
+  if(!row || raptor_sequence_push(rows, row) ||
+     raptor_sequence_push(rows, NULL)) {
+    raptor_free_sequence(rows);
+    return NULL;
+  }
+  return rows;
+}
+
+
+static int
+test_cache_copy_failure(rasqal_world* world, int with_query)
+{
+  static const rasqal_rowsource_handler handler = {
+    .version = 1, .name = "incomplete", .read_all_rows = read_incomplete_sequence
+  };
+  rasqal_query* query = NULL;
+  rasqal_rowsource* rs;
+  raptor_sequence* rows = NULL;
+  int failed = 1;
+
+  if(with_query) {
+    query = rasqal_new_query(world, "sparql", NULL);
+    if(!query)
+      return 1;
+  }
+  rs = rasqal_new_rowsource_from_handler(world, query, NULL, &handler, NULL, 0);
+  if(!rs)
+    goto tidy;
+  if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_RESET))
+    goto tidy;
+  rows = rasqal_rowsource_read_all_rows(rs);
+  if(rows || !rs->failed || (query && !query->failed) || rs->rows_sequence ||
+     rs->cache_state == RASQAL_ROWSOURCE_CACHE_COMPLETE ||
+     !rasqal_rowsource_reset(rs))
+    goto tidy;
+  rows = rasqal_rowsource_read_all_rows(rs);
+  failed = rows != NULL;
+
+  tidy:
+  if(rows)
+    raptor_free_sequence(rows);
+  if(rs)
+    rasqal_free_rowsource(rs);
+  if(query)
+    rasqal_free_query(query);
+  return failed;
+}
+
+
 static int
 test_rowsource_cache_state(rasqal_world* world)
 {
@@ -805,6 +865,8 @@ test_reset_result(rasqal_world* world, int test, int store, int failure)
   if(probe.resets != 1 || probe.read_after_failure || sibling.read_after_failure)
     goto tidy;
   /* Only normal exhaustion completes the cache for replay. */
+  if(test == RESET_GRAPH && failure && data.rowsource->rows_sequence)
+    goto tidy;
   if(test == RESET_GRAPH &&
      data.rowsource->cache_state != (failure ? RASQAL_ROWSOURCE_CACHE_COLLECTING
                                              : RASQAL_ROWSOURCE_CACHE_COMPLETE))
@@ -1255,6 +1317,12 @@ main(int argc, char **argv) {
 
   if(test_rowsource_cache_state(world)) {
     fprintf(stderr, "%s: rowsource cache state test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_cache_copy_failure(world, 1) || test_cache_copy_failure(world, 0)) {
+    fprintf(stderr, "%s: cache copy failure test failed\n", program);
     rc = 1;
     goto tidy;
   }

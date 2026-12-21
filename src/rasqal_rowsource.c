@@ -392,6 +392,23 @@ rasqal_rowsource_ensure_variables(rasqal_rowsource *rowsource)
 }
 
 
+/* A failed read must not look like exhaustion to a bulk reader or a
+ * subsequent reset. Format readers can run without an owning query. */
+static void
+rasqal_rowsource_fail_read(rasqal_rowsource* rowsource)
+{
+  rowsource->failed = 1;
+  rowsource->finished = 1;
+  if(rowsource->query)
+    rowsource->query->failed = 1;
+  if(rowsource->cache_state == RASQAL_ROWSOURCE_CACHE_COLLECTING &&
+     rowsource->rows_sequence) {
+    raptor_free_sequence(rowsource->rows_sequence);
+    rowsource->rows_sequence = NULL;
+  }
+}
+
+
 /* A subquery exports values, including blank nodes, but its BNODE keys
  * are private. Leave shared inputs intact. The caller owns the original
  * row and must release it if a different row is returned. */
@@ -401,12 +418,8 @@ rasqal_rowsource_export_row(rasqal_rowsource* rowsource, rasqal_row* row)
   if(row && row->bnodes) {
     if(row->usage > 1) {
       rasqal_row* copy = rasqal_new_row_from_row_deep(row);
-      if(!copy) {
-        rowsource->finished = 1;
-        if(rowsource->query)
-          rowsource->query->failed = 1;
+      if(!copy)
         return NULL;
-      }
       if(row->rowsource)
         rasqal_row_set_rowsource(copy, row->rowsource);
       row = copy;
@@ -451,14 +464,17 @@ rasqal_rowsource_read_row(rasqal_rowsource *rowsource)
       fputs("\n", stderr);
     }
 #endif      
-    if(row)
+    if(row) {
       row = rasqal_new_row_from_row(row);
+      if(!row)
+        goto failed;
+    }
     /* row is owned by us */
     goto cleanup;
   } 
   
   if(rasqal_rowsource_ensure_variables(rowsource))
-    return NULL;
+    goto failed;
 
   if(rowsource->handler->read_row) {
     row = rowsource->handler->read_row(rowsource, rowsource->user_data);
@@ -466,12 +482,8 @@ rasqal_rowsource_read_row(rasqal_rowsource *rowsource)
 
     /* A nested failure is not EOF. Do not emit a fallback row or mark
      * a partial cache complete as the failure unwinds. */
-    if(rowsource->query && rowsource->query->failed) {
-      if(row)
-        rasqal_free_row(row);
-      rowsource->finished = 1;
-      return NULL;
-    }
+    if(rowsource->failed || (rowsource->query && rowsource->query->failed))
+      goto failed;
 
     /* Strip keys before caching so every replay sees the exported row. */
     if(row && (rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SUBQUERY)) {
@@ -481,7 +493,7 @@ rasqal_rowsource_read_row(rasqal_rowsource *rowsource)
         row = exported;
       }
       if(!row)
-        return NULL;
+        goto failed;
     }
 
     if(rowsource->cache_state == RASQAL_ROWSOURCE_CACHE_COLLECTING) {
@@ -489,23 +501,24 @@ rasqal_rowsource_read_row(rasqal_rowsource *rowsource)
       if(!rowsource->rows_sequence) {
         rowsource->rows_sequence = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
                                                        (raptor_data_print_handler)rasqal_row_print);
+        if(!rowsource->rows_sequence)
+          goto failed;
         rowsource->offset = 0;
       }
-      if(!row && rowsource->rows_sequence)
+      if(!row)
         rowsource->cache_state = RASQAL_ROWSOURCE_CACHE_COMPLETE;
-
-      /* A cached row must not keep its own rowsource alive.  Only the
-       * private copy borrows the rowsource.  The caller owns the original. */
-      if(row && rowsource->rows_sequence) {
+      else {
         rasqal_row* saved;
+        /* Only the private copy may borrow its own rowsource. */
         if(row->rowsource == rowsource) {
           saved = rasqal_new_row_from_row_deep(row);
           if(saved)
             rasqal_row_set_weak_rowsource(saved, rowsource);
         } else
           saved = rasqal_new_row_from_row(row);
-        if(saved)
-          raptor_sequence_push(rowsource->rows_sequence, saved);
+        /* push consumes saved even on failure. We still own row. */
+        if(!saved || raptor_sequence_push(rowsource->rows_sequence, saved))
+          goto failed;
       }
     }
   } else {
@@ -514,6 +527,8 @@ rasqal_rowsource_read_row(rasqal_rowsource *rowsource)
       raptor_sequence* seq;
       
       seq = rasqal_rowsource_read_all_rows(rowsource);
+      if(!seq)
+        goto failed;
       if(rowsource->rows_sequence)
         raptor_free_sequence(rowsource->rows_sequence);
       /* rows_sequence now owns all rows */
@@ -525,8 +540,11 @@ rasqal_rowsource_read_row(rasqal_rowsource *rowsource)
       /* return row from sequence at offset */
       row = (rasqal_row*)raptor_sequence_get_at(rowsource->rows_sequence,
                                                 rowsource->offset++);
-      if(row)
+      if(row) {
         row = rasqal_new_row_from_row(row);
+        if(!row)
+          goto failed;
+      }
       /* row is owned by us */
     }
   }
@@ -557,6 +575,12 @@ cleanup:
 #endif
 
   return row;
+
+  failed:
+  if(row)
+    rasqal_free_row(row);
+  rasqal_rowsource_fail_read(rowsource);
+  return NULL;
 }
 
 
@@ -592,17 +616,19 @@ rasqal_rowsource_get_rows_count(rasqal_rowsource *rowsource)
 raptor_sequence*
 rasqal_rowsource_read_all_rows(rasqal_rowsource *rowsource)
 {
-  raptor_sequence* seq;
+  raptor_sequence* seq = NULL;
 
-  if(!rowsource || (rowsource->query && rowsource->query->failed))
+  if(!rowsource || rowsource->failed ||
+     (rowsource->query && rowsource->query->failed))
     return NULL;
 
   if(rowsource->cache_state == RASQAL_ROWSOURCE_CACHE_COMPLETE) {
     raptor_sequence* new_seq;
 
     /* Return a complete copy of all previously saved rows */
-    seq = rowsource->rows_sequence;
-    new_seq = rasqal_row_sequence_copy(seq);
+    new_seq = rasqal_row_sequence_copy(rowsource->rows_sequence);
+    if(!new_seq)
+      goto failed;
     RASQAL_DEBUG5("%s rowsource %p usage %d returning a sequence of %d saved rows\n",
                   rowsource->handler->name, rowsource, rowsource->usage,
                   raptor_sequence_size(new_seq));
@@ -611,7 +637,7 @@ rasqal_rowsource_read_all_rows(rasqal_rowsource *rowsource)
 
   /* Execute */
   if(rasqal_rowsource_ensure_variables(rowsource))
-    return NULL;
+    goto failed;
 
   if(rowsource->handler->read_all_rows) {
     seq = rowsource->handler->read_all_rows(rowsource, rowsource->user_data);
@@ -636,7 +662,7 @@ rasqal_rowsource_read_all_rows(rasqal_rowsource *rowsource)
   seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
                             (raptor_data_print_handler)rasqal_row_print);
   if(!seq)
-    return NULL;
+    goto failed;
 
   while(1) {
     rasqal_row* row = rasqal_rowsource_read_row(rowsource);
@@ -647,41 +673,45 @@ rasqal_rowsource_read_all_rows(rasqal_rowsource *rowsource)
     if(rowsource->generate_group && row->group_id < 0)
       row->group_id = 0;
 
-    raptor_sequence_push(seq, row);
+    if(raptor_sequence_push(seq, row))
+      goto failed;
   }
 
   done:
-  if(rowsource->query && rowsource->query->failed) {
-    if(seq)
-      raptor_free_sequence(seq);
-    return NULL;
-  }
+  if(rowsource->failed || (rowsource->query && rowsource->query->failed))
+    goto failed;
 
   /* A bulk handler may return NULL for normal exhaustion. */
-  if(!seq)
+  if(!seq) {
     seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
                               (raptor_data_print_handler)rasqal_row_print);
+    if(!seq)
+      goto failed;
+  }
 
-  if(seq && rowsource->handler->read_all_rows &&
+  if(rowsource->handler->read_all_rows &&
      (rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SUBQUERY)) {
     int i;
     for(i = 0; i < raptor_sequence_size(seq); i++) {
       rasqal_row* row = (rasqal_row*)raptor_sequence_get_at(seq, i);
-      rasqal_row* exported = rasqal_rowsource_export_row(rowsource, row);
+      rasqal_row* exported;
+      if(!row)
+        goto failed;
+      exported = rasqal_rowsource_export_row(rowsource, row);
       /* Replacing an entry releases the sequence's original reference. */
-      if(!exported || (exported != row && raptor_sequence_set_at(seq, i, exported))) {
-        raptor_free_sequence(seq);
-        return NULL;
-      }
+      if(!exported || (exported != row && raptor_sequence_set_at(seq, i, exported)))
+        goto failed;
     }
   }
   /* The read_row loop has already cached its rows individually. */
-  if(seq && rowsource->handler->read_all_rows &&
+  if(rowsource->handler->read_all_rows &&
      rowsource->cache_state == RASQAL_ROWSOURCE_CACHE_COLLECTING) {
     raptor_sequence* new_seq;
 
     /* Save a complete copy of all rows */
     new_seq = rasqal_row_sequence_copy(seq);
+    if(!new_seq)
+      goto failed;
     RASQAL_DEBUG4("%s rowsource %p saving a sequence of %d rows\n",
                   rowsource->handler->name, rowsource,
                   raptor_sequence_size(new_seq));
@@ -693,6 +723,12 @@ rasqal_rowsource_read_all_rows(rasqal_rowsource *rowsource)
                 rowsource->handler->name, rowsource,
                 raptor_sequence_size(seq));
   return seq;
+
+  failed:
+  if(seq)
+    raptor_free_sequence(seq);
+  rasqal_rowsource_fail_read(rowsource);
+  return NULL;
 }
 
 
@@ -890,6 +926,9 @@ rasqal_rowsource_print_row_sequence(rasqal_rowsource* rowsource,
 int
 rasqal_rowsource_reset(rasqal_rowsource* rowsource)
 {
+  if(rowsource->failed)
+    return 1;
+
   rowsource->finished = 0;
   rowsource->count = 0;
 

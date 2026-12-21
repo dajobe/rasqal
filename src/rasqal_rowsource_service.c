@@ -120,10 +120,15 @@ static rasqal_row*
 rasqal_service_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 {
   rasqal_service_rowsource_context* con;
+  rasqal_row* row;
   
   con = (rasqal_service_rowsource_context*)user_data;
 
-  return rasqal_rowsource_read_row(con->rowsource);
+  row = rasqal_rowsource_read_row(con->rowsource);
+  /* The result format reader has no query to report failures to. */
+  if(con->rowsource->failed)
+    rowsource->failed = 1;
+  return row;
 }
 
 static raptor_sequence*
@@ -131,10 +136,14 @@ rasqal_service_rowsource_read_all_rows(rasqal_rowsource* rowsource,
                                        void *user_data)
 {
   rasqal_service_rowsource_context* con;
+  raptor_sequence* rows;
 
   con = (rasqal_service_rowsource_context*)user_data;
 
-  return rasqal_rowsource_read_all_rows(con->rowsource);
+  rows = rasqal_rowsource_read_all_rows(con->rowsource);
+  if(!rows)
+    rowsource->failed = 1;
+  return rows;
 }
 
 static const rasqal_rowsource_handler rasqal_service_rowsource_handler = {

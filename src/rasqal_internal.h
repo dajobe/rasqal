@@ -1216,6 +1216,7 @@ typedef enum {
  * @user_data: rowsource handler data
  * @handler: rowsource handler pointer
  * @finished: non-0 if rowsource has been exhausted
+ * @failed: a read error prevents reuse, even without an owning query
  * @count:  number of rows returned
  * @updated_variables: non-0 if ensure_variables factory method has been called to get the variables_sequence updated
  * @vars_table: variables table where variables used in this row are declared/owned
@@ -1272,6 +1273,7 @@ struct rasqal_rowsource_s
   const rasqal_rowsource_handler* handler;
 
   unsigned int finished : 1;
+  unsigned int failed : 1;
 
   int count;
 

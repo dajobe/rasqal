@@ -367,6 +367,12 @@
         completeness nor validity. It can hold a prefix left by LIMIT,
         or simply let a caller read a bulk result one row at a time.</para>
 
+        <para>A failure to copy or save a row stops evaluation and
+        discards any partially collected cache. A failed rowsource
+        rejects subsequent reads and resets, including when it has no
+        owning query. Failure while replaying a complete cache also
+        stops evaluation, even though the saved rows remain intact.</para>
+
         <para>Setting an origin moves a <literal>REPLAY_ON_RESET</literal>
         rowsource from COMPLETE to COLLECTING, even if the same URI
         is supplied again. DISABLED and COLLECTING are unchanged. The origin
