@@ -1609,6 +1609,21 @@ AC_CONFIG_FILES([rasqal-src-config], [chmod +x rasqal-src-config])
 dnl Check for gtk-doc and docbook
 GTK_DOC_CHECK([1.3])
 
+dnl macOS xsltproc does not search Homebrew's XML catalog by default.
+docbook_catalog=
+case "$host_os" in
+  darwin*)
+    for prefix_dir in "${HOMEBREW_PREFIX:-/opt/homebrew}" /usr/local; do
+      if test -r "$prefix_dir/etc/xml/catalog"; then
+        docbook_catalog="$prefix_dir/etc/xml/catalog"
+        break
+      fi
+    done
+    ;;
+esac
+AC_SUBST([docbook_catalog])
+AM_CONDITIONAL([HAVE_DOCBOOK_CATALOG], [test -n "$docbook_catalog"])
+
 AC_OUTPUT
 
 AC_MSG_RESULT([

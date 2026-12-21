@@ -93,6 +93,10 @@ FIXXREF_OPTIONS=
 # gtkdoc might not define this
 DISTCLEANFILES=
 
+if HAVE_DOCBOOK_CATALOG
+export XML_CATALOG_FILES ?= @docbook_catalog@
+endif
+
 include $(top_srcdir)/gtk-doc.make
 
 man_MANS = librasqal.3
