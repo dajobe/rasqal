@@ -1086,6 +1086,10 @@ rasqal_query_results_rewind(rasqal_query_results* query_results)
   }
   
   /* reset to first result */
+  if(query_results->row) {
+    rasqal_free_row(query_results->row);
+    query_results->row = NULL;
+  }
   query_results->finished = (size == 0);
   
   if(query && !limit)

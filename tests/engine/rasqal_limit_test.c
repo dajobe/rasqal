@@ -108,6 +108,15 @@ test_distinct_limit(rasqal_world *world, raptor_uri *base_uri,
   results = rasqal_query_execute_with_engine(query, &engine);
   if(!results)
     goto done;
+  if(stored || ordered) {
+    /* Rewind with the first and then the second visible row held. */
+    if(rasqal_query_results_finished(results) ||
+       rasqal_query_results_rewind(results) ||
+       rasqal_query_results_finished(results) ||
+       rasqal_query_results_next(results) ||
+       rasqal_query_results_rewind(results))
+      goto done;
+  }
   while(!rasqal_query_results_finished(results)) {
     rasqal_literal *v = rasqal_query_results_get_binding_value(results, 0);
     int error = 0;
@@ -118,9 +127,15 @@ test_distinct_limit(rasqal_world *world, raptor_uri *base_uri,
   }
   if(count != limit || rasqal_query_results_get_count(results) != count)
     goto done;
-  if(stored || ordered)
-    failed = rasqal_query_results_rewind(results) || row_requests;
-  else
+  if(stored || ordered) {
+    rasqal_literal *first;
+    int error = 0;
+    if(rasqal_query_results_rewind(results))
+      goto done;
+    first = rasqal_query_results_get_binding_value(results, 0);
+    failed = !first || rasqal_literal_as_integer(first, &error) != 2 ||
+             error || row_requests;
+  } else
     failed = row_requests != (limit ? limit + 1 : 0);
 
   done:
@@ -322,9 +337,11 @@ main(int argc, char **argv) {
       /* The ordered query stores rows, including when OFFSET is omitted. */
       if(query_format == limit_queries[1] && result_i) {
         rasqal_row *first = rasqal_query_results_get_row_by_offset(results, 0);
-        if(!first)
+        const unsigned char *value = first && first->size && first->values[0] ?
+            rasqal_literal_as_string(first->values[0]) : NULL;
+        if(!value || value[0] != (unsigned char)expected_results[0] || value[1])
           test_ok = 0;
-        else
+        if(first)
           rasqal_free_row(first);
       }
       if(results)
