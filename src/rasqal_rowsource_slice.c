@@ -120,24 +120,20 @@ rasqal_slice_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
   while(1) {
     int check;
 
+    check = rasqal_query_check_limit_offset_core(con->input_offset,
+                                                 con->row_limit, con->row_offset);
+    if(check > 0)
+      break;
+
     row = rasqal_rowsource_read_row(con->rowsource);
     if(!row)
       break;
 
-    check = rasqal_query_check_limit_offset_core(con->input_offset,
-                                                 con->row_limit, con->row_offset);
-
     RASQAL_DEBUG4("slice rowsource %p found row #%d %s\n",
                   rowsource, con->input_offset,
-                  (check > 0) ? "beyond range" : (!check ? "in range" : "before range"));
+                  !check ? "in range" : "before range");
 
     con->input_offset++;
-
-    /* finished if beyond result range */
-    if(check > 0) {
-      rasqal_free_row(row); row = NULL;
-      break;
-    }
 
     /* in range, return row */
     if(!check)

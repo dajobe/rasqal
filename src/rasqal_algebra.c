@@ -2778,7 +2778,7 @@ rasqal_algebra_query_add_slice(rasqal_query* query,
     return node;
   
   /* LIMIT and OFFSET */
-  if(modifier->limit > 0 || modifier->offset > 0) {
+  if(modifier->limit >= 0 || modifier->offset > 0) {
     node = rasqal_new_slice_algebra_node(query, node, modifier->limit, modifier->offset);
 
 #ifdef RASQAL_DEBUG

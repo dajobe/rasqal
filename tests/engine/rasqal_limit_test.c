@@ -75,6 +75,66 @@ main(int argc, char **argv) {
 #else
 
 #define NQUERIES 3
+static int row_requests;
+
+static rasqal_row*
+counted_get_row(void *data, rasqal_engine_error *error)
+{
+  row_requests++;
+  return rasqal_query_engine_algebra.get_row(data, error);
+}
+
+
+static int
+test_distinct_limit(rasqal_world *world, raptor_uri *base_uri,
+                    int limit, int stored, int ordered)
+{
+  const char *text = ordered ?
+    "SELECT DISTINCT ?v WHERE { VALUES ?v { 4 3 3 2 2 1 1 } } ORDER BY ?v" :
+    "SELECT DISTINCT ?v WHERE { VALUES ?v { 1 1 2 2 3 3 4 } }";
+  rasqal_query_execution_factory engine = rasqal_query_engine_algebra;
+  rasqal_query *query = rasqal_new_query(world, QUERY_LANGUAGE, NULL);
+  rasqal_query_results *results = NULL;
+  int count = 0;
+  int failed = 1;
+
+  if(!query || rasqal_query_prepare(query, (const unsigned char*)text, base_uri))
+    goto done;
+  rasqal_query_set_limit(query, limit);
+  rasqal_query_set_offset(query, 1);
+  rasqal_query_set_store_results(query, stored);
+  engine.get_row = counted_get_row;
+  row_requests = 0;
+  results = rasqal_query_execute_with_engine(query, &engine);
+  if(!results)
+    goto done;
+  while(!rasqal_query_results_finished(results)) {
+    rasqal_literal *v = rasqal_query_results_get_binding_value(results, 0);
+    int error = 0;
+    if(!v || rasqal_literal_as_integer(v, &error) != count + 2 || error)
+      goto done;
+    count++;
+    rasqal_query_results_next(results);
+  }
+  if(count != limit || rasqal_query_results_get_count(results) != count)
+    goto done;
+  if(stored || ordered)
+    failed = rasqal_query_results_rewind(results) || row_requests;
+  else
+    failed = row_requests != (limit ? limit + 1 : 0);
+
+  done:
+  if(failed)
+    fprintf(stderr, "DISTINCT LIMIT failed with %d rows and %d requests\n",
+            count, row_requests);
+  if(results)
+    rasqal_free_query_results(results);
+  if(query)
+    rasqal_free_query(query);
+  return failed;
+}
+
+
 static const char* limit_queries[NQUERIES]= { 
   QUERY_UNSORTED,
   QUERY_SORTED,
@@ -106,6 +166,8 @@ static limit_test limit_offset_tests[]={
                         "fghijklmnopqrstuvwxyz" } },
   { 10,      5,   10, { "guxwpnefbi", "fghijklmno", "fghijklmno" } },
   { 5,      10,    5, { "nefbi", "klmno", "klmno" } },
+  { 0,       2,    0, { "", "", "" } },
+  { NONE,   30,    0, { "", "", "" } },
   { NONE, NONE, NONE, { NULL, NULL, NULL } }
 };
 
@@ -225,7 +287,6 @@ main(int argc, char **argv) {
       expected_results=test->expected_results[query_i];
 
       result_i=0;
-      tests_failed_count=0;
       while(results && !rasqal_query_results_finished(results)) {
         rasqal_literal *value;
         const char* str;
@@ -255,6 +316,16 @@ main(int argc, char **argv) {
 
         rasqal_query_results_next(results);
         result_i++;
+      }
+      if(rasqal_query_results_get_count(results) != result_i)
+        test_ok = 0;
+      /* The ordered query stores rows, including when OFFSET is omitted. */
+      if(query_format == limit_queries[1] && result_i) {
+        rasqal_row *first = rasqal_query_results_get_row_by_offset(results, 0);
+        if(!first)
+          test_ok = 0;
+        else
+          rasqal_free_row(first);
       }
       if(results)
         rasqal_free_query_results(results);
@@ -293,6 +364,12 @@ main(int argc, char **argv) {
 
   } /* end query loop */
   
+  if(single_shot < 0) {
+    tests_failed_count += test_distinct_limit(world, base_uri, 2, 0, 0);
+    tests_failed_count += test_distinct_limit(world, base_uri, 0, 0, 0);
+    tests_failed_count += test_distinct_limit(world, base_uri, 2, 1, 0);
+    tests_failed_count += test_distinct_limit(world, base_uri, 2, 0, 1);
+  }
   raptor_free_uri(base_uri);
 
   rasqal_free_world(world);

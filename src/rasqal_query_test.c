@@ -262,6 +262,37 @@ read_one_pass_row(rasqal_rowsource* rs, void* user_data)
 
 
 static int
+test_slice_limit(rasqal_world* world)
+{
+  static const rasqal_rowsource_handler handler = {
+    .version = 1, .name = "one-pass", .read_row = read_one_pass_row
+  };
+  one_pass_input input = { 0, 1 };
+  rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+  rasqal_rowsource* rs;
+  int failed = 1;
+
+  if(!query)
+    return 1;
+  rs = rasqal_new_rowsource_from_handler(world, query, &input, &handler, NULL, 0);
+  rs = rasqal_new_slice_rowsource(world, query, rs, 1, 0);
+  if(rs) {
+    rasqal_row* row = rasqal_rowsource_read_row(rs);
+    if(row) {
+      rasqal_free_row(row);
+      row = rasqal_rowsource_read_row(rs);
+      failed = row || input.reads != 1 || query->failed;
+      if(row)
+        rasqal_free_row(row);
+    }
+    rasqal_free_rowsource(rs);
+  }
+  rasqal_free_query(query);
+  return failed;
+}
+
+
+static int
 test_partial_row_cache(rasqal_world* world, int cache, int fail_second)
 {
   static const rasqal_rowsource_handler handler = {
@@ -1413,6 +1444,12 @@ main(int argc, char **argv) {
 
   if(test_cache_copy_failure(world, 1) || test_cache_copy_failure(world, 0)) {
     fprintf(stderr, "%s: cache copy failure test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_slice_limit(world)) {
+    fprintf(stderr, "%s: slice LIMIT read past its last row\n", program);
     rc = 1;
     goto tidy;
   }

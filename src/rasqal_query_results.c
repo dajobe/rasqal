@@ -427,10 +427,9 @@ rasqal_query_results_execute_with_engine(rasqal_query_results* query_results,
   /* set executed flag early to enable cleanup on error */
   query_results->executed = 1;
 
-  /* ensure stored results are present if ordering or distincting are being done */
+  /* DISTINCT filters rows incrementally, so LIMIT can stop the input. */
   query_results->store_results = (store_results ||
-                                  rasqal_query_get_order_conditions_sequence(query) ||
-                                  rasqal_query_get_distinct(query));
+                                  rasqal_query_get_order_conditions_sequence(query));
   
   ex_data_size = query_results->execution_factory->execution_data_size;
   if(ex_data_size > 0) {
@@ -674,6 +673,9 @@ rasqal_query_check_limit_offset_core(int result_offset,
   if(result_offset < 0)
     return -1;
 
+  if(!limit)
+    return 1;
+
   if(offset > 0) {
     /* offset */
     if(result_offset <= offset)
@@ -681,7 +683,7 @@ rasqal_query_check_limit_offset_core(int result_offset,
     
     if(limit >= 0) {
       /* offset and limit */
-      if(result_offset > (offset + limit)) {
+      if(result_offset - offset > limit) {
         return 1;
       }
     }
@@ -820,8 +822,13 @@ rasqal_query_results_ensure_have_row_internal(rasqal_query_results* query_result
 
     /* handle limit/offset for incremental get_row() */
     while(1) {
-      int check;
-      
+      int check = rasqal_query_check_limit_offset(query_results->query,
+                                                  query_results->result_count + 1);
+
+      /* Asking for one more distinct row can scan the entire remaining input. */
+      if(check > 0)
+        break;
+
       query_results->row = query_results->execution_factory->get_row(query_results->execution_data, &execution_error);
       if(execution_error == RASQAL_ENGINE_FAILED) {
         query_results->failed = 1;
@@ -832,19 +839,6 @@ rasqal_query_results_ensure_have_row_internal(rasqal_query_results* query_result
         break;
 
       query_results->result_count++;
-      
-      check = rasqal_query_check_limit_offset(query_results->query,
-                                              query_results->result_count);
-      
-      /* finished if beyond result range */
-      if(check > 0) {
-        query_results->finished = 1;
-        query_results->result_count--;
-
-        /* empty row to trigger finished */
-        rasqal_free_row(query_results->row); query_results->row = NULL;
-        break;
-      }
       
       /* continue if before start of result range */
       if(check < 0) {
@@ -968,8 +962,9 @@ rasqal_query_results_get_count(rasqal_query_results* query_results)
   if(query)
     offset = rasqal_query_get_offset(query);
 
-  if(query && offset > 0)
-    return query_results->result_count - offset;
+  if(offset > 0)
+    return query_results->result_count > offset ?
+           query_results->result_count - offset : 0;
   else
     return query_results->result_count;
 }
@@ -1956,7 +1951,7 @@ rasqal_query_results_get_row_by_offset(rasqal_query_results* query_results,
     offset = rasqal_query_get_offset(query);
 
   /* Adjust 0-indexed to query results 1-indexed + query result offset */
-  result_offset += 1 + offset;
+  result_offset += 1 + (offset > 0 ? offset : 0);
 
   check = rasqal_query_check_limit_offset(query_results->query,
                                           result_offset);
