@@ -475,6 +475,7 @@ const char* const sparql_xml_element_names[]=
   /* In rough order they appear */
   "sparql",
   "head",
+  "link",
   "boolean",
   "binding",
   "variable",
@@ -493,6 +494,7 @@ typedef enum
   /* In same order as above */
   STATE_sparql,
   STATE_head,
+  STATE_link,
   STATE_boolean,
   STATE_binding,
   STATE_variable,
@@ -522,6 +524,8 @@ typedef struct
   raptor_sax2* sax2;
   raptor_locator locator;
   int depth; /* element depth */
+  /* The deepest path is sparql/results/result/binding/literal. */
+  rasqal_sparql_xml_read_state elements[5];
 
   /* SPARQL XML Results parsing */
   rasqal_sparql_xml_read_state state; /* state */
@@ -544,6 +548,8 @@ typedef struct
   /* Variables table allocated for variables in the result set */
   rasqal_variables_table* vars_table;
   int variables_count;
+  int head_seen;
+  int body_seen;
 
   unsigned int flags;
 
@@ -566,6 +572,7 @@ static int
 rasqal_sparql_xml_start(rasqal_rowsource_sparql_xml_context* con)
 {
   con->state = STATE_unknown;
+  con->boolean_value = -1;
 
 #ifdef RASQAL_DEBUG
   con->trace = (rasqal_get_debug_level() >= 3) ? 1 : 0;
@@ -580,6 +587,44 @@ rasqal_sparql_xml_start(rasqal_rowsource_sparql_xml_context* con)
 }
 
 
+static int
+rasqal_sparql_xml_accept_element(rasqal_rowsource_sparql_xml_context* con,
+                                 rasqal_sparql_xml_read_state state)
+{
+  if(!con->depth)
+    return state == STATE_sparql;
+  if((size_t)con->depth >= sizeof(con->elements) / sizeof(con->elements[0]))
+    return 0;
+
+  switch(con->elements[con->depth - 1]) {
+    case STATE_sparql:
+      if(!con->head_seen)
+        return state == STATE_head;
+      if(con->body_seen)
+        return 0;
+      con->body_seen = 1;
+      return state == (con->rowsource ? STATE_results : STATE_boolean);
+    case STATE_head:
+      return state == STATE_link || (state == STATE_variable && con->rowsource);
+    case STATE_results:
+      return state == STATE_result;
+    case STATE_result:
+      return state == STATE_binding;
+    case STATE_binding:
+      return state == STATE_literal || state == STATE_bnode || state == STATE_uri;
+    case STATE_unknown:
+    case STATE_link:
+    case STATE_boolean:
+    case STATE_variable:
+    case STATE_bnode:
+    case STATE_literal:
+    case STATE_uri:
+    default:
+      return 0;
+  }
+}
+
+
 static void
 rasqal_sparql_xml_sax2_start_element_handler(void *user_data,
                                              raptor_xml_element *xml_element)
@@ -591,6 +636,8 @@ rasqal_sparql_xml_sax2_start_element_handler(void *user_data,
   int attr_count;
 
   con=(rasqal_rowsource_sparql_xml_context*)user_data;
+  if(con->failed)
+    return;
 
   name=raptor_xml_element_get_name(xml_element);
 
@@ -598,14 +645,15 @@ rasqal_sparql_xml_sax2_start_element_handler(void *user_data,
     if(!strcmp(RASQAL_GOOD_CAST(const char*, raptor_qname_get_local_name(name)),
                sparql_xml_element_names[i])) {
       state=(rasqal_sparql_xml_read_state)i;
-      con->state=state;
+      break;
     }
   }
 
-  if(state == STATE_unknown) {
-    fprintf(stderr, "UNKNOWN element %s\n", raptor_qname_get_local_name(name));
-    con->failed++;
+  if(!rasqal_sparql_xml_accept_element(con, state)) {
+    con->failed = 1;
+    return;
   }
+  con->elements[con->depth] = con->state = state;
 
 #ifdef RASQAL_DEBUG
   if(con->trace) {
@@ -682,6 +730,7 @@ rasqal_sparql_xml_sax2_start_element_handler(void *user_data,
       
     case STATE_sparql:
     case STATE_head:
+    case STATE_link:
     case STATE_boolean:
     case STATE_results:
     case STATE_literal:
@@ -703,6 +752,8 @@ rasqal_sparql_xml_sax2_characters_handler(void *user_data,
 {
   rasqal_rowsource_sparql_xml_context* con;
   con=(rasqal_rowsource_sparql_xml_context*)user_data;
+  if(con->failed)
+    return;
 
 #ifdef RASQAL_DEBUG
   if(con->trace) {
@@ -727,45 +778,31 @@ rasqal_sparql_xml_sax2_end_element_handler(void *user_data,
                                            raptor_xml_element* xml_element)
 {
   rasqal_rowsource_sparql_xml_context* con;
-  raptor_qname* name;
-  int i;
-  rasqal_sparql_xml_read_state state=STATE_unknown;
   const char* value = NULL;
   size_t value_len = 0;
 
   con=(rasqal_rowsource_sparql_xml_context*)user_data;
 
-  name=raptor_xml_element_get_name(xml_element);
+  if(con->failed)
+    return;
 
   if(con->sb) {
     value_len = raptor_stringbuffer_length(con->sb);
     value = RASQAL_GOOD_CAST(const char*, raptor_stringbuffer_as_string(con->sb));
   }
 
-  for(i=STATE_first; i <= STATE_last; i++) {
-    if(!strcmp(RASQAL_GOOD_CAST(const char*, raptor_qname_get_local_name(name)),
-               sparql_xml_element_names[i])) {
-      state=(rasqal_sparql_xml_read_state)i;
-      con->state=state;
-    }
-  }
-
-  if(state == STATE_unknown) {
-    fprintf(stderr, "UNKNOWN element %s\n", raptor_qname_get_local_name(name));
-    con->failed++;
-  }
-
   con->depth--;
 #ifdef RASQAL_DEBUG
   if(con->trace) {
     pad(stderr, con->depth);
-    fprintf(RASQAL_DEBUG_FH, "End Element %s (%d)\n", raptor_qname_get_local_name(name),
+    fprintf(RASQAL_DEBUG_FH, "End Element %s (%d)\n", sparql_xml_element_names[con->state],
             con->state);
   }
 #endif
 
   switch(con->state) {
     case STATE_head:
+      con->head_seen = 1;
       if(con->vars_table) {
         /* Only now is the full number of variables correct in
          * con->rowsource->size */
@@ -858,14 +895,21 @@ rasqal_sparql_xml_sax2_end_element_handler(void *user_data,
       con->row = NULL;
       break;
 
+    case STATE_results:
+      if(!con->offset)
+        con->rowsource->flags |= RASQAL_ROWSOURCE_FLAGS_EMPTY_RESULT;
+      break;
+
+    case STATE_link:
     case STATE_unknown:
     case STATE_sparql:
     case STATE_variable:
-    case STATE_results:
     case STATE_binding:
     default:
       break;
   }
+
+  con->state = con->depth ? con->elements[con->depth - 1] : STATE_unknown;
 
   /* These point into the attributes of an element that is about to
    * be freed, so they must not be used by an enclosing element's end.
@@ -912,29 +956,33 @@ rasqal_rowsource_sparql_xml_finish(rasqal_rowsource* rowsource, void *user_data)
 static void
 rasqal_rowsource_sparql_xml_process(rasqal_rowsource_sparql_xml_context* con)
 {
-  if(raptor_sequence_size(con->results_sequence) && con->variables_count > 0)
+  if(con->variables_count > 0 && raptor_sequence_size(con->results_sequence))
     return;
 
   /* do some parsing - need some results */
-  while(!raptor_iostream_read_eof(con->iostr)) {
-    size_t read_len;
-
-    read_len = RASQAL_BAD_CAST(size_t,
-                               raptor_iostream_read_bytes(RASQAL_GOOD_CAST(char*, con->buffer), 1,
-                                                          FILE_READ_BUF_SIZE,
-                                                          con->iostr));
+  while(!con->failed && !raptor_iostream_read_eof(con->iostr)) {
+    int read_len = raptor_iostream_read_bytes(con->buffer, 1,
+                                              FILE_READ_BUF_SIZE, con->iostr);
+    if(read_len < 0) {
+      con->failed = 1;
+      break;
+    }
     if(read_len > 0) {
 #ifdef RASQAL_DEBUG
       if(con->trace) {
         fprintf(RASQAL_DEBUG_FH, "processing %d bytes\n", RASQAL_GOOD_CAST(int, read_len));
       }
 #endif
-      raptor_sax2_parse_chunk(con->sax2, con->buffer, read_len, 0);
+      if(raptor_sax2_parse_chunk(con->sax2, con->buffer, (size_t)read_len, 0)) {
+        con->failed = 1;
+        break;
+      }
     }
     
-    if(read_len < FILE_READ_BUF_SIZE) {
+    if(read_len < FILE_READ_BUF_SIZE || raptor_iostream_read_eof(con->iostr)) {
       /* finished */
-      raptor_sax2_parse_chunk(con->sax2, NULL, 0, 1);
+      if(raptor_sax2_parse_chunk(con->sax2, NULL, 0, 1))
+        con->failed = 1;
       break;
     }
     
@@ -944,7 +992,7 @@ rasqal_rowsource_sparql_xml_process(rasqal_rowsource_sparql_xml_context* con)
       break;
   }
 
-  if(con->failed) {
+  if(con->failed && con->results_sequence) {
     /* Discard the rows read so far: each holds a reference to this
      * rowsource, which could otherwise never be freed.
      */
@@ -982,7 +1030,9 @@ rasqal_rowsource_sparql_xml_read_row(rasqal_rowsource* rowsource,
   con=(rasqal_rowsource_sparql_xml_context*)user_data;
 
   rasqal_rowsource_sparql_xml_process(con);
-  
+  if(con->failed)
+    rowsource->failed = 1;
+
   if(!con->failed && raptor_sequence_size(con->results_sequence) > 0) {
 #ifdef RASQAL_DEBUG
   if (rasqal_get_debug_level() >= 2) {
@@ -1093,35 +1143,9 @@ rasqal_rowsource_sparql_xml_get_boolean(rasqal_query_results_formatter *formatte
 
   rasqal_sparql_xml_start(con);
 
-  /* do some parsing - until we get the boolean value */
-  while(!raptor_iostream_read_eof(con->iostr)) {
-    size_t read_len;
-
-    read_len = RASQAL_BAD_CAST(size_t,
-                               raptor_iostream_read_bytes(RASQAL_GOOD_CAST(char*, con->buffer), 1,
-                                                          FILE_READ_BUF_SIZE,
-                                                          con->iostr));
-    if(read_len > 0) {
-#ifdef RASQAL_DEBUG
-      if(con->trace) {
-        fprintf(RASQAL_DEBUG_FH, "processing %d bytes\n", RASQAL_GOOD_CAST(int, read_len));
-      }
-#endif
-      raptor_sax2_parse_chunk(con->sax2, con->buffer, read_len, 0);
-    }
-
-    if(read_len < FILE_READ_BUF_SIZE) {
-      /* finished */
-      raptor_sax2_parse_chunk(con->sax2, NULL, 0, 1);
-      break;
-    }
-
-    /* end with any boolean value */
-    if(con->boolean_value >= 0)
-      break;
-  }
-
-  bv = con->boolean_value;
+  /* Read the entire document so trailing elements cannot be ignored. */
+  rasqal_rowsource_sparql_xml_process(con);
+  bv = con->failed ? -1 : con->boolean_value;
   
   rasqal_sparql_xml_free_context(con);
 

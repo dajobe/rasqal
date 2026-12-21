@@ -604,8 +604,13 @@ rasqal_query_results_formatter_read(rasqal_world *world,
           }
         }
 
-        if(rowsource)
-          rasqal_free_rowsource(rowsource);
+        if(rowsource->failed)
+          rc = 1;
+        else if(!rc && (rowsource->flags & RASQAL_ROWSOURCE_FLAGS_EMPTY_RESULT))
+          rc = rasqal_query_results_ensure_row_sequence(results);
+        rasqal_free_rowsource(rowsource);
+        if(rc)
+          return rc;
 
         /* Rewind results so they can be iterated over again */
         if(rasqal_query_results_rewind(results))

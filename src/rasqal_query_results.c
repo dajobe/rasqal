@@ -378,6 +378,7 @@ rasqal_new_query_results_from_string(rasqal_world* world,
   failed:
   if(results)
     rasqal_free_query_results(results);
+  results = NULL;
 
   tidy:
   if(formatter)
@@ -902,6 +903,10 @@ rasqal_query_results_ensure_have_row_internal(rasqal_query_results* query_result
         }
         query_results->size = raptor_sequence_size(vars_seq);
       }
+    } else {
+      /* Standalone results retain the header even with no rows. */
+      query_results->size = rasqal_variables_table_get_named_variables_count(
+          query_results->vars_table);
     }
   }
 
@@ -1767,6 +1772,20 @@ rasqal_query_results_load_graph_iostream(rasqal_query_results* query_results,
 }
 
 
+int
+rasqal_query_results_ensure_row_sequence(rasqal_query_results* results)
+{
+  if(results->results_sequence)
+    return 0;
+
+  results->results_sequence = raptor_new_sequence(
+      (raptor_data_free_handler)rasqal_free_row,
+      (raptor_data_print_handler)rasqal_row_print);
+  results->result_count = 0;
+  return !results->results_sequence;
+}
+
+
 /**
  * rasqal_query_results_add_row:
  * @query_results: query results object
@@ -1783,13 +1802,8 @@ rasqal_query_results_add_row(rasqal_query_results* query_results,
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(query_results, rasqal_query_results, 1);
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(row, rasqal_row, 1);
 
-  if(!query_results->results_sequence) {
-    query_results->results_sequence = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row, (raptor_data_print_handler)rasqal_row_print);
-    if(!query_results->results_sequence)
-      return 1;
-    
-    query_results->result_count = 0;
-  }
+  if(rasqal_query_results_ensure_row_sequence(query_results))
+    return 1;
 
   row->offset = raptor_sequence_size(query_results->results_sequence);
 
@@ -2270,6 +2284,81 @@ cleanup:
 /* one more prototype */
 int main(int argc, char *argv[]);
 
+static int
+test_xml_results(rasqal_world* world)
+{
+  const char* empty =
+    "<sparql xmlns='http://www.w3.org/2005/sparql-results#'>"
+    "<head><variable name='v'/><link href='m.rdf'/></head><results/></sparql>";
+  const char* boolean =
+    "<sparql xmlns='http://www.w3.org/2005/sparql-results#'>"
+    "<head><link href='m.rdf'/></head><boolean>true</boolean></sparql>";
+  static const char* invalid[] = {
+    "<sparql xmlns='http://www.w3.org/2005/sparql-results#'>"
+    "<head><variable name='v'/></head></sparql>",
+    "<results xmlns='http://www.w3.org/2005/sparql-results#'>"
+    "<head/><results/></results>",
+    "<sparql xmlns='http://www.w3.org/2005/sparql-results#'>"
+    "<head/><results/><boolean>true</boolean></sparql>",
+    "<sparql xmlns='http://www.w3.org/2005/sparql-results#'>"
+    "<head/><results/><results/></sparql>",
+    "<sparql xmlns='http://www.w3.org/2005/sparql-results#'>"
+    "<head/><boolean>true</boolean><results/></sparql>",
+    "<sparql xmlns='http://www.w3.org/2005/sparql-results#'>"
+    "<head/><results><results/></results></sparql>",
+    "<sparql xmlns='http://www.w3.org/2005/sparql-results#'>"
+    "<head/><results><sparql/></results></sparql>",
+    "<sparql xmlns='http://www.w3.org/2005/sparql-results#'>"
+    "<head><variable name='v'/></head><results><result>"
+    "<binding name='v'><literal>a</literal></binding></result>"
+    "</results><results/></sparql>",
+    NULL
+  };
+  int i;
+  raptor_uri* base = raptor_new_uri(world->raptor_world_ptr,
+                                   (const unsigned char*)"http://example.org/test.srx");
+  rasqal_query_results* results;
+  const unsigned char* name;
+  int failed = 1;
+
+  if(!base)
+    return 1;
+  results = rasqal_new_query_results_from_string(world,
+      RASQAL_QUERY_RESULTS_BINDINGS, base, empty, 0);
+  if(results) {
+    name = rasqal_query_results_get_binding_name(results, 0);
+    failed = !name || strcmp((const char*)name, "v") ||
+             rasqal_query_results_get_bindings_count(results) != 1 ||
+             rasqal_query_results_get_count(results) != 0 ||
+             rasqal_query_results_rewind(results) ||
+             !rasqal_query_results_finished(results);
+    rasqal_free_query_results(results);
+  }
+  results = rasqal_new_query_results_from_string(world,
+      RASQAL_QUERY_RESULTS_BOOLEAN, base, boolean, 0);
+  if(!results || rasqal_query_results_get_boolean(results) != 1)
+    failed = 1;
+  if(results)
+    rasqal_free_query_results(results);
+  for(i = 0; invalid[i]; i++) {
+    results = rasqal_new_query_results_from_string(world,
+        RASQAL_QUERY_RESULTS_BINDINGS, base, invalid[i], 0);
+    if(results) {
+      rasqal_free_query_results(results);
+      failed = 1;
+    }
+    results = rasqal_new_query_results_from_string(world,
+        RASQAL_QUERY_RESULTS_BOOLEAN, base, invalid[i], 0);
+    if(results) {
+      rasqal_free_query_results(results);
+      failed = 1;
+    }
+  }
+  raptor_free_uri(base);
+  return failed;
+}
+
+
 #define NTESTS 2
 
 const struct {
@@ -2335,6 +2424,11 @@ main(int argc, char *argv[])
     failures++;
   } else {
     printf("%s: PASSED graph loading from string test\n", program);
+  }
+
+  if(test_xml_results(world)) {
+    fprintf(stderr, "%s: FAILED XML results test\n", program);
+    failures++;
   }
 
   for(i = 0; i < NTESTS; i++) {

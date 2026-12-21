@@ -1206,6 +1206,8 @@ typedef enum {
 #define RASQAL_ROWSOURCE_FLAGS_GRAPH_BOUNDARY 0x02
 #define RASQAL_ROWSOURCE_FLAGS_EXPLICIT_GROUPS 0x04
 #define RASQAL_ROWSOURCE_FLAGS_REPLAY_ON_RESET 0x08
+/* A result reader recognized a complete bindings result with no rows. */
+#define RASQAL_ROWSOURCE_FLAGS_EMPTY_RESULT 0x10
 
 /**
  * rasqal_rowsource:
@@ -1774,6 +1776,7 @@ int rasqal_query_check_limit_offset(rasqal_query* query, int result_offset);
 void rasqal_query_results_remove_query_reference(rasqal_query_results* query_results);
 rasqal_variables_table* rasqal_query_results_get_variables_table(rasqal_query_results* query_results);
 rasqal_row* rasqal_query_results_get_current_row(rasqal_query_results* query_results);
+int rasqal_query_results_ensure_row_sequence(rasqal_query_results* results);
 rasqal_world* rasqal_query_results_get_world(rasqal_query_results* query_results);
 int rasqal_query_results_sort(rasqal_query_results* query_result);
 int rasqal_query_results_set_boolean(rasqal_query_results* query_results, int value);
