@@ -192,6 +192,62 @@ test_executed_bindings(rasqal_world* world, int stored, binding_case mode)
 }
 
 
+static int rows_before_failure;
+
+static rasqal_row*
+read_until_failure(void* data, rasqal_engine_error* error)
+{
+  if(rows_before_failure-- > 0)
+    return rasqal_query_engine_algebra.get_row(data, error);
+  *error = RASQAL_ENGINE_FAILED;
+  return NULL;
+}
+
+
+static int
+test_failed_read(rasqal_world* world, int ask, int successful_rows)
+{
+  const char* text = ask ? "ASK { VALUES ?v { 1 } }" :
+                           "SELECT ?v WHERE { VALUES ?v { 1 2 } }";
+  rasqal_query_execution_factory engine = rasqal_query_engine_algebra;
+  rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+  rasqal_query_results* rows = NULL;
+  rasqal_query_results_compare* compare = NULL;
+  rasqal_query_results_compare_result* result = NULL;
+  int ok = 0;
+
+  if(!query || rasqal_query_prepare(query, (const unsigned char*)text, NULL))
+    goto cleanup;
+  rows_before_failure = successful_rows;
+  engine.get_row = read_until_failure;
+  rows = rasqal_query_execute_with_engine(query, &engine);
+  if(!rows)
+    goto cleanup;
+  if(!successful_rows) {
+    int value = ask ? rasqal_query_results_get_boolean(rows) :
+                      rasqal_query_results_get_bindings_count(rows);
+    if(value != -1)
+      goto cleanup;
+  }
+  compare = rasqal_new_query_results_compare(world, rows, rows);
+  if(!compare)
+    goto cleanup;
+  result = rasqal_query_results_compare_execute(compare);
+  ok = !result && rows_before_failure == -1;
+
+  cleanup:
+  if(result)
+    rasqal_free_query_results_compare_result(result);
+  if(compare)
+    rasqal_free_query_results_compare(compare);
+  if(rows)
+    rasqal_free_query_results(rows);
+  if(query)
+    rasqal_free_query(query);
+  return ok;
+}
+
+
 static int
 test_bindings_comparison_simple(rasqal_world* world)
 {
@@ -855,6 +911,11 @@ main(int argc, char *argv[])
            test_executed_bindings(world, 0, REVERSE_ORDER);
   failures += !result;
   print_test_result("Executed bindings", result);
+
+  result = test_failed_read(world, 0, 0) && test_failed_read(world, 1, 0) &&
+           test_failed_read(world, 0, 1);
+  failures += !result;
+  print_test_result("Failed query reads", result);
 
   failures += !test_options_new_free(world);
   print_test_result("Options new/free", test_options_new_free(world));

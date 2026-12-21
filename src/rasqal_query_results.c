@@ -1288,7 +1288,7 @@ rasqal_query_results_get_bindings_count(rasqal_query_results* query_results)
   /* ensures an attempt is made to get at least 1 row */
   rasqal_query_results_ensure_have_row_internal(query_results);
   
-  return query_results->size;
+  return query_results->failed ? -1 : query_results->size;
 }
 
 
@@ -1583,6 +1583,8 @@ rasqal_query_results_get_boolean(rasqal_query_results* query_results)
     return query_results->ask_result;
 
   rasqal_query_results_ensure_have_row_internal(query_results);
+  if(query_results->failed)
+    return -1;
   
   query_results->ask_result = (query_results->result_count > 0) ? 1 : 0;
   query_results->finished = 1;

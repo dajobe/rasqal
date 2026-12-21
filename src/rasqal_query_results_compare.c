@@ -267,6 +267,8 @@ rasqal_query_results_compare_execute(rasqal_query_results_compare* compare)
       break;
     case RASQAL_QUERY_RESULTS_BOOLEAN:
       equal = rasqal_query_results_compare_boolean_internal(compare);
+      if(equal < 0)
+        return NULL;
       break;
     case RASQAL_QUERY_RESULTS_GRAPH:
       equal = rasqal_query_results_compare_graph_internal(compare);
@@ -658,7 +660,7 @@ cleanup:
  * @compare: comparison context
  *
  * Compare boolean results internally.
- * Returns non-zero if equal, 0 if different.
+ * Returns 1 if equal, 0 if different, -1 on a read error.
  */
 static int
 rasqal_query_results_compare_boolean_internal(rasqal_query_results_compare* compare)
@@ -676,6 +678,8 @@ rasqal_query_results_compare_boolean_internal(rasqal_query_results_compare* comp
 
   first_boolean = rasqal_query_results_get_boolean(compare->first_results);
   second_boolean = rasqal_query_results_get_boolean(compare->second_results);
+  if(first_boolean < 0 || second_boolean < 0)
+    return -1;
 
   if(first_boolean != second_boolean) {
     rasqal_query_results_compare_add_difference(compare,
