@@ -1208,6 +1208,7 @@ typedef struct rasqal_results_compare_s rasqal_results_compare;
 #define RASQAL_ROWSOURCE_FLAGS_SAVED_ROWS 0x02
 #define RASQAL_ROWSOURCE_FLAGS_SUBQUERY 0x04
 #define RASQAL_ROWSOURCE_FLAGS_GRAPH_BOUNDARY 0x08
+#define RASQAL_ROWSOURCE_FLAGS_EXPLICIT_GROUPS 0x10
 
 /**
  * rasqal_rowsource:

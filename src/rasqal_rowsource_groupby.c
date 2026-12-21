@@ -406,15 +406,7 @@ rasqal_groupby_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
     if(node && row)
       row->group_id = node->group_id;
 
-  } else if(con->tree && !con->group_iterator) {
-    /* we found inner rowsource with no rows - generate 1 row */
-    if(!con->offset) {
-      row = rasqal_new_row(rowsource);
-
-      if(row)
-        row->group_id = 0;
-    }
-  } else {
+  } else if(!con->tree) {
     /* no grouping: just pass rows through all in one group */
     row = rasqal_rowsource_read_row(con->rowsource);
 
@@ -504,6 +496,8 @@ rasqal_new_groupby_rowsource(rasqal_world *world,
       goto fail;
 
     con->exprs_seq_size = raptor_sequence_size(exprs_seq);
+    if(con->exprs_seq_size)
+      flags |= RASQAL_ROWSOURCE_FLAGS_EXPLICIT_GROUPS;
   }
   
   return rasqal_new_rowsource_from_handler(world, query,
@@ -691,11 +685,6 @@ static const char* const data_us_senators_100_rows[] =
 
 
 /* Group IDs expected */
-/* Test 0 */
-static const int test0_groupids[] = {
-  0
-};
-
 /* Test 1 */
 static const int test1_groupids[] = {
   0, 0, 0 
@@ -721,8 +710,8 @@ static const struct {
   const int *group_ids;
   const char* const expr_vars[MAX_TEST_VARS];
 } test_data[GROUP_TESTS_COUNT] = {
-  /* Test 0: No GROUP BY : 1 group expected with NULL values */
-  {2, 1, 1, data_xy_no_rows, test0_groupids, { "x", NULL } },
+  /* Test 0: GROUP BY ?x on empty input has no groups. */
+  {2, 0, 0, data_xy_no_rows, NULL, { "x", NULL } },
 
   /* Test 1: No GROUP BY : 1 group expected */
   {2, 3, 1, data_xy_3_rows, test1_groupids, { NULL } },

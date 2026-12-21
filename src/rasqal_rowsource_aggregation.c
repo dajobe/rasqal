@@ -731,6 +731,11 @@ rasqal_aggregation_rowsource_read_row(rasqal_rowsource* rowsource,
     int offset = 0;
     int i;
 
+    /* Only implicit grouping has a group when the input is empty. */
+    if(con->last_group_id < 0 &&
+       (con->rowsource->flags & RASQAL_ROWSOURCE_FLAGS_EXPLICIT_GROUPS))
+      return NULL;
+
     /* Initialize aggregate expressions if not already done */
     if(con->last_group_id < 0) {
       for(i = 0; i < con->expr_count; i++) {
