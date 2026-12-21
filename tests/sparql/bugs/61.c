@@ -83,5 +83,10 @@ const regression_test tests_61[] = {
            "(NOT EXISTS { FILTER(sameTerm(?a, BNODE())) }), 1, 0) AS ?ok)",
            "{ VALUES ?n { 1 } BIND(BNODE(\"x\") AS ?a) }",
            "?ok\n1\n"),
+  EXPLICIT("sorted and sliced subquery exports values without private keys",
+           "?n (IF(sameTerm(?a, BNODE('x')), 1, 0) AS ?same)",
+           "{ VALUES ?n { 1 2 } { SELECT ?a WHERE { VALUES ?v { 3 4 } "
+           "BIND(BNODE('x') AS ?a) } ORDER BY ?v LIMIT 1 } } ORDER BY ?n",
+           "?n\t?same\n1\t0\n2\t0\n"),
   TEST_END
 };

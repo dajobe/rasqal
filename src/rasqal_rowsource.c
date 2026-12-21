@@ -362,6 +362,31 @@ rasqal_rowsource_ensure_variables(rasqal_rowsource *rowsource)
 }
 
 
+/* A subquery exports values, including blank nodes, but its BNODE keys
+ * are private. Leave shared inputs intact. The caller owns the original
+ * row and must release it if a different row is returned. */
+static rasqal_row*
+rasqal_rowsource_export_row(rasqal_rowsource* rowsource, rasqal_row* row)
+{
+  if(row && row->bnodes) {
+    if(row->usage > 1) {
+      rasqal_row* copy = rasqal_new_row_from_row_deep(row);
+      if(!copy) {
+        rowsource->finished = 1;
+        if(rowsource->query)
+          rowsource->query->failed = 1;
+        return NULL;
+      }
+      if(row->rowsource)
+        rasqal_row_set_rowsource(copy, row->rowsource);
+      row = copy;
+    }
+    rasqal_row_clear_bnodes(row);
+  }
+  return row;
+}
+
+
 /**
  * rasqal_rowsource_read_row:
  * @rowsource: rasqal rowsource
@@ -407,6 +432,17 @@ rasqal_rowsource_read_row(rasqal_rowsource *rowsource)
   if(rowsource->handler->read_row) {
     row = rowsource->handler->read_row(rowsource, rowsource->user_data);
     /* row is owned by us */
+
+    /* Strip keys before caching so every replay sees the exported row. */
+    if(row && (rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SUBQUERY)) {
+      rasqal_row* exported = rasqal_rowsource_export_row(rowsource, row);
+      if(exported != row) {
+        rasqal_free_row(row);
+        row = exported;
+      }
+      if(!row)
+        return NULL;
+    }
 
     if(rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SAVE_ROWS) {
       /* Replay needs a sequence even when the first read returns no row. */
@@ -462,8 +498,6 @@ cleanup:
     rasqal_free_row(row);
     row = copy;
   }
-  if(row && (rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SUBQUERY))
-    rasqal_row_clear_bnodes(row);
   if(!row) {
     if(rowsource) {
       rowsource->finished = 1;
@@ -596,8 +630,15 @@ rasqal_rowsource_read_all_rows(rasqal_rowsource *rowsource)
   if(seq && rowsource->handler->read_all_rows &&
      (rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SUBQUERY)) {
     int i;
-    for(i = 0; i < raptor_sequence_size(seq); i++)
-      rasqal_row_clear_bnodes((rasqal_row*)raptor_sequence_get_at(seq, i));
+    for(i = 0; i < raptor_sequence_size(seq); i++) {
+      rasqal_row* row = (rasqal_row*)raptor_sequence_get_at(seq, i);
+      rasqal_row* exported = rasqal_rowsource_export_row(rowsource, row);
+      /* Replacing an entry releases the sequence's original reference. */
+      if(!exported || (exported != row && raptor_sequence_set_at(seq, i, exported))) {
+        raptor_free_sequence(seq);
+        return NULL;
+      }
+    }
   }
   /* The read_row loop has already cached its rows individually. */
   if(seq && rowsource->handler->read_all_rows &&

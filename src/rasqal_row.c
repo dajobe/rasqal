@@ -169,7 +169,8 @@ rasqal_new_row_from_row_deep(rasqal_row* row)
 {
   rasqal_row* new_row;
 
-  new_row = rasqal_new_row_common(row->rowsource->world, row->size, row->order_size);
+  new_row = rasqal_new_row_common(row->rowsource ? row->rowsource->world : NULL,
+                                  row->size, row->order_size);
   if(!new_row)
     return NULL;
   new_row->offset = row->offset;
