@@ -389,6 +389,78 @@ test_rowsource_graph_origin(rasqal_world* world)
 }
 
 
+/* Accept the first graph and fail when the input changes graph. */
+static int
+fail_second_origin(rasqal_rowsource* rs, void* user_data,
+                   rasqal_literal* origin)
+{
+  int* failure = (int*)user_data;
+  return rs->count ? *failure : 0;
+}
+
+
+static int
+test_graph_origin_failure(rasqal_world* world, int store, int failure)
+{
+  static const rasqal_rowsource_handler handler = {
+    .version = 1, .name = "origin-test", .read_row = read_cache_test_row,
+    .set_origin = fail_second_origin
+  };
+  static const unsigned char text[] =
+    "SELECT ?g FROM NAMED <urn:first> FROM NAMED <urn:second> "
+    "WHERE { GRAPH ?g {} }";
+  rasqal_engine_algebra_data data = { 0 };
+  rasqal_engine_error error = RASQAL_ENGINE_OK;
+  rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+  rasqal_rowsource* input;
+  rasqal_variable* var;
+  int rc = 1;
+
+  if(!query)
+    return 1;
+  if(rasqal_query_prepare(query, text, NULL))
+    goto tidy;
+  var = rasqal_query_get_variable(query, 0);
+  if(!var)
+    goto tidy;
+  input = rasqal_new_rowsource_from_handler(world, query, &failure, &handler,
+                                             query->vars_table, 0);
+  if(!input)
+    goto tidy;
+  data.query = query;
+  data.rowsource = rasqal_new_graph_rowsource(world, query, input, var);
+  if(!data.rowsource)
+    goto tidy;
+
+  if(store) {
+    /* A partial result containing the first graph must be discarded. */
+    raptor_sequence* rows = rasqal_query_engine_algebra.get_all_rows(&data,
+                                                                      &error);
+    if(rows) {
+      raptor_free_sequence(rows);
+      goto tidy;
+    }
+  } else {
+    rasqal_row* row = rasqal_query_engine_algebra.get_row(&data, &error);
+    if(!row)
+      goto tidy;
+    rasqal_free_row(row);
+    row = rasqal_query_engine_algebra.get_row(&data, &error);
+    if(row) {
+      rasqal_free_row(row);
+      goto tidy;
+    }
+  }
+  rc = !query->failed || error != RASQAL_ENGINE_FAILED;
+
+  tidy:
+  if(data.rowsource)
+    rasqal_free_rowsource(data.rowsource);
+  rasqal_free_query(query);
+  return rc;
+}
+
+
 typedef struct {
   int calls;
   int origin_failure;
@@ -919,6 +991,16 @@ main(int argc, char **argv) {
 
   if(test_rowsource_graph_origin(world)) {
     fprintf(stderr, "%s: rowsource graph origin test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  /* Both streaming and stored results must reject either error sign. */
+  if(test_graph_origin_failure(world, 0, 1) ||
+     test_graph_origin_failure(world, 0, -1) ||
+     test_graph_origin_failure(world, 1, 1) ||
+     test_graph_origin_failure(world, 1, -1)) {
+    fprintf(stderr, "%s: graph origin failure was ignored\n", program);
     rc = 1;
     goto tidy;
   }

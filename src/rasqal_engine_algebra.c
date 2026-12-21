@@ -323,8 +323,10 @@ eval(D(G), Graph(IRI,P)) = the empty multiset
       /* Constant GRAPH returns its child directly.  Mark the boundary
        * after applying this origin so enclosing graphs cannot replace it. */
       if(rs) {
-        rasqal_rowsource_set_origin(rs, graph);
-        rs->flags |= RASQAL_ROWSOURCE_FLAGS_GRAPH_BOUNDARY;
+        if(rasqal_rowsource_set_origin(rs, graph))
+          *error_p = RASQAL_ENGINE_FAILED;
+        else
+          rs->flags |= RASQAL_ROWSOURCE_FLAGS_GRAPH_BOUNDARY;
       }
     } else {
       /* case #2 - IRI is not a graph name in D - return empty rowsource */
@@ -710,6 +712,11 @@ rasqal_query_engine_algebra_get_all_rows(void* ex_data,
 
   if(execution_data->rowsource) {
     seq = rasqal_rowsource_read_all_rows(execution_data->rowsource);
+    /* A failure during iteration invalidates any rows collected so far. */
+    if(seq && execution_data->query->failed) {
+      raptor_free_sequence(seq);
+      seq = NULL;
+    }
     if(!seq)
       *error_p = RASQAL_ENGINE_FAILED;
   } else
@@ -730,7 +737,12 @@ rasqal_query_engine_algebra_get_row(void* ex_data,
 
   if(execution_data->rowsource) {
     row = rasqal_rowsource_read_row(execution_data->rowsource);
-    if(!row)
+    if(execution_data->query->failed) {
+      if(row)
+        rasqal_free_row(row);
+      row = NULL;
+      *error_p = RASQAL_ENGINE_FAILED;
+    } else if(!row)
       *error_p = RASQAL_ENGINE_FINISHED;
   } else
     *error_p = RASQAL_ENGINE_FAILED;

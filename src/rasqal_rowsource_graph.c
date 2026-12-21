@@ -92,12 +92,16 @@ typedef struct
 } rasqal_graph_rowsource_context;
 
 
+/* Return non-zero on error.  Exhausting the named graphs is successful
+ * and sets con->finished, including when the dataset has none. */
 static int
-rasqal_graph_next_dg(rasqal_graph_rowsource_context *con) 
+rasqal_graph_next_dg(rasqal_graph_rowsource_context *con)
 {
   rasqal_query *query = con->rowsource->query;
   rasqal_data_graph *dg;
 
+  if(query->failed)
+    goto failed;
   con->finished = 0;
 
   while(1) {
@@ -116,14 +120,16 @@ rasqal_graph_next_dg(rasqal_graph_rowsource_context *con)
     o = rasqal_new_uri_literal(query->world, raptor_uri_copy(dg->name_uri));
     if(!o) {
       RASQAL_DEBUG1("Failed to create new URI literal\n");
-      con->finished = 1;
-      break;
+      goto failed;
     }
 
     RASQAL_DEBUG2("Using data graph URI literal <%s>\n",
                   rasqal_literal_as_string(o));
     
-    rasqal_rowsource_set_origin(con->rowsource, o);
+    if(rasqal_rowsource_set_origin(con->rowsource, o)) {
+      rasqal_free_literal(o);
+      goto failed;
+    }
 
     /* this passes ownership of o to con->var */
     rasqal_variable_set_value(con->var, o);
@@ -131,7 +137,13 @@ rasqal_graph_next_dg(rasqal_graph_rowsource_context *con)
     break;
   }
 
-  return con->finished;
+  return 0;
+
+  failed:
+  /* A partial traversal can leave different origins in the same graph. */
+  query->failed = 1;
+  con->finished = 1;
+  return 1;
 }
 
 
@@ -153,13 +165,7 @@ rasqal_graph_rowsource_init(rasqal_rowsource* rowsource, void *user_data)
   con->dg_offset = -1;
   con->offset = 0;
 
-  /* Do not care if finished at this stage (it is not an
-   * error). rasqal_graph_rowsource_read_row() will deal with
-   * returning NULL for an empty result.
-   */
-  rasqal_graph_next_dg(con);
-
-  return 0;
+  return rasqal_graph_next_dg(con);
 }
 
 
@@ -215,10 +221,8 @@ rasqal_graph_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
     if(row)
       break;
     
-    if(rasqal_graph_next_dg(con)) {
-      con->finished = 1;
+    if(rasqal_graph_next_dg(con) || con->finished)
       break;
-    }
     if(rasqal_rowsource_reset(con->rowsource)) {
       con->finished = 1;
       break;
@@ -265,7 +269,8 @@ rasqal_graph_rowsource_reset(rasqal_rowsource* rowsource, void *user_data)
   con->dg_offset = -1;
   con->offset = 0;
 
-  rasqal_graph_next_dg(con);
+  if(rasqal_graph_next_dg(con))
+    return 1;
   
   return rasqal_rowsource_reset(con->rowsource);
 }
