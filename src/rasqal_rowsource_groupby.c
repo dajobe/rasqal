@@ -198,6 +198,19 @@ rasqal_groupby_rowsource_init(rasqal_rowsource* rowsource, void *user_data)
 }
 
 
+static void
+rasqal_groupby_rowsource_clear(rasqal_groupby_rowsource_context* con)
+{
+  if(con->group_iterator)
+    raptor_free_avltree_iterator(con->group_iterator);
+  con->group_iterator = NULL;
+  if(con->tree)
+    raptor_free_avltree(con->tree);
+  con->tree = NULL;
+  con->processed = 0;
+}
+
+
 static int
 rasqal_groupby_rowsource_finish(rasqal_rowsource* rowsource, void *user_data)
 {
@@ -210,11 +223,7 @@ rasqal_groupby_rowsource_finish(rasqal_rowsource* rowsource, void *user_data)
   if(con->exprs_seq)
     raptor_free_sequence(con->exprs_seq);
   
-  if(con->tree)
-    raptor_free_avltree(con->tree);
-  
-  if(con->group_iterator)
-    raptor_free_avltree_iterator(con->group_iterator);
+  rasqal_groupby_rowsource_clear(con);
 
   RASQAL_FREE(rasqal_groupby_rowsource_context, con);
 
@@ -424,7 +433,12 @@ rasqal_groupby_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 static int
 rasqal_groupby_rowsource_reset(rasqal_rowsource* rowsource, void *user_data)
 {
-  return 0;
+  rasqal_groupby_rowsource_context* con;
+  con = (rasqal_groupby_rowsource_context*)user_data;
+
+  rasqal_groupby_rowsource_clear(con);
+  rasqal_groupby_rowsource_init(rowsource, con);
+  return rasqal_rowsource_reset(con->rowsource);
 }
 
 

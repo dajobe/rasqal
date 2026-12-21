@@ -82,6 +82,7 @@ rasqal_sort_rowsource_init(rasqal_rowsource* rowsource, void *user_data)
   }
   
   con->map = NULL;
+  con->seq = NULL;
 
   if(con->order_size > 0 ) {
     /* make a row:NULL map in order to sort or do distinct
@@ -94,8 +95,6 @@ rasqal_sort_rowsource_init(rasqal_rowsource* rowsource, void *user_data)
       return 1;
   }
   
-  con->seq = NULL;
-
   return 0;
 }
 
@@ -218,6 +217,22 @@ rasqal_sort_rowsource_read_all_rows(rasqal_rowsource* rowsource,
 }
 
 
+static int
+rasqal_sort_rowsource_reset(rasqal_rowsource* rowsource, void *user_data)
+{
+  rasqal_sort_rowsource_context* con = (rasqal_sort_rowsource_context*)user_data;
+
+  if(con->map)
+    rasqal_free_map(con->map);
+  if(con->seq)
+    raptor_free_sequence(con->seq);
+
+  if(rasqal_sort_rowsource_init(rowsource, con))
+    return 1;
+  return rasqal_rowsource_reset(con->rowsource);
+}
+
+
 static rasqal_rowsource*
 rasqal_sort_rowsource_get_inner_rowsource(rasqal_rowsource* rowsource,
                                           void *user_data, int offset)
@@ -239,7 +254,7 @@ static const rasqal_rowsource_handler rasqal_sort_rowsource_handler = {
   /* .ensure_variables = */ rasqal_sort_rowsource_ensure_variables,
   /* .read_row =         */ NULL,
   /* .read_all_rows =    */ rasqal_sort_rowsource_read_all_rows,
-  /* .reset =            */ NULL,
+  /* .reset =            */ rasqal_sort_rowsource_reset,
   /* .set_requirements = */ NULL,
   /* .get_inner_rowsource = */ rasqal_sort_rowsource_get_inner_rowsource,
   /* .set_origin =       */ NULL,
@@ -268,7 +283,7 @@ rasqal_new_sort_rowsource(rasqal_world *world,
                           int distinct)
 {
   rasqal_sort_rowsource_context *con;
-  int flags = 0;
+  int flags = RASQAL_ROWSOURCE_FLAGS_REPLAY_ON_RESET;
 
   if(!world || !query || !rowsource)
     goto fail;

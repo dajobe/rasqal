@@ -859,7 +859,9 @@ rasqal_rowsource_print_row_sequence(rasqal_rowsource* rowsource,
  * rasqal_rowsource_reset:
  * @rowsource: rasqal rowsource
  *
- * INTERNAL - Reset a rowsource to regenerate the same set of rows
+ * INTERNAL - Rewind a complete saved result or reset the handler.
+ * When switching graphs, call rasqal_rowsource_set_origin() first to
+ * invalidate results before resetting the input tree.
  *
  * Return value: non-0 on failure
  **/
@@ -869,13 +871,19 @@ rasqal_rowsource_reset(rasqal_rowsource* rowsource)
   rowsource->finished = 0;
   rowsource->count = 0;
 
-  if(rowsource->handler->reset)
-    return rowsource->handler->reset(rowsource, rowsource->user_data);
-
   if(rowsource->cache_state == RASQAL_ROWSOURCE_CACHE_COMPLETE) {
     RASQAL_DEBUG3("%s rowsource %p resetting to use saved rows\n", 
                   rowsource->handler->name, rowsource);
     rowsource->offset = 0;
+  } else if(rowsource->handler->reset) {
+    /* Drop materialized rows, including partial results left by LIMIT. */
+    if((rowsource->flags & RASQAL_ROWSOURCE_FLAGS_REPLAY_ON_RESET) &&
+       rowsource->rows_sequence) {
+      raptor_free_sequence(rowsource->rows_sequence);
+      rowsource->rows_sequence = NULL;
+      rowsource->offset = 0;
+    }
+    return rowsource->handler->reset(rowsource, rowsource->user_data);
   } else {
     RASQAL_DEBUG3("WARNING: %s rowsource %p has no reset and there are no saved rows\n",
                   rowsource->handler->name, rowsource);
@@ -947,6 +955,11 @@ rasqal_rowsource_visitor_set_origin(rasqal_rowsource* rowsource,
   if(rowsource->flags & RASQAL_ROWSOURCE_FLAGS_GRAPH_BOUNDARY)
     return RASQAL_ROWSOURCE_VISIT_SKIP_CHILDREN;
 
+  /* The next reset must rebuild even a complete (possibly empty) result. */
+  if((rowsource->flags & RASQAL_ROWSOURCE_FLAGS_REPLAY_ON_RESET) &&
+     rowsource->cache_state == RASQAL_ROWSOURCE_CACHE_COMPLETE)
+    rowsource->cache_state = RASQAL_ROWSOURCE_CACHE_COLLECTING;
+
   origin = literal ? rasqal_new_literal_from_literal(literal) : NULL;
   if(rowsource->graph_origin)
     rasqal_free_literal(rowsource->graph_origin);
@@ -990,7 +1003,8 @@ rasqal_rowsource_visitor_set_requirements(rasqal_rowsource* rowsource,
                                             flags))
       return RASQAL_ROWSOURCE_VISIT_ABORT;
   } else if(flags & RASQAL_ROWSOURCE_REQUIRE_RESET) {
-    if(!rowsource->handler->reset) {
+    if(!rowsource->handler->reset ||
+       (rowsource->flags & RASQAL_ROWSOURCE_FLAGS_REPLAY_ON_RESET)) {
       if(rowsource->cache_state == RASQAL_ROWSOURCE_CACHE_DISABLED) {
         RASQAL_DEBUG3("setting %s rowsource %p to save rows\n",
                       rowsource->handler->name, rowsource);

@@ -191,7 +191,10 @@ test_rowsource_cache_state(rasqal_world* world)
   if(!rs)
     goto tidy;
 
-  if(rs->cache_state != RASQAL_ROWSOURCE_CACHE_DISABLED)
+  /* The replay policy alone does not enable caching. */
+  if(rs->cache_state != RASQAL_ROWSOURCE_CACHE_DISABLED ||
+     rasqal_rowsource_set_origin(rs, NULL) ||
+     rs->cache_state != RASQAL_ROWSOURCE_CACHE_DISABLED)
     goto tidy;
   if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_RESET) ||
      rs->cache_state != RASQAL_ROWSOURCE_CACHE_COLLECTING)
@@ -208,7 +211,15 @@ test_rowsource_cache_state(rasqal_world* world)
      rs->cache_state != RASQAL_ROWSOURCE_CACHE_COMPLETE)
     goto tidy;
 
-  failed = 0;
+  /* Setting the origin invalidates the result but keeps the request. */
+  if(rasqal_rowsource_set_origin(rs, NULL) ||
+     rs->cache_state != RASQAL_ROWSOURCE_CACHE_COLLECTING ||
+     rasqal_rowsource_reset(rs) || rs->rows_sequence)
+    goto tidy;
+  raptor_free_sequence(rows);
+  rows = rasqal_rowsource_read_all_rows(rs);
+  failed = !rows || raptor_sequence_size(rows) != 1 ||
+           rs->cache_state != RASQAL_ROWSOURCE_CACHE_COMPLETE;
 
   tidy:
   if(rows)

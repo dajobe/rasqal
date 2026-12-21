@@ -1190,7 +1190,10 @@ typedef struct {
 typedef struct rasqal_results_compare_s rasqal_results_compare;
 
 
-/* Only a complete result can be replayed, even when it is empty. */
+/* Only a complete result can be replayed. Setting the graph origin
+ * invalidates a complete REPLAY_ON_RESET cache immediately. While
+ * COLLECTING, rows_sequence may still hold the previous graph's rows
+ * until rasqal_rowsource_reset() discards them before the next read. */
 typedef enum {
   RASQAL_ROWSOURCE_CACHE_DISABLED = 0,
   RASQAL_ROWSOURCE_CACHE_COLLECTING,
@@ -1209,16 +1212,23 @@ typedef enum {
  *
  * RASQAL_ROWSOURCE_FLAGS_EXPLICIT_GROUPS: GROUP BY has grouping
  * expressions, so empty input produces no groups.
+ *
+ * RASQAL_ROWSOURCE_FLAGS_REPLAY_ON_RESET: prefer replay on a join
+ * rewind but support rebuilding through the reset handler after an
+ * origin change.  Set by SORT and AGGREGATION independently of the
+ * cache state.  See "Rowsource Reset and Replay" in the query engine
+ * architecture chapter for the transitions.
  */
 #define RASQAL_ROWSOURCE_FLAGS_SUBQUERY 0x01
 #define RASQAL_ROWSOURCE_FLAGS_GRAPH_BOUNDARY 0x02
 #define RASQAL_ROWSOURCE_FLAGS_EXPLICIT_GROUPS 0x04
+#define RASQAL_ROWSOURCE_FLAGS_REPLAY_ON_RESET 0x08
 
 /**
  * rasqal_rowsource:
  * @world: rasqal world
  * @query: query that this may be associated with (or NULL)
- * @flags: RASQAL_ROWSOURCE_FLAGS_* properties
+ * @flags: RASQAL_ROWSOURCE_FLAGS_* properties and reset policy
  * @cache_state: whether output caching is disabled, collecting or complete
  * @user_data: rowsource handler data
  * @handler: rowsource handler pointer

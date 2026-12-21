@@ -453,6 +453,31 @@ rasqal_aggregation_rowsource_init(rasqal_rowsource* rowsource, void *user_data)
 }
 
 
+/* Release per-execution state, retaining the expressions and variables. */
+static void
+rasqal_aggregation_rowsource_clear(rasqal_aggregation_rowsource_context* con)
+{
+  int i;
+
+  if(con->saved_row)
+    rasqal_free_row(con->saved_row);
+  con->saved_row = NULL;
+
+  if(!con->expr_data)
+    return;
+  for(i = 0; i < con->expr_count; i++) {
+    rasqal_agg_expr_data* expr_data = &con->expr_data[i];
+
+    if(expr_data->map)
+      rasqal_free_map(expr_data->map);
+    expr_data->map = NULL;
+    if(expr_data->agg_user_data)
+      rasqal_builtin_agg_expression_execute_finish(expr_data->agg_user_data);
+    expr_data->agg_user_data = NULL;
+  }
+}
+
+
 static int
 rasqal_aggregation_rowsource_finish(rasqal_rowsource* rowsource,
                                     void *user_data)
@@ -461,23 +486,18 @@ rasqal_aggregation_rowsource_finish(rasqal_rowsource* rowsource,
 
   con = (rasqal_aggregation_rowsource_context*)user_data;
 
+  rasqal_aggregation_rowsource_clear(con);
   if(con->expr_data) {
     int i;
 
     for(i = 0; i < con->expr_count; i++) {
       rasqal_agg_expr_data* expr_data = &con->expr_data[i];
 
-      if(expr_data->agg_user_data)
-        rasqal_builtin_agg_expression_execute_finish(expr_data->agg_user_data);
-
       if(expr_data->exprs_seq)
         raptor_free_sequence(expr_data->exprs_seq);
 
       if(expr_data->expr)
         rasqal_free_expression(expr_data->expr);
-
-      if(expr_data->map)
-        rasqal_free_map(expr_data->map);
     }
 
     RASQAL_FREE(rasqal_agg_expr_data, con->expr_data);
@@ -492,9 +512,6 @@ rasqal_aggregation_rowsource_finish(rasqal_rowsource* rowsource,
   if(con->rowsource)
     rasqal_free_rowsource(con->rowsource);
   
-  if(con->saved_row)
-    rasqal_free_row(con->saved_row);
-
   if(con->input_values)
     raptor_free_sequence(con->input_values);
 
@@ -822,6 +839,21 @@ rasqal_aggregation_rowsource_read_row(rasqal_rowsource* rowsource,
 }
 
 
+static int
+rasqal_aggregation_rowsource_reset(rasqal_rowsource* rowsource, void *user_data)
+{
+  rasqal_aggregation_rowsource_context* con;
+
+  con = (rasqal_aggregation_rowsource_context*)user_data;
+  rasqal_aggregation_rowsource_clear(con);
+  con->finished = 0;
+  con->last_group_id = -1;
+  con->offset = 0;
+  con->step_count = 0;
+  return rasqal_rowsource_reset(con->rowsource);
+}
+
+
 static rasqal_rowsource*
 rasqal_aggregation_rowsource_get_inner_rowsource(rasqal_rowsource* rowsource,
                                                  void *user_data, int offset)
@@ -844,7 +876,7 @@ static const rasqal_rowsource_handler rasqal_aggregation_rowsource_handler = {
   /* .ensure_variables = */ rasqal_aggregation_rowsource_ensure_variables,
   /* .read_row = */ rasqal_aggregation_rowsource_read_row,
   /* .read_all_rows = */ NULL,
-  /* .reset = */ NULL,
+  /* .reset = */ rasqal_aggregation_rowsource_reset,
   /* .set_requirements = */ NULL,
   /* .get_inner_rowsource = */ rasqal_aggregation_rowsource_get_inner_rowsource,
   /* .set_origin = */ NULL,
@@ -892,7 +924,7 @@ rasqal_new_aggregation_rowsource(rasqal_world *world, rasqal_query* query,
                                  raptor_sequence* vars_seq)
 {
   rasqal_aggregation_rowsource_context* con = NULL;
-  int flags = 0;
+  int flags = RASQAL_ROWSOURCE_FLAGS_REPLAY_ON_RESET;
   int size;
   int i;
   

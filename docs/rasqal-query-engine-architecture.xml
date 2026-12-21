@@ -265,8 +265,24 @@
       <title>Rowsource Reset and Replay</title>
 
       <para>A join can read its right input once for each left row.
-      To rewind its input it calls
-      <function>rasqal_rowsource_reset</function>.</para>
+      A variable GRAPH can read its body once for each named graph.
+      Both call <function>rasqal_rowsource_reset</function>, but GRAPH
+      first calls <function>rasqal_rowsource_set_origin</function> to
+      change the input data. Replaying a previous graph's results can
+      silently associate rows with the wrong graph.</para>
+
+      <para>For example, consider this query over two named graphs
+      that both contain triples.</para>
+      <programlisting>SELECT ?g ?x ?b WHERE {
+  GRAPH ?g {
+    VALUES ?x { 1 2 }
+    { SELECT (SAMPLE(BNODE()) AS ?b) WHERE { ?s ?p ?v } }
+  }
+}</programlisting>
+      <para>The two values of <literal>?x</literal> join with the
+      same sampled blank node within a graph. The next graph needs a
+      fresh sample. Recomputing for every left row would yield four
+      nodes. Replaying across graphs would yield only one.</para>
 
       <section id="rowsource-reset-policy">
         <title>Choosing where to save rows</title>
@@ -274,18 +290,45 @@
         <para>Before reading, a consumer that needs to rewind requests
         <literal>RASQAL_ROWSOURCE_REQUIRE_RESET</literal> through
         <function>rasqal_rowsource_set_requirements</function>.
-        The default visitor continues to the children of a rowsource
-        with a reset handler. When a rowsource has no reset handler,
-        the visitor enables caching there and skips its children.</para>
+        The default visitor uses the following rules. Flag names below
+        omit the <literal>RASQAL_ROWSOURCE_FLAGS_</literal> prefix.</para>
+
+        <variablelist>
+          <varlistentry>
+            <term>Ordinary reset handler</term>
+            <listitem><para>Continue to the children. For example,
+            GROUP BY can discard its group tree and reset its input.
+            It does not need a second copy of its output.</para></listitem>
+          </varlistentry>
+          <varlistentry>
+            <term>Reset handler with <literal>REPLAY_ON_RESET</literal></term>
+            <listitem><para>SORT and AGGREGATION set this policy at
+            construction. A rewind request enables caching here
+            and skips the children.
+            A sort above an aggregate can then serve the whole join
+            from the sorted result. The reset handler can still rebuild
+            the result when the origin changes.</para></listitem>
+          </varlistentry>
+          <varlistentry>
+            <term>No reset handler</term>
+            <listitem><para>Enable caching here and skip
+            the children. Only a complete saved result can be rewound.
+            There is no handler to reconstruct a partially consumed
+            input. A parent that rebuilds on a graph change must take
+            this limitation into account.</para></listitem>
+          </varlistentry>
+        </variablelist>
       </section>
 
       <section id="rowsource-cache-states">
         <title>Cache states and transitions</title>
 
-        <para>The <structfield>cache_state</structfield> field records the
+        <para>The <literal>REPLAY_ON_RESET</literal> flag describes
+        the operator's policy and requires a reset handler. The
+        <structfield>cache_state</structfield> field records the
         progress of the current result. Its type is
         <type>rasqal_rowsource_cache_state</type>. Every rowsource
-        starts with caching disabled. The table
+        starts with caching disabled, regardless of policy. The table
         omits the <literal>RASQAL_ROWSOURCE_CACHE_</literal> prefix.</para>
 
         <informaltable>
@@ -299,8 +342,10 @@
                 <entry>At construction.</entry>
                 <entry>Call the reset handler if present.</entry></row>
               <row><entry>COLLECTING</entry>
-                <entry>The requirements visitor enables caching.</entry>
-                <entry>A partial result cannot be replayed.</entry></row>
+                <entry>The requirements visitor enables caching, or
+                an origin change invalidates a complete result.</entry>
+                <entry>Rebuild through the reset handler if present.
+                Keep collecting the new output.</entry></row>
               <row><entry>COMPLETE</entry>
                 <entry>The entire result has been saved, even if
                 it contains no rows.</entry>
@@ -317,6 +362,20 @@
         <structfield>rows_sequence</structfield> alone proves neither
         completeness nor validity. It can hold a prefix left by LIMIT,
         or simply let a caller read a bulk result one row at a time.</para>
+
+        <para>Setting an origin moves a <literal>REPLAY_ON_RESET</literal>
+        rowsource from COMPLETE to COLLECTING, even if the same URI
+        is supplied again. DISABLED and COLLECTING are unchanged. The origin
+        visitor stops at a nested <literal>GRAPH_BOUNDARY</literal>
+        before invalidating anything in that subtree. The requirements
+        visitor can still cross that boundary.</para>
+
+        <para>On reset, a complete cache takes priority. Otherwise,
+        for SORT and AGGREGATION the common code frees the old output
+        sequence before invoking the handler. The handler clears its
+        private state and resets its input. For instance, an aggregate
+        can hold the first row of the next group when LIMIT stops the
+        reader. That row must be released too.</para>
       </section>
     </section>
 
@@ -1686,7 +1745,8 @@ static void rasqal_query_scope_print_variable_analysis(
         circular references that prevent cleanup.</para></listitem>
         <listitem><para><emphasis>Reset Handler Benefits</emphasis> -
         A reset handler can avoid saving rows when the input can be
-        regenerated safely.</para></listitem>
+        regenerated safely. SORT and AGGREGATION also support
+        <link linkend="rowsource-reset-replay">replay</link>.</para></listitem>
         <listitem><para><emphasis>Consumption Semantics</emphasis> -
         Proper implementation of consumption semantics in functions
         like join operations prevents double-free conditions and
