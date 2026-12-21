@@ -117,12 +117,10 @@ rasqal_minus_rowsource_init(rasqal_rowsource* rowsource, void *user_data)
   con->needs_correlated_evaluation = rasqal_minus_needs_correlated_evaluation(con);
 
   /* Set up reset requirements for both rowsources */
-  rasqal_rowsource_set_requirements(con->lhs_rowsource,
-                                    RASQAL_ROWSOURCE_REQUIRE_RESET);
-  rasqal_rowsource_set_requirements(con->rhs_rowsource,
-                                    RASQAL_ROWSOURCE_REQUIRE_RESET);
-
-  return 0;
+  return rasqal_rowsource_set_requirements(con->lhs_rowsource,
+                                            RASQAL_ROWSOURCE_REQUIRE_RESET) ||
+         rasqal_rowsource_set_requirements(con->rhs_rowsource,
+                                            RASQAL_ROWSOURCE_REQUIRE_RESET);
 }
 
 

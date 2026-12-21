@@ -1336,7 +1336,14 @@ typedef int (*rasqal_query_results_recognise_syntax_func)(struct rasqal_query_re
 typedef int (*rasqal_query_results_get_boolean_func)(rasqal_query_results_formatter *formatter, rasqal_world* world, raptor_iostream *iostr, raptor_uri *base_uri, unsigned int flags);
 
 
-typedef int (*rasqal_rowsource_visit_fn)(rasqal_rowsource* rowsource, void *user_data);
+/* Only visitors can skip children. A non-zero handler status always aborts. */
+typedef enum {
+  RASQAL_ROWSOURCE_VISIT_CONTINUE,
+  RASQAL_ROWSOURCE_VISIT_ABORT,
+  RASQAL_ROWSOURCE_VISIT_SKIP_CHILDREN
+} rasqal_rowsource_visit_result;
+
+typedef rasqal_rowsource_visit_result (*rasqal_rowsource_visit_fn)(rasqal_rowsource* rowsource, void *user_data);
 
 int rasqal_rowsource_visit(rasqal_rowsource* rowsource, rasqal_rowsource_visit_fn fn, void *user_data);
 

@@ -105,10 +105,10 @@ rasqal_union_rowsource_init(rasqal_rowsource* rowsource, void *user_data)
 
   con->failed = 0;
 
-  rasqal_rowsource_set_requirements(con->left, RASQAL_ROWSOURCE_REQUIRE_RESET);
-  rasqal_rowsource_set_requirements(con->right, RASQAL_ROWSOURCE_REQUIRE_RESET);
-
-  return 0;
+  return rasqal_rowsource_set_requirements(con->left,
+                                            RASQAL_ROWSOURCE_REQUIRE_RESET) ||
+         rasqal_rowsource_set_requirements(con->right,
+                                            RASQAL_ROWSOURCE_REQUIRE_RESET);
 }
 
 

@@ -68,7 +68,7 @@ static rasqal_row*
 read_cache_test_row(rasqal_rowsource* rs, void* user_data)
 {
   rasqal_row* row;
-  /* Only the lifetime test supplies a finish flag and produces a row. */
+  /* Tests with user data produce one row. */
   if(!user_data || rs->count)
     return NULL;
   row = rasqal_new_row(rs);
@@ -382,6 +382,100 @@ test_rowsource_graph_origin(rasqal_world* world)
   tidy:
   if(origin)
     rasqal_free_literal(origin);
+  if(rs)
+    rasqal_free_rowsource(rs);
+  rasqal_free_query(query);
+  return rc;
+}
+
+
+typedef struct {
+  int calls;
+  int origin_failure;
+} reset_test_input;
+
+
+static int
+reset_test_leaf(rasqal_rowsource* rs, void* user_data)
+{
+  return 0;
+}
+
+
+/* A resettable leaf has no children. Each visit asks for child zero
+ * exactly once unless the visitor skips or aborts at this leaf. */
+static rasqal_rowsource*
+count_leaf_visit(rasqal_rowsource* rs, void* user_data, int offset)
+{
+  reset_test_input* input = (reset_test_input*)user_data;
+  if(!offset)
+    input->calls++;
+  return NULL;
+}
+
+
+static int
+set_test_leaf_origin(rasqal_rowsource* rs, void* user_data,
+                     rasqal_literal* origin)
+{
+  reset_test_input* input = (reset_test_input*)user_data;
+  return input->origin_failure;
+}
+
+
+static rasqal_rowsource*
+new_reset_test_input(rasqal_world* world, rasqal_query* query,
+                     reset_test_input* input)
+{
+  static const rasqal_rowsource_handler handler = {
+    .version = 1, .name = "reset-test", .read_row = read_cache_test_row,
+    .reset = reset_test_leaf, .get_inner_rowsource = count_leaf_visit,
+    .set_origin = set_test_leaf_origin
+  };
+  return rasqal_new_rowsource_from_handler(world, query, input, &handler,
+                                           query->vars_table, 0);
+}
+
+
+static int
+test_rowsource_visit_skips(rasqal_world* world)
+{
+  static const unsigned char text[] =
+    "SELECT ?g FROM NAMED <urn:inner> WHERE { GRAPH ?g {} }";
+  rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+  reset_test_input inputs[2] = { { 0, 0 } };
+  rasqal_rowsource* rs = NULL;
+  rasqal_rowsource* inner;
+  rasqal_rowsource* sibling;
+  int rc = 1;
+
+  if(!query)
+    return 1;
+  if(rasqal_query_prepare(query, text, NULL))
+    goto tidy;
+
+  inner = new_reset_test_input(world, query, &inputs[0]);
+  rs = rasqal_new_sort_rowsource(world, query, inner, NULL, 0);
+  if(!rs)
+    goto tidy;
+  rs = rasqal_new_graph_rowsource(world, query, rs,
+                                  rasqal_query_get_variable(query, 0));
+  if(!rs)
+    goto tidy;
+  sibling = new_reset_test_input(world, query, &inputs[1]);
+  rs = rasqal_new_union_rowsource(world, query, rs, sibling, NULL);
+  if(!rs)
+    goto tidy;
+
+  /* SORT caches its input. Only the sibling needs the reset request. */
+  inputs[0].calls = inputs[1].calls = 0;
+  if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_RESET) ||
+     inputs[0].calls || inputs[1].calls != 1)
+    goto tidy;
+
+  rc = 0;
+
+  tidy:
   if(rs)
     rasqal_free_rowsource(rs);
   rasqal_free_query(query);
@@ -815,6 +909,12 @@ main(int argc, char **argv) {
 
   if(test_rowsource_graph_origin(world)) {
     fprintf(stderr, "%s: rowsource graph origin test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_rowsource_visit_skips(world)) {
+    fprintf(stderr, "%s: rowsource visitor skipped the wrong nodes\n", program);
     rc = 1;
     goto tidy;
   }

@@ -182,8 +182,11 @@ rasqal_join_rowsource_init(rasqal_rowsource* rowsource, void *user_data)
     con->constant_join_condition = bresult;
   }
 
-  rasqal_rowsource_set_requirements(con->left, RASQAL_ROWSOURCE_REQUIRE_RESET);
-  rasqal_rowsource_set_requirements(con->right, RASQAL_ROWSOURCE_REQUIRE_RESET);
+  if(rasqal_rowsource_set_requirements(con->left,
+                                       RASQAL_ROWSOURCE_REQUIRE_RESET) ||
+     rasqal_rowsource_set_requirements(con->right,
+                                       RASQAL_ROWSOURCE_REQUIRE_RESET))
+    return 1;
   
   vars_table = con->left->vars_table;
   con->rc_map = rasqal_new_row_compatible(vars_table, con->left, con->right);

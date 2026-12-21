@@ -899,22 +899,23 @@ rasqal_rowsource_get_inner_rowsource(rasqal_rowsource* rowsource, int offset)
 
 /**
  * rasqal_rowsource_visit:
- * @node: #rasqal_rowsource row source
+ * @rowsource: #rasqal_rowsource row source
  * @fn: pointer to function to apply that takes user data and rowsource parameters
  * @user_data: user data for applied function 
  * 
  * Visit a user function over a #rasqal_rowsource
  *
- * If the user function @fn returns 0, the visit is truncated.
+ * The callback can continue into the children, skip them and continue
+ * with the next sibling, or abort the entire traversal.
  *
- * Return value: non-0 if the visit was truncated or on failure.
+ * Return value: 0 on success, non-0 on failure.
  **/
 int
 rasqal_rowsource_visit(rasqal_rowsource* rowsource,
                        rasqal_rowsource_visit_fn fn,
                        void *user_data)
 {
-  int result;
+  rasqal_rowsource_visit_result result;
   int offset;
   rasqal_rowsource* inner_rs;
   
@@ -922,80 +923,81 @@ rasqal_rowsource_visit(rasqal_rowsource* rowsource,
     return 1;
 
   result = fn(rowsource, user_data);
-  /* end if failed */
-  if(result < 0)
-    return result;
-
-  /* Do not recurse if handled */
-  if(result > 0)
+  if(result == RASQAL_ROWSOURCE_VISIT_SKIP_CHILDREN)
     return 0;
+  if(result != RASQAL_ROWSOURCE_VISIT_CONTINUE)
+    return 1;
 
   for(offset = 0;
       (inner_rs = rasqal_rowsource_get_inner_rowsource(rowsource, offset));
       offset++) {
-    result = rasqal_rowsource_visit(inner_rs, fn, user_data);
-    /* end if failed */
-    if(result < 0)
-      return result;
+    if(rasqal_rowsource_visit(inner_rs, fn, user_data))
+      return 1;
   }
 
   return 0;
 }
 
 
-static int
+static rasqal_rowsource_visit_result
 rasqal_rowsource_visitor_set_origin(rasqal_rowsource* rowsource,
                                     void *user_data)
 {
   rasqal_literal *literal = (rasqal_literal*)user_data;
-  rasqal_literal* origin = literal ? rasqal_new_literal_from_literal(literal) : NULL;
+  rasqal_literal* origin;
 
+  origin = literal ? rasqal_new_literal_from_literal(literal) : NULL;
   if(rowsource->graph_origin)
     rasqal_free_literal(rowsource->graph_origin);
   rowsource->graph_origin = origin;
 
-  if(rowsource->handler->set_origin)
-    return rowsource->handler->set_origin(rowsource, rowsource->user_data,
-                                          literal);
-  return 0;
+  if(rowsource->handler->set_origin &&
+     rowsource->handler->set_origin(rowsource, rowsource->user_data, literal))
+    return RASQAL_ROWSOURCE_VISIT_ABORT;
+  return RASQAL_ROWSOURCE_VISIT_CONTINUE;
 }
 
 
+/**
+ * rasqal_rowsource_set_origin:
+ * @rowsource: root of the rowsource tree
+ * @literal: graph name, or NULL for the default graph
+ *
+ * INTERNAL - Apply the origin to the rowsource tree.
+ * On failure some children may already have changed origin, so the
+ * caller must stop evaluating the query.
+ *
+ * Return value: 0 on success, non-zero on failure
+ **/
 int
 rasqal_rowsource_set_origin(rasqal_rowsource* rowsource,
                             rasqal_literal *literal)
 {
-  rasqal_rowsource_visit(rowsource, 
-                         rasqal_rowsource_visitor_set_origin,
-                         literal);
-
-  return 0;
+  return rasqal_rowsource_visit(rowsource, rasqal_rowsource_visitor_set_origin,
+                                literal);
 }
 
 
-static int
+static rasqal_rowsource_visit_result
 rasqal_rowsource_visitor_set_requirements(rasqal_rowsource* rowsource,
                                           void *user_data)
 {
   unsigned int flags = *(unsigned int*)user_data;
 
-  if(rowsource->handler->set_requirements)
-    return rowsource->handler->set_requirements(rowsource, rowsource->user_data,
-                                                flags);
-
-  if(flags & RASQAL_ROWSOURCE_REQUIRE_RESET) {
+  if(rowsource->handler->set_requirements) {
+    if(rowsource->handler->set_requirements(rowsource, rowsource->user_data,
+                                            flags))
+      return RASQAL_ROWSOURCE_VISIT_ABORT;
+  } else if(flags & RASQAL_ROWSOURCE_REQUIRE_RESET) {
     if(!rowsource->handler->reset) {
-      /* If there is no reset handler, it is handled by this module and it is needed
-       * it is handled by this module
-       */
       RASQAL_DEBUG3("setting %s rowsource %p to save rows\n",
                     rowsource->handler->name, rowsource);
       rowsource->flags |= RASQAL_ROWSOURCE_FLAGS_SAVE_ROWS;
-      return 1;
+      return RASQAL_ROWSOURCE_VISIT_SKIP_CHILDREN;
     }
   }
 
-  return 0;
+  return RASQAL_ROWSOURCE_VISIT_CONTINUE;
 }
 
 
