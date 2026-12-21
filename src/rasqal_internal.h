@@ -1190,31 +1190,36 @@ typedef struct {
 typedef struct rasqal_results_compare_s rasqal_results_compare;
 
 
-/* 
- * Rowsource Internal flags
- *
- * RASQAL_ROWSOURCE_FLAGS_SAVE_ROWS: need to save all rows in
- * @rows_sequence for reset operation
- *
- * RASQAL_ROWSOURCE_FLAGS_SAVED_ROWS: have saved rows ready for replay
+/* Only a complete result can be replayed, even when it is empty. */
+typedef enum {
+  RASQAL_ROWSOURCE_CACHE_DISABLED = 0,
+  RASQAL_ROWSOURCE_CACHE_COLLECTING,
+  RASQAL_ROWSOURCE_CACHE_COMPLETE
+} rasqal_rowsource_cache_state;
+
+
+/*
+ * Rowsource internal flags
  *
  * RASQAL_ROWSOURCE_FLAGS_SUBQUERY: discard private BNODE bindings
  * when exporting rows from a subquery
  *
  * RASQAL_ROWSOURCE_FLAGS_GRAPH_BOUNDARY: stop an enclosing GRAPH
  * from setting the origin of this rowsource and its descendants
+ *
+ * RASQAL_ROWSOURCE_FLAGS_EXPLICIT_GROUPS: GROUP BY has grouping
+ * expressions, so empty input produces no groups.
  */
-#define RASQAL_ROWSOURCE_FLAGS_SAVE_ROWS  0x01
-#define RASQAL_ROWSOURCE_FLAGS_SAVED_ROWS 0x02
-#define RASQAL_ROWSOURCE_FLAGS_SUBQUERY 0x04
-#define RASQAL_ROWSOURCE_FLAGS_GRAPH_BOUNDARY 0x08
-#define RASQAL_ROWSOURCE_FLAGS_EXPLICIT_GROUPS 0x10
+#define RASQAL_ROWSOURCE_FLAGS_SUBQUERY 0x01
+#define RASQAL_ROWSOURCE_FLAGS_GRAPH_BOUNDARY 0x02
+#define RASQAL_ROWSOURCE_FLAGS_EXPLICIT_GROUPS 0x04
 
 /**
  * rasqal_rowsource:
  * @world: rasqal world
  * @query: query that this may be associated with (or NULL)
- * @flags: flags - none currently defined.
+ * @flags: RASQAL_ROWSOURCE_FLAGS_* properties
+ * @cache_state: whether output caching is disabled, collecting or complete
  * @user_data: rowsource handler data
  * @handler: rowsource handler pointer
  * @finished: non-0 if rowsource has been exhausted
@@ -1224,7 +1229,7 @@ typedef struct rasqal_results_compare_s rasqal_results_compare;
  * @variables_sequence: variables declared in this row from @vars_table
  * @size: number of variables in @variables_sequence
  * @rows_sequence: stored sequence of rows for use by rasqal_rowsource_read_row() (or NULL)
- * @offset: size of @rows_sequence
+ * @offset: index of the next row to read from @rows_sequence
  * @generate_group: non-0 to generate a group (ID 0) around all the returned rows, if there is no grouping returned.
  * @usage: reference count
  *
@@ -1255,9 +1260,9 @@ typedef struct rasqal_results_compare_s rasqal_results_compare;
  * offsets into @variables_sequence but refer to variables owned by
  * the full internal variables table @vars_table
  *
- * The @rows_sequence and @offset variables are used by the
- * rasqal_rowsource_read_row() function when operating over a handler
- * that will only return a full sequence: handler->read_all_rows is NULL.
+ * rasqal_rowsource_read_row() also uses @rows_sequence to deliver the
+ * results of a bulk-only handler one row at a time.  A non-NULL
+ * sequence alone does not mean that it can be replayed.
  */
 struct rasqal_rowsource_s
 {
@@ -1267,6 +1272,7 @@ struct rasqal_rowsource_s
   rasqal_literal* graph_origin; /* owned active named graph, or NULL */
   
   int flags;
+  rasqal_rowsource_cache_state cache_state;
   
   void *user_data;
 

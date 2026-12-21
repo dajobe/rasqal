@@ -219,12 +219,11 @@
   <section id="rowsource-architecture">
     <title>Rowsource Architecture</title>
 
-    <para>Rasqal uses the iterator pattern for query execution, with
-    rowsources implementing <function>read_row</function>,
-    <function>finished</function>, and <function>reset</function>
-    methods. This architecture enables lazy evaluation, memory
-    efficiency for large result sets, early termination for LIMIT
-    clauses, and streaming results.</para>
+    <para>A rowsource supplies rows through <function>read_row</function>,
+    <function>read_all_rows</function>, or both. The common rowsource
+    code adapts either interface to the other and tracks exhaustion
+    in <structfield>finished</structfield>. A consumer can stop early,
+    for example when it reaches a LIMIT.</para>
 
     <para>The execution flow follows a bottom-up approach, generating
     rows from basic graph patterns and processing them through
@@ -250,8 +249,8 @@
       <itemizedlist>
         <listitem><para><emphasis>Reference Counting</emphasis> - Each rowsource has a usage counter that is incremented when new references are created and decremented when references are released</para></listitem>
         <listitem><para><emphasis>Ownership Transfer</emphasis> - Functions that consume rowsource parameters take ownership and are responsible for cleanup</para></listitem>
-        <listitem><para><emphasis>Reset Capabilities</emphasis> - Rowsources that support reset operations can be reused without requiring row caching, improving memory efficiency</para></listitem>
-        <listitem><para><emphasis>Automatic Row Saving</emphasis> - Rowsources without reset handlers automatically save rows to support multiple iterations</para></listitem>
+        <listitem><para><link linkend="rowsource-reset-replay">Reset and
+        replay</link> let a consumer read a rowsource again.</para></listitem>
       </itemizedlist>
 
       <para>The reference counting system prevents memory leaks by
@@ -260,6 +259,65 @@
       references between rows and rowsources, which could prevent
       proper cleanup.</para>
 
+    </section>
+
+    <section id="rowsource-reset-replay">
+      <title>Rowsource Reset and Replay</title>
+
+      <para>A join can read its right input once for each left row.
+      To rewind its input it calls
+      <function>rasqal_rowsource_reset</function>.</para>
+
+      <section id="rowsource-reset-policy">
+        <title>Choosing where to save rows</title>
+
+        <para>Before reading, a consumer that needs to rewind requests
+        <literal>RASQAL_ROWSOURCE_REQUIRE_RESET</literal> through
+        <function>rasqal_rowsource_set_requirements</function>.
+        The default visitor continues to the children of a rowsource
+        with a reset handler. When a rowsource has no reset handler,
+        the visitor enables caching there and skips its children.</para>
+      </section>
+
+      <section id="rowsource-cache-states">
+        <title>Cache states and transitions</title>
+
+        <para>The <structfield>cache_state</structfield> field records the
+        progress of the current result. Its type is
+        <type>rasqal_rowsource_cache_state</type>. Every rowsource
+        starts with caching disabled. The table
+        omits the <literal>RASQAL_ROWSOURCE_CACHE_</literal> prefix.</para>
+
+        <informaltable>
+          <tgroup cols="3">
+            <thead>
+              <row><entry>State</entry><entry>When entered</entry>
+                <entry>Action on reset</entry></row>
+            </thead>
+            <tbody>
+              <row><entry>DISABLED</entry>
+                <entry>At construction.</entry>
+                <entry>Call the reset handler if present.</entry></row>
+              <row><entry>COLLECTING</entry>
+                <entry>The requirements visitor enables caching.</entry>
+                <entry>A partial result cannot be replayed.</entry></row>
+              <row><entry>COMPLETE</entry>
+                <entry>The entire result has been saved, even if
+                it contains no rows.</entry>
+                <entry>Rewind the saved sequence and keep it complete.
+                Skip the reset handler.</entry></row>
+            </tbody>
+          </tgroup>
+        </informaltable>
+
+        <para>A repeated reset request preserves the current cache.
+        While collecting, a streaming reader marks the sequence
+        complete at end of input. A bulk reader can mark it complete
+        as soon as it has the whole result. A non-NULL
+        <structfield>rows_sequence</structfield> alone proves neither
+        completeness nor validity. It can hold a prefix left by LIMIT,
+        or simply let a caller read a bulk result one row at a time.</para>
+      </section>
     </section>
 
     <section id="row-ownership-patterns">
@@ -1627,8 +1685,8 @@ static void rasqal_query_scope_print_variable_analysis(
         Prevention</emphasis> - Careful design is needed to avoid
         circular references that prevent cleanup.</para></listitem>
         <listitem><para><emphasis>Reset Handler Benefits</emphasis> -
-        Rowsources with reset handlers avoid the overhead of row
-        caching and the associated memory usage.</para></listitem>
+        A reset handler can avoid saving rows when the input can be
+        regenerated safely.</para></listitem>
         <listitem><para><emphasis>Consumption Semantics</emphasis> -
         Proper implementation of consumption semantics in functions
         like join operations prevents double-free conditions and
@@ -1800,10 +1858,11 @@ static void rasqal_query_scope_print_variable_analysis(
       <title>Rowsource Implementation</title>
 
       <itemizedlist>
-        <listitem><para><emphasis>Always Implement Reset
-	Handlers</emphasis> - Provide reset handlers whenever
-	possible to avoid the SAVE_ROWS flag and associated memory
-	overhead.</para></listitem>
+        <listitem><para><emphasis>Reset handlers</emphasis> - Release
+        private execution state even after early termination, reset
+        the inputs and propagate failures. Choose a
+        <link linkend="rowsource-reset-policy">replay policy</link>
+        when implementing a new operator.</para></listitem>
 
         <listitem><para><emphasis>Follow Consumption
 	Semantics</emphasis> - When functions consume parameters,

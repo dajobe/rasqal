@@ -87,16 +87,18 @@ test_empty_row_cache(rasqal_world* world)
     .version = 1, .name = "empty-cache-test", .read_row = read_cache_test_row
   };
   rasqal_rowsource* rs;
-  raptor_sequence* rows;
+  raptor_sequence* rows = NULL;
   rasqal_row* row;
   int failed = 1;
 
-  rs = rasqal_new_rowsource_from_handler(world, NULL, NULL, &handler,
-                                          NULL, RASQAL_ROWSOURCE_FLAGS_SAVE_ROWS);
+  rs = rasqal_new_rowsource_from_handler(world, NULL, NULL, &handler, NULL, 0);
   if(!rs)
     return 1;
+  if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_RESET))
+    goto tidy;
   rows = rasqal_rowsource_read_all_rows(rs);
-  if(!rows || raptor_sequence_size(rows) || !rs->rows_sequence)
+  if(!rows || raptor_sequence_size(rows) || !rs->rows_sequence ||
+     rs->cache_state != RASQAL_ROWSOURCE_CACHE_COMPLETE)
     goto tidy;
   if(rasqal_rowsource_reset(rs))
     goto tidy;
@@ -138,13 +140,15 @@ test_cached_row_lifetime(rasqal_world* world)
   int finished = 0;
   int failed = 1;
   rasqal_rowsource* rs;
-  raptor_sequence* rows;
+  raptor_sequence* rows = NULL;
   rasqal_row* row;
 
   rs = rasqal_new_rowsource_from_handler(world, NULL, &finished, &handler,
-                                          NULL, RASQAL_ROWSOURCE_FLAGS_SAVE_ROWS);
+                                         NULL, 0);
   if(!rs)
     return 1;
+  if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_RESET))
+    goto tidy;
   rows = rasqal_rowsource_read_all_rows(rs);
   if(!rows || raptor_sequence_size(rows) != 1)
     goto tidy;
@@ -168,6 +172,51 @@ test_cached_row_lifetime(rasqal_world* world)
     raptor_free_sequence(rows);
   rasqal_free_rowsource(rs);
   return failed || !finished;
+}
+
+
+static int
+test_rowsource_cache_state(rasqal_world* world)
+{
+  rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+  rasqal_rowsource* rs;
+  raptor_sequence* rows = NULL;
+  int failed = 1;
+
+  if(!query)
+    return 1;
+  rs = rasqal_new_sort_rowsource(world, query,
+                                rasqal_new_empty_rowsource(world, query),
+                                NULL, 0);
+  if(!rs)
+    goto tidy;
+
+  if(rs->cache_state != RASQAL_ROWSOURCE_CACHE_DISABLED)
+    goto tidy;
+  if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_RESET) ||
+     rs->cache_state != RASQAL_ROWSOURCE_CACHE_COLLECTING)
+    goto tidy;
+
+  rows = rasqal_rowsource_read_all_rows(rs);
+  if(!rows || raptor_sequence_size(rows) != 1 ||
+     rs->cache_state != RASQAL_ROWSOURCE_CACHE_COMPLETE)
+    goto tidy;
+
+  /* Repeated requests and rewinds preserve a complete result. */
+  if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_RESET) ||
+     rasqal_rowsource_reset(rs) ||
+     rs->cache_state != RASQAL_ROWSOURCE_CACHE_COMPLETE)
+    goto tidy;
+
+  failed = 0;
+
+  tidy:
+  if(rows)
+    raptor_free_sequence(rows);
+  if(rs)
+    rasqal_free_rowsource(rs);
+  rasqal_free_query(query);
+  return failed;
 }
 
 
@@ -967,6 +1016,12 @@ main(int argc, char **argv) {
 
   if(test_cached_row_lifetime(world)) {
     fprintf(stderr, "%s: cached row lifetime test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_rowsource_cache_state(world)) {
+    fprintf(stderr, "%s: rowsource cache state test failed\n", program);
     rc = 1;
     goto tidy;
   }

@@ -48,11 +48,12 @@ static void rasqal_rowsource_print_header(rasqal_rowsource* rowsource, FILE* fh)
 
 /**
  * rasqal_new_rowsource_from_handler:
+ * @world: rasqal world
  * @query: query object
  * @user_data: pointer to context information to pass in to calls
  * @handler: pointer to handler methods
  * @vars_table: variables table to use for rows (or NULL)
- * @flags: 0 (none defined so far)
+ * @flags: initial RASQAL_ROWSOURCE_FLAGS_* bits, or 0
  *
  * Create a new rowsource over a user-defined handler.
  *
@@ -87,6 +88,7 @@ rasqal_new_rowsource_from_handler(rasqal_world* world,
   rowsource->user_data = (void*)user_data;
   rowsource->handler = handler;
   rowsource->flags = flags;
+  rowsource->cache_state = RASQAL_ROWSOURCE_CACHE_DISABLED;
 
   rowsource->size = 0;
 
@@ -433,7 +435,7 @@ rasqal_rowsource_read_row(rasqal_rowsource *rowsource)
   if(!rowsource || rowsource->finished)
     return NULL;
 
-  if(rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SAVED_ROWS) {
+  if(rowsource->cache_state == RASQAL_ROWSOURCE_CACHE_COMPLETE) {
     /* return row from saved rows sequence at offset */
     row = (rasqal_row*)raptor_sequence_get_at(rowsource->rows_sequence,
                                               rowsource->offset++);
@@ -472,13 +474,16 @@ rasqal_rowsource_read_row(rasqal_rowsource *rowsource)
         return NULL;
     }
 
-    if(rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SAVE_ROWS) {
+    if(rowsource->cache_state == RASQAL_ROWSOURCE_CACHE_COLLECTING) {
       /* Replay needs a sequence even when the first read returns no row. */
       if(!rowsource->rows_sequence) {
         rowsource->rows_sequence = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
                                                        (raptor_data_print_handler)rasqal_row_print);
         rowsource->offset = 0;
       }
+      if(!row && rowsource->rows_sequence)
+        rowsource->cache_state = RASQAL_ROWSOURCE_CACHE_COMPLETE;
+
       /* A cached row must not keep its own rowsource alive.  Only the
        * private copy borrows the rowsource.  The caller owns the original. */
       if(row && rowsource->rows_sequence) {
@@ -517,21 +522,14 @@ rasqal_rowsource_read_row(rasqal_rowsource *rowsource)
   }
 
 cleanup:
-  if(!row) {
-    if(rowsource) {
-      rowsource->finished = 1;
-      if(rowsource->rows_sequence &&
-         (rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SAVE_ROWS))
-        rowsource->flags |= RASQAL_ROWSOURCE_FLAGS_SAVED_ROWS;
-    }
-  } else {
-    if(rowsource) {
-      rowsource->count++;
+  if(!row)
+    rowsource->finished = 1;
+  else {
+    rowsource->count++;
 
-      /* Generate a group around all rows if there are no groups returned */
-      if(rowsource->generate_group && row->group_id < 0)
-        row->group_id = 0;
-    }
+    /* Generate a group around all rows if there are no groups returned */
+    if(rowsource->generate_group && row->group_id < 0)
+      row->group_id = 0;
   }
 
 #ifdef RASQAL_DEBUG
@@ -589,7 +587,7 @@ rasqal_rowsource_read_all_rows(rasqal_rowsource *rowsource)
   if(!rowsource)
     return NULL;
 
-  if(rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SAVED_ROWS) {
+  if(rowsource->cache_state == RASQAL_ROWSOURCE_CACHE_COMPLETE) {
     raptor_sequence* new_seq;
 
     /* Return a complete copy of all previously saved rows */
@@ -661,7 +659,7 @@ rasqal_rowsource_read_all_rows(rasqal_rowsource *rowsource)
   }
   /* The read_row loop has already cached its rows individually. */
   if(seq && rowsource->handler->read_all_rows &&
-     (rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SAVE_ROWS)) {
+     rowsource->cache_state == RASQAL_ROWSOURCE_CACHE_COLLECTING) {
     raptor_sequence* new_seq;
 
     /* Save a complete copy of all rows */
@@ -670,7 +668,7 @@ rasqal_rowsource_read_all_rows(rasqal_rowsource *rowsource)
                   rowsource->handler->name, rowsource,
                   raptor_sequence_size(new_seq));
     rowsource->rows_sequence = new_seq;
-    rowsource->flags |= RASQAL_ROWSOURCE_FLAGS_SAVED_ROWS;
+    rowsource->cache_state = RASQAL_ROWSOURCE_CACHE_COMPLETE;
   }
   
   RASQAL_DEBUG4("%s rowsource %p returning a sequence of %d rows\n",
@@ -874,7 +872,7 @@ rasqal_rowsource_reset(rasqal_rowsource* rowsource)
   if(rowsource->handler->reset)
     return rowsource->handler->reset(rowsource, rowsource->user_data);
 
-  if(rowsource->flags & RASQAL_ROWSOURCE_FLAGS_SAVED_ROWS) {
+  if(rowsource->cache_state == RASQAL_ROWSOURCE_CACHE_COMPLETE) {
     RASQAL_DEBUG3("%s rowsource %p resetting to use saved rows\n", 
                   rowsource->handler->name, rowsource);
     rowsource->offset = 0;
@@ -993,9 +991,11 @@ rasqal_rowsource_visitor_set_requirements(rasqal_rowsource* rowsource,
       return RASQAL_ROWSOURCE_VISIT_ABORT;
   } else if(flags & RASQAL_ROWSOURCE_REQUIRE_RESET) {
     if(!rowsource->handler->reset) {
-      RASQAL_DEBUG3("setting %s rowsource %p to save rows\n",
-                    rowsource->handler->name, rowsource);
-      rowsource->flags |= RASQAL_ROWSOURCE_FLAGS_SAVE_ROWS;
+      if(rowsource->cache_state == RASQAL_ROWSOURCE_CACHE_DISABLED) {
+        RASQAL_DEBUG3("setting %s rowsource %p to save rows\n",
+                      rowsource->handler->name, rowsource);
+        rowsource->cache_state = RASQAL_ROWSOURCE_CACHE_COLLECTING;
+      }
       return RASQAL_ROWSOURCE_VISIT_SKIP_CHILDREN;
     }
   }
