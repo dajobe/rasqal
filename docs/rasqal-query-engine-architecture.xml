@@ -315,11 +315,14 @@
           </varlistentry>
           <varlistentry>
             <term>No reset handler</term>
-            <listitem><para>Enable caching here and skip
-            the children. Only a complete saved result can be rewound.
-            There is no handler to reconstruct a partially consumed
-            input. A parent that rebuilds on a graph change must take
-            this limitation into account.</para></listitem>
+            <listitem><para>Enable caching here and skip the children.
+            A reset before the first read leaves the input untouched.
+            If a consumer such as LIMIT stops early, the first rewind
+            reads and saves the remaining rows before replaying the
+            complete result. That rewind can therefore use time and
+            memory proportional to the unread rows. A missing prefix
+            or a read failure prevents the rewind. Replaying the same
+            input cannot fetch new data for a different graph.</para></listitem>
           </varlistentry>
         </variablelist>
       </section>
@@ -349,7 +352,8 @@
                 <entry>The requirements visitor enables caching, or
                 an origin change invalidates a complete result.</entry>
                 <entry>Rebuild through the reset handler if present.
-                Keep collecting the new output.</entry></row>
+                Otherwise finish collecting a partially read input
+                and rewind the complete result.</entry></row>
               <row><entry>COMPLETE</entry>
                 <entry>The entire result has been saved, even if
                 it contains no rows.</entry>

@@ -914,6 +914,8 @@ rasqal_rowsource_print_row_sequence(rasqal_rowsource* rowsource,
  * @rowsource: rasqal rowsource
  *
  * INTERNAL - Rewind a complete saved result or reset the handler.
+ * A partially read input without a reset handler must finish saving
+ * its output before replay. This can read past a consumer's LIMIT.
  * When switching graphs, call rasqal_rowsource_set_origin() first to
  * invalidate results before resetting the input tree.
  *
@@ -926,8 +928,30 @@ rasqal_rowsource_print_row_sequence(rasqal_rowsource* rowsource,
 int
 rasqal_rowsource_reset(rasqal_rowsource* rowsource)
 {
-  if(rowsource->failed)
+  if(rowsource->failed || (rowsource->query && rowsource->query->failed))
     return 1;
+
+  if(!rowsource->handler->reset &&
+     rowsource->cache_state != RASQAL_ROWSOURCE_CACHE_COMPLETE) {
+    rasqal_row* row;
+
+    /* JOIN can request a rewind before the first read. */
+    if(!rowsource->count)
+      return 0;
+
+    /* The input cannot reproduce a prefix that was never saved. */
+    if(rowsource->cache_state != RASQAL_ROWSOURCE_CACHE_COLLECTING ||
+       !rowsource->rows_sequence ||
+       raptor_sequence_size(rowsource->rows_sequence) != rowsource->count)
+      return 1;
+
+    /* Continue from the current position. read_row saves the remaining
+     * rows and marks the sequence complete only on normal exhaustion. */
+    while((row = rasqal_rowsource_read_row(rowsource)))
+      rasqal_free_row(row);
+    if(rowsource->cache_state != RASQAL_ROWSOURCE_CACHE_COMPLETE)
+      return 1;
+  }
 
   rowsource->finished = 0;
   rowsource->count = 0;
@@ -936,7 +960,7 @@ rasqal_rowsource_reset(rasqal_rowsource* rowsource)
     RASQAL_DEBUG3("%s rowsource %p resetting to use saved rows\n", 
                   rowsource->handler->name, rowsource);
     rowsource->offset = 0;
-  } else if(rowsource->handler->reset) {
+  } else {
     /* Drop materialized rows, including partial results left by LIMIT. */
     if((rowsource->flags & RASQAL_ROWSOURCE_FLAGS_REPLAY_ON_RESET) &&
        rowsource->rows_sequence) {
@@ -945,9 +969,6 @@ rasqal_rowsource_reset(rasqal_rowsource* rowsource)
       rowsource->offset = 0;
     }
     return rowsource->handler->reset(rowsource, rowsource->user_data);
-  } else {
-    RASQAL_DEBUG3("WARNING: %s rowsource %p has no reset and there are no saved rows\n",
-                  rowsource->handler->name, rowsource);
   }
   return 0;
 }

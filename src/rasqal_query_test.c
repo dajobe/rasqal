@@ -235,6 +235,96 @@ test_cache_copy_failure(rasqal_world* world, int with_query)
 }
 
 
+typedef struct {
+  int reads;
+  int fail_second;
+} one_pass_input;
+
+
+static rasqal_row*
+read_one_pass_row(rasqal_rowsource* rs, void* user_data)
+{
+  one_pass_input* input = (one_pass_input*)user_data;
+  rasqal_row* row;
+
+  input->reads++;
+  if(input->reads == 2 && input->fail_second) {
+    rs->query->failed = 1;
+    return NULL;
+  }
+  if(input->reads > 2)
+    return NULL;
+  row = rasqal_new_row(rs);
+  if(row)
+    row->offset = input->reads;
+  return row;
+}
+
+
+static int
+test_partial_row_cache(rasqal_world* world, int cache, int fail_second)
+{
+  static const rasqal_rowsource_handler handler = {
+    .version = 1, .name = "one-pass", .read_row = read_one_pass_row
+  };
+  one_pass_input input = { 0, fail_second };
+  rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+  rasqal_rowsource* rs;
+  rasqal_row* row = NULL;
+  int rc;
+  int failed = 1;
+  int i;
+
+  if(!query)
+    return 1;
+  rs = rasqal_new_rowsource_from_handler(world, query, &input, &handler, NULL, 0);
+  if(!rs)
+    goto tidy;
+  if(cache && rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_RESET))
+    goto tidy;
+
+  /* JOIN resets its right input before reading even the first row. */
+  if(rasqal_rowsource_reset(rs) || input.reads)
+    goto tidy;
+  row = rasqal_rowsource_read_row(rs);
+  if(!row || row->offset != 1 || input.reads != 1)
+    goto tidy;
+  rasqal_free_row(row);
+  row = NULL;
+
+  /* Stop early as LIMIT would, then rewind for the next left row. */
+  rc = rasqal_rowsource_reset(rs);
+  if(!cache) {
+    failed = !rc || input.reads != 1;
+    goto tidy;
+  }
+  if(fail_second) {
+    failed = !rc || !query->failed || input.reads != 2 || rs->rows_sequence ||
+             rs->cache_state == RASQAL_ROWSOURCE_CACHE_COMPLETE;
+    goto tidy;
+  }
+  if(rc || input.reads != 3 || rs->cache_state != RASQAL_ROWSOURCE_CACHE_COMPLETE)
+    goto tidy;
+  for(i = 1; i <= 2; i++) {
+    row = rasqal_rowsource_read_row(rs);
+    if(!row || row->offset != i)
+      goto tidy;
+    rasqal_free_row(row);
+    row = NULL;
+  }
+  row = rasqal_rowsource_read_row(rs);
+  failed = row || rasqal_rowsource_reset(rs) || input.reads != 3;
+
+  tidy:
+  if(row)
+    rasqal_free_row(row);
+  if(rs)
+    rasqal_free_rowsource(rs);
+  rasqal_free_query(query);
+  return failed;
+}
+
+
 static int
 test_rowsource_cache_state(rasqal_world* world)
 {
@@ -1323,6 +1413,14 @@ main(int argc, char **argv) {
 
   if(test_cache_copy_failure(world, 1) || test_cache_copy_failure(world, 0)) {
     fprintf(stderr, "%s: cache copy failure test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_partial_row_cache(world, 1, 0) ||
+     test_partial_row_cache(world, 1, 1) ||
+     test_partial_row_cache(world, 0, 0)) {
+    fprintf(stderr, "%s: partial row cache test failed\n", program);
     rc = 1;
     goto tidy;
   }
