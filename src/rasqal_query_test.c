@@ -535,6 +535,7 @@ test_bound_variables_index(void)
   rasqal_variable vars[4] = { 0 };
   rasqal_literal terms[4] = { 0 };
   rasqal_triple triples[2] = { 0 };
+  const int triple_counts[PATTERN_COUNT] = { 1, 1, 1, 1, 2, 0, 0 };
   const int expected[PATTERN_COUNT][4] = {
     { 1, 1, 1, 0 },
     { 1, 1, 1, 0 },
@@ -579,7 +580,13 @@ test_bound_variables_index(void)
     if(raptor_sequence_push(root.graph_patterns, &patterns[i]))
       goto tidy;
 
+  if(rasqal_graph_pattern_get_triple_count(&root))
+    goto tidy;
   for(i = 0; i < PATTERN_COUNT; i++) {
+    if(rasqal_graph_pattern_get_triple_count(&patterns[i]) != triple_counts[i]) {
+      fprintf(stderr, "Triple count mismatch for pattern %d\n", i);
+      goto tidy;
+    }
     for(j = 0; j < 4; j++) {
       if(rasqal_graph_pattern_variable_bound_in(&patterns[i], &vars[j]) !=
          expected[i][j]) {

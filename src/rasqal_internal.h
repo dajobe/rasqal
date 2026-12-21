@@ -1487,6 +1487,7 @@ rasqal_graph_pattern* rasqal_new_basic_graph_pattern_from_triples(rasqal_query* 
 
 rasqal_graph_pattern* rasqal_new_2_group_graph_pattern(rasqal_query* query, rasqal_graph_pattern* first_gp, rasqal_graph_pattern* second_gp);
 
+int rasqal_graph_pattern_get_triple_count(rasqal_graph_pattern* graph_pattern);
 rasqal_graph_pattern* rasqal_graph_pattern_get_parent(rasqal_query *query, rasqal_graph_pattern* gp, rasqal_graph_pattern* tree_gp);
 
 raptor_avltree* rasqal_graph_pattern_index_triples_variables(rasqal_graph_pattern *gp);

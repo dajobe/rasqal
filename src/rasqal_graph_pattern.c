@@ -1015,6 +1015,30 @@ rasqal_graph_pattern_add_sub_graph_pattern(rasqal_graph_pattern* graph_pattern,
 
 
 /**
+ * rasqal_graph_pattern_get_triple_count:
+ * @graph_pattern: #rasqal_graph_pattern graph pattern object
+ *
+ * INTERNAL - Count the triples directly in this graph pattern.
+ *
+ * A pattern can share a triple sequence with other patterns.  Only
+ * the inclusive range used by rasqal_graph_pattern_get_triple() counts.
+ *
+ * Return value: number of triples, or 0 for an empty or unset range
+ **/
+int
+rasqal_graph_pattern_get_triple_count(rasqal_graph_pattern* graph_pattern)
+{
+  RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(graph_pattern, rasqal_graph_pattern, 0);
+
+  if(!graph_pattern->triples || graph_pattern->start_column < 0 ||
+     graph_pattern->end_column < graph_pattern->start_column)
+    return 0;
+
+  return graph_pattern->end_column - graph_pattern->start_column + 1;
+}
+
+
+/**
  * rasqal_graph_pattern_get_triple:
  * @graph_pattern: #rasqal_graph_pattern graph pattern object
  * @idx: index into the sequence of triples in the graph pattern

@@ -300,7 +300,7 @@ rasqal_evaluate_basic_pattern_internal(rasqal_graph_pattern* gp,
   int i;
   rasqal_triple* triple;
   int has_variable_pattern = 0;
-  int num_triples = raptor_sequence_size(gp->triples);
+  int num_triples = rasqal_graph_pattern_get_triple_count(gp);
 
   if(!gp->triples)
     /* Empty pattern handling based on mode */
@@ -312,7 +312,7 @@ rasqal_evaluate_basic_pattern_internal(rasqal_graph_pattern* gp,
 
   /* Phase 1: Check for ground triples first (optimization) */
   for(i = 0; i < num_triples; i++) {
-    triple = (rasqal_triple*)raptor_sequence_get_at(gp->triples, i);
+    triple = rasqal_graph_pattern_get_triple(gp, i);
     if(!triple)
       continue;
 
@@ -385,7 +385,7 @@ rasqal_evaluate_basic_pattern_internal(rasqal_graph_pattern* gp,
       if(inst_triples) {
         /* Apply outer row bindings to each triple in the pattern */
         for(i = 0; i < num_triples; i++) {
-          triple = (rasqal_triple*)raptor_sequence_get_at(gp->triples, i);
+          triple = rasqal_graph_pattern_get_triple(gp, i);
           if(triple) {
             /* Instantiate triple with current bindings */
             inst_triple = rasqal_instantiate_triple_with_bindings(triple, outer_row, origin);
@@ -420,7 +420,7 @@ rasqal_evaluate_basic_pattern_internal(rasqal_graph_pattern* gp,
       int triple_exists;
 
       for(i = 0; i < num_triples; i++) {
-        triple = (rasqal_triple*)raptor_sequence_get_at(gp->triples, i);
+        triple = rasqal_graph_pattern_get_triple(gp, i);
         if(!triple)
           continue;
 
