@@ -626,6 +626,55 @@ test_rowsource_visit_skips(rasqal_world* world)
 
 
 static int
+test_reset_requirements(rasqal_world* world)
+{
+  rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+  reset_test_input inputs[3] = { { 0, 0 } };
+  rasqal_rowsource* rs = NULL;
+  int rc = 1;
+
+  if(!query)
+    return 1;
+  if(rasqal_query_prepare(query, (const unsigned char*)"SELECT * WHERE {}",
+                          NULL))
+    goto tidy;
+
+  /* Each request must reach all three inputs of (A MINUS B) MINUS C
+   * exactly once, independently of requests made during construction. */
+  rs = rasqal_new_minus_rowsource(world, query,
+      new_reset_test_input(world, query, &inputs[0]),
+      new_reset_test_input(world, query, &inputs[1]), 0);
+  if(!rs)
+    goto tidy;
+  rs = rasqal_new_minus_rowsource(world, query, rs,
+      new_reset_test_input(world, query, &inputs[2]), 0);
+  if(!rs)
+    goto tidy;
+  inputs[0].calls = inputs[1].calls = inputs[2].calls = 0;
+  if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_RESET) ||
+     inputs[0].calls != 1 || inputs[1].calls != 1 || inputs[2].calls != 1) {
+    fprintf(stderr, "Nested MINUS reset visits: %d %d %d (expected 1 1 1)\n",
+            inputs[0].calls, inputs[1].calls, inputs[2].calls);
+    goto tidy;
+  }
+
+  /* An origin error at B stops traversal before B's children and C. */
+  inputs[0].calls = inputs[1].calls = inputs[2].calls = 0;
+  inputs[1].origin_failure = 1;
+  if(!rasqal_rowsource_set_origin(rs, NULL) ||
+     inputs[0].calls != 1 || inputs[1].calls || inputs[2].calls)
+    goto tidy;
+  rc = 0;
+
+  tidy:
+  if(rs)
+    rasqal_free_rowsource(rs);
+  rasqal_free_query(query);
+  return rc;
+}
+
+
+static int
 test_scoped_expression_error(rasqal_world* world)
 {
   static const rasqal_rowsource_handler handler = {
@@ -1073,6 +1122,12 @@ main(int argc, char **argv) {
 
   if(test_rowsource_visit_skips(world)) {
     fprintf(stderr, "%s: rowsource visitor skipped the wrong nodes\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_reset_requirements(world)) {
+    fprintf(stderr, "%s: rowsource reset requirements test failed\n", program);
     rc = 1;
     goto tidy;
   }

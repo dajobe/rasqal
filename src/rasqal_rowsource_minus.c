@@ -532,22 +532,6 @@ rasqal_minus_rowsource_reset(rasqal_rowsource* rowsource, void *user_data)
 }
 
 
-static int
-rasqal_minus_rowsource_set_requirements(rasqal_rowsource* rowsource,
-                                        void *user_data, 
-                                        unsigned int requirements)
-{
-  rasqal_minus_rowsource_context* con;
-  
-  con = (rasqal_minus_rowsource_context*)user_data;
-  
-  if(con->lhs_rowsource)
-    rasqal_rowsource_set_requirements(con->lhs_rowsource, requirements);
-  
-  return 0;
-}
-
-
 static rasqal_rowsource*
 rasqal_minus_rowsource_get_inner_rowsource(rasqal_rowsource* rowsource,
                                            void *user_data, 
@@ -559,6 +543,8 @@ rasqal_minus_rowsource_get_inner_rowsource(rasqal_rowsource* rowsource,
   
   if(offset == 0)
     return con->lhs_rowsource;
+  else if(offset == 1)
+    return con->rhs_rowsource;
   else
     return NULL;
 }
@@ -573,7 +559,7 @@ static const rasqal_rowsource_handler rasqal_minus_rowsource_handler = {
   /* .read_row = */ rasqal_minus_rowsource_read_row,
   /* .read_all_rows = */ rasqal_minus_rowsource_read_all_rows,
   /* .reset = */ rasqal_minus_rowsource_reset,
-  /* .set_requirements = */ rasqal_minus_rowsource_set_requirements,
+  /* .set_requirements = */ NULL,
   /* .get_inner_rowsource = */ rasqal_minus_rowsource_get_inner_rowsource,
   /* .set_origin = */ NULL,
 };
