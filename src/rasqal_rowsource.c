@@ -946,6 +946,9 @@ rasqal_rowsource_visitor_set_origin(rasqal_rowsource* rowsource,
   rasqal_literal *literal = (rasqal_literal*)user_data;
   rasqal_literal* origin;
 
+  if(rowsource->flags & RASQAL_ROWSOURCE_FLAGS_GRAPH_BOUNDARY)
+    return RASQAL_ROWSOURCE_VISIT_SKIP_CHILDREN;
+
   origin = literal ? rasqal_new_literal_from_literal(literal) : NULL;
   if(rowsource->graph_origin)
     rasqal_free_literal(rowsource->graph_origin);
@@ -963,7 +966,7 @@ rasqal_rowsource_visitor_set_origin(rasqal_rowsource* rowsource,
  * @rowsource: root of the rowsource tree
  * @literal: graph name, or NULL for the default graph
  *
- * INTERNAL - Apply the origin to the rowsource tree.
+ * INTERNAL - Apply the origin up to any nested GRAPH boundaries.
  * On failure some children may already have changed origin, so the
  * caller must stop evaluating the query.
  *

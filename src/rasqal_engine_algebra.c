@@ -320,11 +320,11 @@ eval(D(G), Graph(IRI,P)) = the empty multiset
       /* case #1 - IRI is a graph name in D */
       rs = rasqal_algebra_node_to_rowsource(execution_data, node->node1,
                                             error_p);
-      /* Set graph origin on the returned rowsource to propagate to
-       * child rowsources
-       */
+      /* Constant GRAPH returns its child directly.  Mark the boundary
+       * after applying this origin so enclosing graphs cannot replace it. */
       if(rs) {
         rasqal_rowsource_set_origin(rs, graph);
+        rs->flags |= RASQAL_ROWSOURCE_FLAGS_GRAPH_BOUNDARY;
       }
     } else {
       /* case #2 - IRI is not a graph name in D - return empty rowsource */

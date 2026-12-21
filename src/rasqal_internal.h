@@ -1196,11 +1196,18 @@ typedef struct rasqal_results_compare_s rasqal_results_compare;
  * RASQAL_ROWSOURCE_FLAGS_SAVE_ROWS: need to save all rows in
  * @rows_sequence for reset operation
  *
- * RASQAL_ROWSOURCE_FLAGS_SAVED_ROWS: have saved rows ready for reply
+ * RASQAL_ROWSOURCE_FLAGS_SAVED_ROWS: have saved rows ready for replay
+ *
+ * RASQAL_ROWSOURCE_FLAGS_SUBQUERY: discard private BNODE bindings
+ * when exporting rows from a subquery
+ *
+ * RASQAL_ROWSOURCE_FLAGS_GRAPH_BOUNDARY: stop an enclosing GRAPH
+ * from setting the origin of this rowsource and its descendants
  */
 #define RASQAL_ROWSOURCE_FLAGS_SAVE_ROWS  0x01
 #define RASQAL_ROWSOURCE_FLAGS_SAVED_ROWS 0x02
 #define RASQAL_ROWSOURCE_FLAGS_SUBQUERY 0x04
+#define RASQAL_ROWSOURCE_FLAGS_GRAPH_BOUNDARY 0x08
 
 /**
  * rasqal_rowsource:

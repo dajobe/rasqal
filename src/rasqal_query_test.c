@@ -447,6 +447,7 @@ test_rowsource_visit_skips(rasqal_world* world)
   rasqal_rowsource* rs = NULL;
   rasqal_rowsource* inner;
   rasqal_rowsource* sibling;
+  rasqal_literal* origin = NULL;
   int rc = 1;
 
   if(!query)
@@ -473,9 +474,18 @@ test_rowsource_visit_skips(rasqal_world* world)
      inputs[0].calls || inputs[1].calls != 1)
     goto tidy;
 
+  /* The outer origin must reach the sibling but leave GRAPH alone. */
+  origin = rasqal_new_uri_literal(world, raptor_new_uri(
+      rasqal_world_get_raptor(world), (const unsigned char*)"urn:outer"));
+  if(!origin || rasqal_rowsource_set_origin(rs, origin) ||
+     !inner->graph_origin || inner->graph_origin == origin ||
+     sibling->graph_origin != origin)
+    goto tidy;
   rc = 0;
 
   tidy:
+  if(origin)
+    rasqal_free_literal(origin);
   if(rs)
     rasqal_free_rowsource(rs);
   rasqal_free_query(query);
