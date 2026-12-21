@@ -2062,14 +2062,13 @@ typedef struct rasqal_algebra_node_s rasqal_algebra_node;
 
 /**
  * rasqal_algebra_node_visit_fn:
- * @query: #rasqal_query containing the graph pattern
- * @gp: current algebra_node
+ * @query: #rasqal_query containing the algebra node
+ * @node: current algebra node
  * @user_data: user data passed in
  *
- * User function to visit an algebra_node and operate on it with
- * rasqal_algebra_node_visit() or rasqal_query_algebra_node_visit()
+ * Callback for rasqal_algebra_node_visit().
  *
- * Return value: 0 to truncate the visit
+ * Return value: 0 to continue the visit, non-zero to stop it
  */
 typedef int (*rasqal_algebra_node_visit_fn)(rasqal_query* query, rasqal_algebra_node* node, void *user_data);
 

@@ -1074,15 +1074,15 @@ rasqal_algebra_node_print(rasqal_algebra_node* node, FILE* fh)
 /**
  * rasqal_algebra_node_visit:
  * @query: #rasqal_query to operate on
- * @node: #rasqal_algebra_node graph pattern
- * @fn: pointer to function to apply that takes user data and graph pattern parameters
+ * @node: root algebra node
+ * @fn: function to call for each algebra node
  * @user_data: user data for applied function 
  * 
- * Visit a user function over a #rasqal_algebra_node
+ * Visit @node and its children in depth-first order.
  *
- * If the user function @fn returns 0, the visit is truncated.
+ * A zero result from @fn continues the visit. A non-zero result stops it.
  *
- * Return value: 0 if the visit was truncated.
+ * Return value: the first non-zero result from @fn, or 0 on completion
  **/
 int
 rasqal_algebra_node_visit(rasqal_query *query,

@@ -1847,7 +1847,8 @@ rasqal_query_get_having_condition(rasqal_query* query, int idx)
  *
  * See also rasqal_graph_pattern_visit().
  *
- * Return value: result from visit function @visit_fn if it returns non-0
+ * Return value: the first non-zero result from @visit_fn, 0 on completion,
+ * or 1 if the query has no graph pattern
  **/
 int
 rasqal_query_graph_pattern_visit2(rasqal_query* query, 

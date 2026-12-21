@@ -918,11 +918,11 @@ rasqal_graph_pattern_print(rasqal_graph_pattern* gp, FILE* fh)
  * @fn: pointer to function to apply that takes user data and graph pattern parameters
  * @user_data: user data for applied function 
  * 
- * Visit a user function over a #rasqal_graph_pattern
+ * Visit @gp and its sub-patterns in depth-first order.
  *
- * If the user function @fn returns 0, the visit is truncated.
+ * A zero result from @fn continues the visit. A non-zero result stops it.
  *
- * Return value: 0 if the visit was truncated.
+ * Return value: the first non-zero result from @fn, or 0 on completion
  **/
 int
 rasqal_graph_pattern_visit(rasqal_query *query,
