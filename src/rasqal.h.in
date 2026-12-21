@@ -1713,6 +1713,13 @@ typedef enum {
  */
 typedef struct rasqal_random_s rasqal_random;
 
+/**
+ * rasqal_bnode_scope:
+ *
+ * Internal blank node bindings for expression evaluation.
+ */
+typedef struct rasqal_bnode_scope_s rasqal_bnode_scope;
+
 
 /**
  * rasqal_evaluation_context:
@@ -1724,9 +1731,11 @@ typedef struct rasqal_random_s rasqal_random;
  * @random: random number generator object
  * @query: Query context for complex expressions like EXISTS
  * @graph_origin: Graph origin URI for expressions evaluated within GRAPH patterns (or NULL)
+ * @bnode_scope: borrowed internal scope. Applications must leave this NULL.
  *
  * A context for evaluating an expression such as with
- * rasqal_expression_evaluate2()
+ * rasqal_expression_evaluate2(). Use rasqal_new_evaluation_context() or
+ * zero-initialize the entire structure before assigning individual fields.
  */
 typedef struct {
   rasqal_world *world;
@@ -1737,6 +1746,7 @@ typedef struct {
   rasqal_random* random;
   rasqal_query* query;  /* Query context for complex expressions like EXISTS */
   rasqal_literal* graph_origin;  /* Graph origin for GRAPH pattern context */
+  rasqal_bnode_scope* bnode_scope;
 } rasqal_evaluation_context;
 
 

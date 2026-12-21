@@ -125,7 +125,7 @@
 0.9.33	type	-	-	0.9.34	type	rasqal_query_results_compare_options	-	Added for query results comparison module
 0.9.33	type	-	-	0.9.34	type	rasqal_query_results_compare_result	-	Added for query results comparison module
 0.9.33	enum	-	-	0.9.34	type	rasqal_compare_blank_node_strategy	-	Added for query results comparison module
-0.9.33	type	-	-	0.9.34	type	rasqal_evaluation_context	-	Added two fields query and graph_origin used for EXISTS execution.
+0.9.33	type	-	-	0.9.34	type	rasqal_evaluation_context	-	Added query and graph_origin for EXISTS and bnode_scope for BNODE. Zero-initialize caller-allocated contexts.
 0.9.33	type	-	-	0.9.34	type	rasqal_query_results_compare_difference	-	Added for structured difference reporting in query results comparison
 0.9.33	type	-	-	0.9.34	type	rasqal_query_results_compare_triple_difference	-	Added for structured triple difference reporting in query results comparison
 #

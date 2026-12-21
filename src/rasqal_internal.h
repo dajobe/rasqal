@@ -378,10 +378,10 @@ struct rasqal_query_scope_s;
 typedef struct rasqal_query_scope_s rasqal_query_scope;
 typedef struct rasqal_bnode_bindings_s rasqal_bnode_bindings;
 
-typedef struct {
+struct rasqal_bnode_scope_s {
   rasqal_bnode_bindings* inherited;
   rasqal_bnode_bindings* local;
-} rasqal_bnode_scope;
+};
 struct rasqal_rowsource_s;
 typedef struct rasqal_rowsource_s rasqal_rowsource;
 

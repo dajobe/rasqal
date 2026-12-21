@@ -453,6 +453,7 @@ is_end
 next_match
 rasqal_expression_s
 rasqal_random
+rasqal_bnode_scope
 support_feature
 triple_present
 </SECTION>
