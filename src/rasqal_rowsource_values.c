@@ -173,7 +173,6 @@ static const rasqal_rowsource_handler rasqal_values_rowsource_handler = {
   /* .read_row =         */ rasqal_values_rowsource_read_row,
   /* .read_all_rows =    */ NULL,
   /* .reset =            */ rasqal_values_rowsource_reset,
-  /* .set_requirements = */ NULL,
   /* .get_inner_rowsource = */ NULL,
   /* .set_origin =       */ NULL,
 };

@@ -330,7 +330,6 @@ static rasqal_rowsource_handler rasqal_extend_rowsource_handler = {
   /* .read_row = */ rasqal_extend_rowsource_read_row,
   /* .read_all_rows = */ NULL,
   /* .reset = */ rasqal_extend_rowsource_reset,
-  /* .set_preserve = */ NULL,
   /* .get_inner_rowsource = */ rasqal_extend_rowsource_get_inner_rowsource,
   /* .set_origin = */ NULL
 };

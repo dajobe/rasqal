@@ -877,7 +877,6 @@ static const rasqal_rowsource_handler rasqal_aggregation_rowsource_handler = {
   /* .read_row = */ rasqal_aggregation_rowsource_read_row,
   /* .read_all_rows = */ NULL,
   /* .reset = */ rasqal_aggregation_rowsource_reset,
-  /* .set_requirements = */ NULL,
   /* .get_inner_rowsource = */ rasqal_aggregation_rowsource_get_inner_rowsource,
   /* .set_origin = */ NULL,
 };

@@ -998,23 +998,20 @@ rasqal_rowsource_visitor_set_requirements(rasqal_rowsource* rowsource,
 {
   unsigned int flags = *(unsigned int*)user_data;
 
-  if(rowsource->handler->set_requirements) {
-    if(rowsource->handler->set_requirements(rowsource, rowsource->user_data,
-                                            flags))
-      return RASQAL_ROWSOURCE_VISIT_ABORT;
-  } else if(flags & RASQAL_ROWSOURCE_REQUIRE_RESET) {
-    if(!rowsource->handler->reset ||
-       (rowsource->flags & RASQAL_ROWSOURCE_FLAGS_REPLAY_ON_RESET)) {
-      if(rowsource->cache_state == RASQAL_ROWSOURCE_CACHE_DISABLED) {
-        RASQAL_DEBUG3("setting %s rowsource %p to save rows\n",
-                      rowsource->handler->name, rowsource);
-        rowsource->cache_state = RASQAL_ROWSOURCE_CACHE_COLLECTING;
-      }
-      return RASQAL_ROWSOURCE_VISIT_SKIP_CHILDREN;
-    }
-  }
+  if(!(flags & RASQAL_ROWSOURCE_REQUIRE_RESET))
+    return RASQAL_ROWSOURCE_VISIT_CONTINUE;
 
-  return RASQAL_ROWSOURCE_VISIT_CONTINUE;
+  if(rowsource->handler->reset &&
+     !(rowsource->flags & RASQAL_ROWSOURCE_FLAGS_REPLAY_ON_RESET))
+    return RASQAL_ROWSOURCE_VISIT_CONTINUE;
+
+  /* Replaying this rowsource satisfies the request for its subtree. */
+  if(rowsource->cache_state == RASQAL_ROWSOURCE_CACHE_DISABLED) {
+    RASQAL_DEBUG3("setting %s rowsource %p to save rows\n",
+                  rowsource->handler->name, rowsource);
+    rowsource->cache_state = RASQAL_ROWSOURCE_CACHE_COLLECTING;
+  }
+  return RASQAL_ROWSOURCE_VISIT_SKIP_CHILDREN;
 }
 
 

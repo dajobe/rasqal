@@ -290,7 +290,11 @@
         <para>Before reading, a consumer that needs to rewind requests
         <literal>RASQAL_ROWSOURCE_REQUIRE_RESET</literal> through
         <function>rasqal_rowsource_set_requirements</function>.
-        The default visitor uses the following rules. Flag names below
+        The requirements visitor follows each operator's
+        <structfield>get_inner_rowsource</structfield> links. Operators
+        expose their inputs and leave recursion to the visitor, so a
+        single request reaches each input once unless a cache satisfies
+        the request earlier. Flag names below
         omit the <literal>RASQAL_ROWSOURCE_FLAGS_</literal> prefix.</para>
 
         <variablelist>

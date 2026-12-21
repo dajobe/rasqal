@@ -191,7 +191,6 @@ static const rasqal_rowsource_handler rasqal_slice_rowsource_handler = {
   /* .read_row =         */ rasqal_slice_rowsource_read_row,
   /* .read_all_rows =    */ NULL,
   /* .reset =            */ rasqal_slice_rowsource_reset,
-  /* .set_requirements = */ NULL,
   /* .get_inner_rowsource = */ rasqal_slice_rowsource_get_inner_rowsource,
   /* .set_origin =       */ NULL,
 };

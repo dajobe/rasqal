@@ -398,7 +398,6 @@ static const rasqal_rowsource_handler rasqal_union_rowsource_handler = {
   /* .read_row = */ rasqal_union_rowsource_read_row,
   /* .read_all_rows = */ rasqal_union_rowsource_read_all_rows,
   /* .reset = */ rasqal_union_rowsource_reset,
-  /* .set_requirements = */ NULL,
   /* .get_inner_rowsource = */ rasqal_union_rowsource_get_inner_rowsource,
   /* .set_origin = */ NULL,
 };

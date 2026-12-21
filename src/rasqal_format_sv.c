@@ -635,7 +635,6 @@ static const rasqal_rowsource_handler rasqal_rowsource_csv_handler={
   /* .read_row = */ rasqal_rowsource_sv_read_row,
   /* .read_all_rows = */ NULL,
   /* .reset = */ NULL,
-  /* .set_requirements = */ NULL,
   /* .get_inner_rowsource = */ NULL,
   /* .set_origin = */ NULL,
 };
@@ -651,7 +650,6 @@ static const rasqal_rowsource_handler rasqal_rowsource_tsv_handler={
   /* .read_row = */ rasqal_rowsource_sv_read_row,
   /* .read_all_rows = */ NULL,
   /* .reset = */ NULL,
-  /* .set_requirements = */ NULL,
   /* .get_inner_rowsource = */ NULL,
   /* .set_origin = */ NULL,
 };

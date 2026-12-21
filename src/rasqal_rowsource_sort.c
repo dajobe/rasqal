@@ -255,7 +255,6 @@ static const rasqal_rowsource_handler rasqal_sort_rowsource_handler = {
   /* .read_row =         */ NULL,
   /* .read_all_rows =    */ rasqal_sort_rowsource_read_all_rows,
   /* .reset =            */ rasqal_sort_rowsource_reset,
-  /* .set_requirements = */ NULL,
   /* .get_inner_rowsource = */ rasqal_sort_rowsource_get_inner_rowsource,
   /* .set_origin =       */ NULL,
 };

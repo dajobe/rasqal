@@ -1054,7 +1054,6 @@ static const rasqal_rowsource_handler rasqal_exists_rowsource_handler = {
   /* .read_row = */ rasqal_exists_rowsource_read_row,
   /* .read_all_rows = */ rasqal_exists_rowsource_read_all_rows,
   /* .reset = */ rasqal_exists_rowsource_reset,
-  /* .set_requirements = */ NULL,
   /* .get_inner_rowsource = */ NULL,
   /* .set_origin = */ NULL,
 };

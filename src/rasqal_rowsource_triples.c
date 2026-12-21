@@ -897,7 +897,6 @@ static const rasqal_rowsource_handler rasqal_triples_rowsource_handler = {
   /* .read_row = */ rasqal_triples_rowsource_read_row,
   /* .read_all_rows = */ rasqal_triples_rowsource_read_all_rows,
   /* .reset = */ rasqal_triples_rowsource_reset,
-  /* .set_requirements = */ NULL,
   /* .get_inner_rowsource = */ NULL,
   /* .set_origin = */ rasqal_triples_rowsource_set_origin
 };

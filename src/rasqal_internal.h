@@ -1091,21 +1091,6 @@ typedef raptor_sequence* (*rasqal_rowsource_read_all_rows_func) (rasqal_rowsourc
 typedef int (*rasqal_rowsource_reset_func) (rasqal_rowsource* rowsource, void *user_data);
 
 
-/* bit flags */
-#define RASQAL_ROWSOURCE_REQUIRE_RESET (1 << 0)
-
-/**
- * rasqal_rowsource_set_requirements_func
- * @user_data: user data
- * @flags: bit flags
- *
- * Handler function for one rowsource setting requirements on inner rowsources
- *
- * Return value: non-0 on failure
- */
-typedef int (*rasqal_rowsource_set_requirements_func) (rasqal_rowsource* rowsource, void *user_data, unsigned int flags);
-
-
 /**
  * rasqal_rowsource_get_inner_rowsource_func
  * @user_data: user data
@@ -1140,7 +1125,6 @@ typedef int (*rasqal_rowsource_set_origin_func) (rasqal_rowsource* rowsource, vo
  * @read_row: read row handler - this or @read_all_rows required (V1)
  * @read_all_rows: read all rows handler - this or @read_row required (V1)
  * @reset: reset rowsource to starting state handler - optional (V1)
- * @set_requirements: set requirements flag handler - optional (V1)
  * @get_inner_rowsource: get inner rowsource handler - optional if has no inner rowsources (V1)
  * @set_origin: set origin (GRAPH) handler - optional (V1)
  *
@@ -1157,7 +1141,6 @@ typedef struct {
   rasqal_rowsource_read_row_func             read_row;
   rasqal_rowsource_read_all_rows_func        read_all_rows;
   rasqal_rowsource_reset_func                reset;
-  rasqal_rowsource_set_requirements_func     set_requirements;
   rasqal_rowsource_get_inner_rowsource_func  get_inner_rowsource;
   rasqal_rowsource_set_origin_func           set_origin;
 } rasqal_rowsource_handler;
@@ -1336,7 +1319,9 @@ void rasqal_rowsource_init_evaluation_context(rasqal_rowsource* rowsource, rasqa
 rasqal_literal* rasqal_rowsource_evaluate_expression(rasqal_rowsource* rowsource, rasqal_expression* expr, rasqal_variable_lookup_context* scope, rasqal_evaluation_context* context, int* error_p);
 void rasqal_rowsource_print_row_sequence(rasqal_rowsource* rowsource,raptor_sequence* seq, FILE* fh);
 int rasqal_rowsource_reset(rasqal_rowsource* rowsource);
-int rasqal_rowsource_set_requirements(rasqal_rowsource* rowsource, unsigned int requirement);
+/* Requirement flags for rasqal_rowsource_set_requirements() */
+#define RASQAL_ROWSOURCE_REQUIRE_RESET (1 << 0)
+int rasqal_rowsource_set_requirements(rasqal_rowsource* rowsource, unsigned int flags);
 rasqal_rowsource* rasqal_rowsource_get_inner_rowsource(rasqal_rowsource* rowsource, int offset);
 int rasqal_rowsource_write(rasqal_rowsource *rowsource,  raptor_iostream *iostr);
 void rasqal_rowsource_print(rasqal_rowsource* rs, FILE* fh);
