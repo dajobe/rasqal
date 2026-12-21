@@ -30,6 +30,7 @@ typedef enum {
   INVALID_QUERY,
   NAMED_GRAPH_QUERY,
   TWO_NAMED_GRAPHS_QUERY,
+  GRAPH_PAIR_QUERY, /* graph-a.ttl as :graph, graph-b.ttl as :other */
   FILE_QUERY
 } regression_kind;
 

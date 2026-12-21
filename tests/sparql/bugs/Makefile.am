@@ -35,7 +35,7 @@ $(MANIFEST_FILE) 35.rq 35-result.tsv \
 38-select.rq 38-select-result.tsv \
 38-union.rq 38-minus.rq 38-exists.rq 38-union-result.tsv \
 40-serialize.rq 40-serialize-result.tsv \
-62.ttl
+62.ttl graph-a.ttl graph-b.ttl
 
 CLEANFILES=$(EXTRA_PROGRAMS) diff.out roqet.err roqet.out roqet.tmp result.out \
 	sparql-query-plan.ttl

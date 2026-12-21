@@ -31,6 +31,28 @@
                  " WHERE { " pattern " FILTER(true) } " modifiers " } } }"), expected }
 
 const regression_test tests_67[] = {
+  { "BIND inside GRAPH preserves each graph's matches",
+    GRAPH_PAIR_QUERY, NULL,
+    SELECT_QUERY("?g ?s ?x",
+                 "{ GRAPH ?g { ?s :p ?v BIND(1 AS ?x) } } ORDER BY ?g"),
+    "?g\t?s\t?x\n"
+    "<http://example.org/graph>\t<http://example.org/a>\t1\n"
+    "<http://example.org/other>\t<http://example.org/b>\t1\n" },
+  { "Chained BIND expressions use the current graph",
+    GRAPH_PAIR_QUERY, NULL,
+    SELECT_QUERY("?g ?x ?y",
+                 "{ GRAPH ?g { ?s :p ?v "
+                 "BIND(IF(EXISTS { ?s :q ?w }, ?v, 0) AS ?x) "
+                 "BIND(IF(NOT EXISTS { ?s :q ?w }, ?v, ?x + 10) AS ?y) } } "
+                 "ORDER BY ?g"),
+    "?g\t?x\t?y\n"
+    "<http://example.org/graph>\t1\t11\n"
+    "<http://example.org/other>\t0\t4\n" },
+  { "BIND uses the constant graph",
+    GRAPH_PAIR_QUERY, NULL,
+    SELECT_QUERY("?x", "{ GRAPH :graph { ?s :p ?v "
+                 "BIND(IF(EXISTS { ?s :q ?w }, ?v + 1, 0) AS ?x) } }"),
+    "?x\n2\n" },
   GRAPH_EXPR("HAVING in GRAPH", "?s (COUNT(*) AS ?n)", "?s :p ?v",
              "GROUP BY ?s HAVING(EXISTS { ?s :q ?w })",
              "?s\t?n\n<http://example.org/a>\t1\n"),

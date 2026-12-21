@@ -94,11 +94,11 @@ regression_log(void* data, raptor_log_message* message)
 
 /* Use a stable graph name so the expected TSV is independent of srcdir. */
 static int
-add_graph(rasqal_world* world, rasqal_query* query, const regression_test* test,
+add_graph(rasqal_world* world, rasqal_query* query, const char* filename,
           const char* graph_name)
 {
   raptor_world* rworld = rasqal_world_get_raptor(world);
-  unsigned char* uri = raptor_uri_filename_to_uri_string(test->data);
+  unsigned char* uri = raptor_uri_filename_to_uri_string(filename);
   raptor_uri* source;
   raptor_uri* name = NULL;
   rasqal_data_graph* graph;
@@ -165,13 +165,18 @@ run_test(rasqal_world* world, const char* issue, const regression_test* test)
   }
   if(rasqal_query_prepare(query, text, NULL))
     goto tidy;
-  if(test->data) {
+  if(test->kind == GRAPH_PAIR_QUERY) {
+    if(add_graph(world, query, "graph-a.ttl", "http://example.org/graph") ||
+       add_graph(world, query, "graph-b.ttl", "http://example.org/other"))
+      goto tidy;
+  } else if(test->data) {
     int named = test->kind == NAMED_GRAPH_QUERY ||
                 test->kind == TWO_NAMED_GRAPHS_QUERY;
-    if(add_graph(world, query, test, named ? "http://example.org/graph" : NULL))
+    if(add_graph(world, query, test->data,
+                 named ? "http://example.org/graph" : NULL))
       goto tidy;
     if(test->kind == TWO_NAMED_GRAPHS_QUERY &&
-       add_graph(world, query, test, "http://example.org/other"))
+       add_graph(world, query, test->data, "http://example.org/other"))
       goto tidy;
   }
   results = rasqal_query_execute(query);
