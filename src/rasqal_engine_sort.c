@@ -225,21 +225,19 @@ rasqal_engine_rowsort_calculate_order_values(rasqal_rowsource* rowsource,
                                              rasqal_row* row)
 {
   int i;
-  rasqal_evaluation_context context;
-  rasqal_row* saved_row = rowsource->query->evaluation_row;
+  rasqal_row_evaluation evaluation;
 
   if(!row->order_size)
     return 1;
 
-  rasqal_rowsource_init_evaluation_context(rowsource, &context);
-  rowsource->query->evaluation_row = row;
+  rasqal_row_evaluation_init(&evaluation, rowsource, row);
   for(i = 0; i < row->order_size; i++) {
     rasqal_expression* e;
     rasqal_literal *l;
     int error = 0;
     
     e = (rasqal_expression*)raptor_sequence_get_at(order_seq, i);
-    l = rasqal_expression_evaluate2(e, &context, &error);
+    l = rasqal_expression_evaluate2(e, &evaluation.context, &error);
 
     if(row->order_values[i])
       rasqal_free_literal(row->order_values[i]);
@@ -252,6 +250,6 @@ rasqal_engine_rowsort_calculate_order_values(rasqal_rowsource* rowsource,
     }
   }
   
-  rowsource->query->evaluation_row = saved_row;
+  rasqal_row_evaluation_finish(&evaluation);
   return 0;
 }

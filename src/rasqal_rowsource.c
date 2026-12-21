@@ -517,15 +517,6 @@ rasqal_rowsource_read_row(rasqal_rowsource *rowsource)
   }
 
 cleanup:
-  /* Replayed rows must not accumulate keys from their consumers. */
-  if(row && row->usage > 1 && row->rowsource && rowsource->query &&
-     rowsource->query->uses_bnode_keys) {
-    rasqal_row* copy = rasqal_new_row_from_row_deep(row);
-    if(copy)
-      rasqal_row_set_rowsource(copy, row->rowsource);
-    rasqal_free_row(row);
-    row = copy;
-  }
   if(!row) {
     if(rowsource) {
       rowsource->finished = 1;

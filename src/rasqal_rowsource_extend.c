@@ -227,16 +227,14 @@ rasqal_extend_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
   output_row = rasqal_new_row_for_size(con->input_rs->world, output_size);
   if(output_row) {
     int i;
-    rasqal_evaluation_context context;
-    rasqal_row* saved_row = rowsource->query->evaluation_row;
+    rasqal_row_evaluation evaluation;
 
     /* Extend continues the input solution, including earlier BINDs. */
-    rasqal_rowsource_init_evaluation_context(rowsource, &context);
-    rasqal_row_share_bnodes(output_row, input_row);
-    rowsource->query->evaluation_row = output_row;
+    rasqal_row_evaluation_init(&evaluation, rowsource, input_row);
     result = evaluate_extend_expression(rowsource, con, input_row,
-                                        &context);
-    rowsource->query->evaluation_row = saved_row;
+                                        &evaluation.context);
+    rasqal_row_evaluation_set_output_bindings(&evaluation, output_row);
+    rasqal_row_evaluation_finish(&evaluation);
 
     /* Set the rowsource for proper variable resolution */
     rasqal_row_set_rowsource(output_row, rowsource);

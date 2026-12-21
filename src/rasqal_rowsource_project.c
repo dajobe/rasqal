@@ -155,8 +155,7 @@ rasqal_project_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
   if(row) {
     int i;
     rasqal_query *query = rowsource->query;
-    rasqal_evaluation_context context;
-    rasqal_row* saved_row = rowsource->query->evaluation_row;
+    rasqal_row_evaluation evaluation;
 
     nrow = rasqal_new_row_for_size(rowsource->world, rowsource->size);
     if(!nrow) {
@@ -180,9 +179,7 @@ rasqal_project_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 
     /* SELECT expressions extend the same solution from left to right.
      * Save stale values once so later expressions see earlier aliases. */
-    rasqal_rowsource_init_evaluation_context(rowsource, &context);
-    rasqal_row_share_bnodes(nrow, row);
-    rowsource->query->evaluation_row = nrow;
+    rasqal_row_evaluation_init(&evaluation, rowsource, row);
     rasqal_rowsource_save_variables(rowsource);
     for(i = 0; i < rowsource->size; i++) {
       int offset = con->projection[i];
@@ -197,7 +194,7 @@ rasqal_project_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 
           rasqal_variable_set_value(v, NULL);
           v->value = rasqal_expression_evaluate2(v->expression,
-                                                  &context, &error);
+                                                  &evaluation.context, &error);
           /* A projection error leaves only this variable unbound. */
           if(error) {
             rasqal_log_trace_simple(rowsource->world, NULL,
@@ -210,7 +207,8 @@ rasqal_project_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
       }
     }
 
-    rowsource->query->evaluation_row = saved_row;
+    rasqal_row_evaluation_set_output_bindings(&evaluation, nrow);
+    rasqal_row_evaluation_finish(&evaluation);
     rasqal_rowsource_restore_variables(rowsource);
     rasqal_free_row(row);
     row = nrow;

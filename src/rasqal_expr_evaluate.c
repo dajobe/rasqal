@@ -872,13 +872,11 @@ rasqal_expression_evaluate_bnode_constructor(rasqal_expression *e,
                                              int *error_p)
 {
   rasqal_world* world = eval_context->world;
-  rasqal_row* row = eval_context->query ? eval_context->query->evaluation_row : NULL;
+  rasqal_bnode_scope* bnodes = eval_context->bnode_scope;
   rasqal_literal* l1 = NULL;
   rasqal_literal* node;
   const unsigned char* s = NULL;
-  unsigned char* id;
   size_t len = 0;
-  rasqal_bnode_binding* binding;
 
   if(e->arg1) {
     l1 = rasqal_expression_evaluate2(e->arg1, eval_context, error_p);
@@ -889,35 +887,26 @@ rasqal_expression_evaluate_bnode_constructor(rasqal_expression *e,
                                          error_p);
     if(!s || (error_p && *error_p))
       goto failed;
+  }
 
-    for(binding = row ? row->bnodes : NULL; binding; binding = binding->next) {
-      if(binding->length == len && !memcmp(binding->key, s, len)) {
-        rasqal_free_literal(l1);
-        return rasqal_new_literal_from_literal(binding->node);
+  if(s) {
+    if(!bnodes)
+      goto failed;
+    node = rasqal_bnode_scope_get(bnodes, s, len);
+    if(node)
+      node = rasqal_new_literal_from_literal(node);
+    else {
+      node = rasqal_new_blank_literal(world);
+      if(node && rasqal_bnode_scope_add(bnodes, s, len, node)) {
+        rasqal_free_literal(node);
+        goto failed;
       }
     }
-  }
+  } else
+    node = rasqal_new_blank_literal(world);
 
-  id = rasqal_world_generate_bnodeid(world, NULL);
-  if(!id)
-    goto failed;
-  node = rasqal_new_simple_literal(world, RASQAL_LITERAL_BLANK, id);
   if(!node)
     goto failed;
-
-  if(row && s) {
-    binding = RASQAL_MALLOC(rasqal_bnode_binding*, sizeof(*binding) + len);
-    if(!binding) {
-      rasqal_free_literal(node);
-      goto failed;
-    }
-    memcpy(binding->key, s, len);
-    binding->usage = 1;
-    binding->length = len;
-    binding->node = rasqal_new_literal_from_literal(node);
-    binding->next = row->bnodes;
-    row->bnodes = binding;
-  }
   if(l1)
     rasqal_free_literal(l1);
   return node;
@@ -930,6 +919,26 @@ rasqal_expression_evaluate_bnode_constructor(rasqal_expression *e,
     rasqal_free_literal(l1);
 
   return NULL;
+}
+
+
+/* Only the outermost call needs space for a temporary scope. */
+static rasqal_literal*
+rasqal_expression_evaluate_standalone(rasqal_expression* e,
+                                      rasqal_evaluation_context* context,
+                                      int* error_p)
+{
+  /* Whole-structure copy by value. Pointer fields remain borrowed from
+   * the caller, so only the temporary BNODE scope needs cleanup. */
+  rasqal_evaluation_context local = *context;
+  rasqal_bnode_scope scope;
+  rasqal_literal* result;
+
+  rasqal_bnode_scope_init(&scope, NULL);
+  local.bnode_scope = &scope;
+  result = rasqal_expression_evaluate2(e, &local, error_p);
+  rasqal_bnode_scope_clear(&scope);
+  return result;
 }
 
 
@@ -979,6 +988,9 @@ rasqal_expression_evaluate2(rasqal_expression* e,
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(e, rasqal_expression, NULL);
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(eval_context, rasqal_evaluation_context, NULL);
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(error_p, intp, NULL);
+
+  if(!eval_context->bnode_scope)
+    return rasqal_expression_evaluate_standalone(e, eval_context, error_p);
 
   world = eval_context->world;
   flags = eval_context->flags;

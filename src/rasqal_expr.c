@@ -2605,6 +2605,79 @@ test_sameterm_operands(rasqal_evaluation_context* context)
 }
 
 
+static rasqal_expression*
+new_keyed_bnode(rasqal_world* world, unsigned char key)
+{
+  unsigned char* s = RASQAL_MALLOC(unsigned char*, 2);
+  rasqal_literal* literal;
+
+  if(!s)
+    return NULL;
+  s[0] = key;
+  s[1] = '\0';
+  literal = rasqal_new_string_literal(world, s, NULL, NULL, NULL);
+  return rasqal_new_1op_expression(world, RASQAL_EXPR_BNODE,
+                                   rasqal_new_literal_expression(world, literal));
+}
+
+
+static int
+test_bnode_scope(rasqal_evaluation_context* context)
+{
+  rasqal_world* world = context->world;
+  rasqal_expression* expr;
+  rasqal_literal* first;
+  rasqal_literal* second;
+  int same;
+  int error = 0;
+  int failures = 0;
+
+  for(same = 0; same <= 1; same++) {
+    expr = rasqal_new_2op_expression(world, RASQAL_EXPR_SAMETERM,
+                                     new_keyed_bnode(world, 'x'),
+                                     new_keyed_bnode(world, same ? 'x' : 'y'));
+    first = rasqal_expression_evaluate2(expr, context, &error);
+    if(!first || rasqal_literal_as_boolean(first, &error) != same || error) {
+      fprintf(stderr, "sameTerm with %s BNODE keys failed\n",
+              same ? "equal" : "different");
+      failures++;
+    }
+    if(first)
+      rasqal_free_literal(first);
+    rasqal_free_expression(expr);
+  }
+
+  expr = new_keyed_bnode(world, 'x');
+  first = rasqal_expression_evaluate2(expr, context, &error);
+  second = rasqal_expression_evaluate2(expr, context, &error);
+  if(error || !first || !second || rasqal_literal_same_term(first, second)) {
+    fprintf(stderr, "Separate BNODE evaluations did not return fresh nodes\n");
+    failures++;
+  }
+  if(first)
+    rasqal_free_literal(first);
+  if(second)
+    rasqal_free_literal(second);
+  error = 0;
+  if(context->bnode_scope)
+    failures++;
+  rasqal_free_expression(expr);
+
+  expr = rasqal_new_2op_expression(world, RASQAL_EXPR_SLASH,
+            rasqal_new_literal_expression(world, rasqal_new_integer_literal(world, RASQAL_LITERAL_INTEGER, 1)),
+            rasqal_new_literal_expression(world, rasqal_new_integer_literal(world, RASQAL_LITERAL_INTEGER, 0)));
+  first = rasqal_expression_evaluate2(expr, context, &error);
+  if(!error || context->bnode_scope) {
+    fprintf(stderr, "Expected division error with no retained BNODE scope\n");
+    failures++;
+  }
+  if(first)
+    rasqal_free_literal(first);
+  rasqal_free_expression(expr);
+  return failures;
+}
+
+
 int
 main(int argc, char *argv[]) 
 {
@@ -2667,6 +2740,7 @@ main(int argc, char *argv[])
     rasqal_free_literal(result);
 
   error |= test_sameterm_operands(eval_context);
+  error |= test_bnode_scope(eval_context);
 
   rasqal_xsd_finish(world);
 

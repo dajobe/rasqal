@@ -648,12 +648,10 @@ rasqal_aggregation_rowsource_read_row(rasqal_rowsource* rowsource,
      * run the aggregation step over.
      */
     if(1) {
-      rasqal_evaluation_context context;
-      rasqal_row* saved_row = rowsource->query->evaluation_row;
+      rasqal_row_evaluation evaluation;
       int i;
 
-      rasqal_rowsource_init_evaluation_context(rowsource, &context);
-      rowsource->query->evaluation_row = row;
+      rasqal_row_evaluation_init(&evaluation, rowsource, row);
       if(!con->step_count) {
         /* copy first value row from input rowsource */
         for(i = 0; i < con->input_values_count; i++) {
@@ -673,7 +671,7 @@ rasqal_aggregation_rowsource_read_row(rasqal_rowsource* rowsource,
         /* SPARQL Aggregation uses ListEvalE() to evaluate - ignoring
          * errors and filtering out expressions that fail
          */
-        seq = rasqal_expression_sequence_evaluate(&context,
+        seq = rasqal_expression_sequence_evaluate(&evaluation.context,
                                                   expr_data->exprs_seq,
                                                   /* ignore_errors */ 1,
                                                   &error);
@@ -712,7 +710,7 @@ rasqal_aggregation_rowsource_read_row(rasqal_rowsource* rowsource,
           error = 0;
         }
       }
-      rowsource->query->evaluation_row = saved_row;
+      rasqal_row_evaluation_finish(&evaluation);
     }
 
     rasqal_free_row(row); row = NULL;

@@ -449,15 +449,12 @@ rasqal_join_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 
     if(con->expr) {
       rasqal_literal *result;
-      rasqal_row candidate = { 0 };
-      rasqal_evaluation_context context;
-      rasqal_row* saved_row = rowsource->query->evaluation_row;
+      rasqal_row_evaluation evaluation;
       int error = 0;
 
       /* Avoid allocating a result row for candidates the filter rejects. */
       rasqal_join_rowsource_bind_columns(rowsource, con, right_row, NULL);
-      rasqal_rowsource_init_evaluation_context(rowsource, &context);
-      rowsource->query->evaluation_row = &candidate;
+      rasqal_row_evaluation_init(&evaluation, rowsource, NULL);
 
       /* Use scope-aware evaluation if scope is available */
       if(con->evaluation_scope) {
@@ -478,14 +475,13 @@ rasqal_join_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 
         result = rasqal_rowsource_evaluate_expression(rowsource, con->expr,
                                                       &scope_context,
-                                                      &context, &error);
+                                                      &evaluation.context, &error);
       } else {
         result = rasqal_rowsource_evaluate_expression(rowsource, con->expr,
-                                                      NULL, &context,
+                                                      NULL, &evaluation.context,
                                                       &error);
       }
-      rowsource->query->evaluation_row = saved_row;
-      rasqal_row_clear_bnodes(&candidate);
+      rasqal_row_evaluation_finish(&evaluation);
 #ifdef RASQAL_DEBUG
       if(rasqal_get_debug_level() >= 2) {
         RASQAL_DEBUG1("join expression result: ");

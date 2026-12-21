@@ -83,6 +83,23 @@ const regression_test tests_61[] = {
            "(NOT EXISTS { FILTER(sameTerm(?a, BNODE())) }), 1, 0) AS ?ok)",
            "{ VALUES ?n { 1 } BIND(BNODE(\"x\") AS ?a) }",
            "?ok\n1\n"),
+  EXPLICIT("a filter cannot add keys to a replayed sorted row",
+           "(COUNT(DISTINCT ?b) AS ?count)",
+           "{ { VALUES ?k { 1 2 } } { SELECT ?n (BNODE('x') AS ?b) WHERE { "
+           "{ SELECT ?n WHERE { VALUES ?n { 3 } } ORDER BY ?n } "
+           "FILTER(isBlank(BNODE('x'))) } } }",
+           "?count\n2\n"),
+  EXPLICIT("different aggregates share keys for the same input row",
+           "(IF(sameTerm(SAMPLE(BNODE('x')), MIN(BNODE('x'))), 1, 0) AS ?ok)",
+           "{ VALUES ?n { 1 } }",
+           "?ok\n1\n"),
+  { "constant GRAPH preserves the inner SELECT scope",
+    NAMED_GRAPH_QUERY, "38-data.ttl",
+    SELECT_QUERY("(IF(sameTerm(?a, ?b) && !sameTerm(?b, BNODE('x')), "
+                 "1, 0) AS ?ok)",
+                 "{ GRAPH :graph { { SELECT ?a (BNODE('x') AS ?b) WHERE { "
+                 "VALUES ?n { 1 } BIND(BNODE('x') AS ?a) } } } }"),
+    "?ok\n1\n" },
   EXPLICIT("sorted and sliced subquery exports values without private keys",
            "?n (IF(sameTerm(?a, BNODE('x')), 1, 0) AS ?same)",
            "{ VALUES ?n { 1 2 } { SELECT ?a WHERE { VALUES ?v { 3 4 } "

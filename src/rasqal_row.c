@@ -190,27 +190,57 @@ rasqal_new_row_from_row_deep(rasqal_row* row)
 }
 
 
-/* Bindings are immutable. New keys prepend a private head to the list. */
 void
 rasqal_row_share_bnodes(rasqal_row* dest, rasqal_row* src)
 {
-  dest->bnodes = src->bnodes;
-  if(dest->bnodes)
-    dest->bnodes->usage++;
+  rasqal_bnode_bindings* bindings;
+  bindings = rasqal_new_bnode_bindings_from_bnode_bindings(src->bnodes);
+  rasqal_free_bnode_bindings(dest->bnodes);
+  dest->bnodes = bindings;
 }
 
 
 void
 rasqal_row_clear_bnodes(rasqal_row* row)
 {
-  rasqal_bnode_binding* binding = row->bnodes;
+  rasqal_free_bnode_bindings(row->bnodes);
   row->bnodes = NULL;
-  while(binding && !--binding->usage) {
-    rasqal_bnode_binding* next = binding->next;
-    rasqal_free_literal(binding->node);
-    RASQAL_FREE(rasqal_bnode_binding, binding);
-    binding = next;
-  }
+}
+
+
+/* Initialize in place. Do not copy an initialized evaluation by value.
+ * context.bnode_scope points into this object and only one evaluation
+ * may release its local bindings. Keep the input row alive until finish.
+ * A NULL row starts a fresh scope for a join candidate. */
+void
+rasqal_row_evaluation_init(rasqal_row_evaluation* evaluation,
+                           rasqal_rowsource* rowsource, rasqal_row* row)
+{
+  rasqal_rowsource_init_evaluation_context(rowsource, &evaluation->context);
+  rasqal_bnode_scope_init(&evaluation->bnodes, row ? row->bnodes : NULL);
+  evaluation->context.bnode_scope = &evaluation->bnodes;
+}
+
+
+/* Call after the last expression and before finish. The output row
+ * retains the bindings independently of the evaluation's lifetime. */
+void
+rasqal_row_evaluation_set_output_bindings(const rasqal_row_evaluation* evaluation,
+                                           rasqal_row* output)
+{
+  rasqal_bnode_bindings* bindings;
+
+  bindings = rasqal_new_bnode_bindings_from_scope(&evaluation->bnodes);
+  rasqal_free_bnode_bindings(output->bnodes);
+  output->bnodes = bindings;
+}
+
+
+/* The context borrows its pointers. Only the local scope needs cleanup. */
+void
+rasqal_row_evaluation_finish(rasqal_row_evaluation* evaluation)
+{
+  rasqal_bnode_scope_clear(&evaluation->bnodes);
 }
 
 
