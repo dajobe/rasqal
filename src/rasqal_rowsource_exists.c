@@ -72,14 +72,22 @@ typedef struct
 } rasqal_exists_rowsource_context;
 
 
-/* Forward declarations */
-/* Unified EXISTS evaluation architecture - eliminates duplication and adds NOT EXISTS optimization */
-
-/* Evaluation modes for unified architecture */
 typedef enum {
   RASQAL_EXISTS_MODE_EXISTS = 0,     /* Standard EXISTS - all patterns must match */  
   RASQAL_EXISTS_MODE_NOT_EXISTS = 1  /* NOT EXISTS - can short-circuit on first failure */
 } rasqal_exists_mode;
+
+
+/* Private to a recursive EXISTS or NOT EXISTS evaluation.  All pointers
+ * are borrowed.  A child may override the graph or mode in a local copy
+ * without affecting its parent or later siblings. */
+typedef struct {
+  rasqal_query* query;
+  rasqal_triples_source* triples_source;
+  rasqal_row* outer_row;
+  rasqal_literal* graph_origin;
+  rasqal_exists_mode mode;
+} rasqal_exists_evaluation_context;
 
 #ifdef RASQAL_DEBUG
 /* Debug string lookup for EXISTS modes - only compiled in debug builds */
@@ -90,22 +98,21 @@ static const char* rasqal_exists_mode_names[2] = {
 #define RASQAL_EXISTS_MODE_NAME(mode) (rasqal_exists_mode_names[(mode)])
 #endif
 
-/* Core unified evaluation function - handles all pattern types and modes */
-static int rasqal_evaluate_exists_pattern_unified(rasqal_graph_pattern* gp, rasqal_triples_source* triples_source, rasqal_query* query, rasqal_row* outer_row, rasqal_literal* graph_origin, rasqal_exists_mode mode);
+/* Forward declarations */
+static int rasqal_evaluate_exists_pattern_unified(rasqal_graph_pattern* gp, const rasqal_exists_evaluation_context* econtext);
 
 /* Pattern-specific internal handlers */
-static int rasqal_evaluate_basic_pattern_internal(rasqal_graph_pattern* gp, rasqal_triples_source* triples_source, rasqal_query* query, rasqal_row* outer_row, rasqal_literal* origin, rasqal_exists_mode mode);
-static int rasqal_evaluate_group_pattern_internal(rasqal_graph_pattern* gp, rasqal_triples_source* triples_source, rasqal_query* query, rasqal_row* outer_row, rasqal_exists_mode mode);
-static int rasqal_evaluate_union_pattern_internal(rasqal_graph_pattern* gp, rasqal_triples_source* triples_source, rasqal_query* query, rasqal_row* outer_row, rasqal_exists_mode mode);
-static int rasqal_evaluate_optional_pattern_internal(rasqal_graph_pattern* gp, rasqal_triples_source* triples_source, rasqal_query* query, rasqal_row* outer_row, rasqal_exists_mode mode);
-static int rasqal_evaluate_filter_pattern_internal(rasqal_graph_pattern* gp, rasqal_triples_source* triples_source, rasqal_query* query, rasqal_row* outer_row, rasqal_exists_mode mode);
-static int rasqal_evaluate_graph_pattern_internal(rasqal_graph_pattern* gp, rasqal_triples_source* triples_source, rasqal_query* query, rasqal_row* outer_row, rasqal_exists_mode mode);
+static int rasqal_evaluate_basic_pattern_internal(rasqal_graph_pattern* gp, const rasqal_exists_evaluation_context* econtext);
+static int rasqal_evaluate_group_pattern_internal(rasqal_graph_pattern* gp, const rasqal_exists_evaluation_context* econtext);
+static int rasqal_evaluate_union_pattern_internal(rasqal_graph_pattern* gp, const rasqal_exists_evaluation_context* econtext);
+static int rasqal_evaluate_optional_pattern_internal(rasqal_graph_pattern* gp, const rasqal_exists_evaluation_context* econtext);
+static int rasqal_evaluate_filter_pattern_internal(rasqal_graph_pattern* gp, const rasqal_exists_evaluation_context* econtext);
+static int rasqal_evaluate_graph_pattern_internal(rasqal_graph_pattern* gp, const rasqal_exists_evaluation_context* econtext);
+static int rasqal_evaluate_filter_exists_pattern(rasqal_graph_pattern* gp, const rasqal_exists_evaluation_context* econtext);
 
-/* Public API functions - maintained for backward compatibility */
+/* Entry point for the NOT EXISTS expression evaluator */
 int rasqal_evaluate_not_exists_pattern_with_origin(rasqal_graph_pattern* gp, rasqal_triples_source* triples_source, rasqal_query* query, rasqal_row* outer_row, rasqal_literal* graph_origin);
 
-/* Legacy functions - deprecated but maintained for compatibility */
-static int rasqal_evaluate_filter_exists_pattern(rasqal_graph_pattern* gp, rasqal_triples_source* triples_source, rasqal_query* query, rasqal_row* outer_row);
 static rasqal_triple* rasqal_instantiate_triple_with_bindings(rasqal_triple* triple, rasqal_row* outer_row, rasqal_literal* origin);
 static int rasqal_check_triple_exists_in_data(rasqal_triple* triple, rasqal_triples_source* triples_source, rasqal_query* query);
 
@@ -146,11 +153,7 @@ rasqal_exists_rowsource_ensure_variables(rasqal_rowsource* rowsource,
 /*
  * rasqal_evaluate_exists_pattern_unified:
  * @gp: Graph pattern to evaluate
- * @triples_source: Data source for triple lookups
- * @query: Query context for variable bindings and execution
- * @outer_row: Current variable bindings from outer query
- * @graph_origin: Graph context (NULL for default graph)
- * @mode: Evaluation mode (EXISTS or NOT EXISTS)
+ * @econtext: Borrowed inputs and evaluation mode for this pattern
  *
  * INTERNAL - Unified graph pattern evaluation for EXISTS and NOT EXISTS.
  *
@@ -161,12 +164,9 @@ rasqal_exists_rowsource_ensure_variables(rasqal_rowsource* rowsource,
  */
 static int
 rasqal_evaluate_exists_pattern_unified(rasqal_graph_pattern* gp,
-                                       rasqal_triples_source* triples_source,
-                                       rasqal_query* query,
-                                       rasqal_row* outer_row,
-                                       rasqal_literal* graph_origin,
-                                       rasqal_exists_mode mode)
+                                       const rasqal_exists_evaluation_context* econtext)
 {
+  rasqal_exists_mode mode = econtext->mode;
   int result;
 
   if(!gp)
@@ -178,34 +178,27 @@ rasqal_evaluate_exists_pattern_unified(rasqal_graph_pattern* gp,
   /* Dispatch to appropriate pattern handler based on pattern type */
   switch(gp->op) {
     case RASQAL_GRAPH_PATTERN_OPERATOR_BASIC:
-      result = rasqal_evaluate_basic_pattern_internal(gp, triples_source,
-                                                      query, outer_row,
-                                                      graph_origin, mode);
+      result = rasqal_evaluate_basic_pattern_internal(gp, econtext);
       break;
 
     case RASQAL_GRAPH_PATTERN_OPERATOR_GROUP:
-      result = rasqal_evaluate_group_pattern_internal(gp, triples_source,
-                                                      query, outer_row, mode);
+      result = rasqal_evaluate_group_pattern_internal(gp, econtext);
       break;
 
     case RASQAL_GRAPH_PATTERN_OPERATOR_UNION:
-      result = rasqal_evaluate_union_pattern_internal(gp, triples_source,
-                                                      query, outer_row, mode);
+      result = rasqal_evaluate_union_pattern_internal(gp, econtext);
       break;
 
     case RASQAL_GRAPH_PATTERN_OPERATOR_OPTIONAL:
-      result = rasqal_evaluate_optional_pattern_internal(gp, triples_source,
-                                                         query, outer_row, mode);
+      result = rasqal_evaluate_optional_pattern_internal(gp, econtext);
       break;
 
     case RASQAL_GRAPH_PATTERN_OPERATOR_FILTER:
-      result = rasqal_evaluate_filter_pattern_internal(gp, triples_source,
-                                                       query, outer_row, mode);
+      result = rasqal_evaluate_filter_pattern_internal(gp, econtext);
       break;
 
     case RASQAL_GRAPH_PATTERN_OPERATOR_GRAPH:
-      result = rasqal_evaluate_graph_pattern_internal(gp, triples_source,
-                                                      query, outer_row, mode);
+      result = rasqal_evaluate_graph_pattern_internal(gp, econtext);
       break;
 
     /* Handle other pattern types with basic evaluation */
@@ -217,14 +210,10 @@ rasqal_evaluate_exists_pattern_unified(rasqal_graph_pattern* gp,
       /* TODO: These patterns need proper mode-aware implementations */
       if(gp->graph_patterns && raptor_sequence_size(gp->graph_patterns) > 0) {
         rasqal_graph_pattern* sub_pattern = (rasqal_graph_pattern*)raptor_sequence_get_at(gp->graph_patterns, 0);
-        if(sub_pattern) {
-          result = rasqal_evaluate_exists_pattern_unified(sub_pattern,
-                                                          triples_source,
-                                                          query, outer_row,
-                                                          graph_origin, mode);
-        } else {
+        if(sub_pattern)
+          result = rasqal_evaluate_exists_pattern_unified(sub_pattern, econtext);
+        else
           result = 0;
-        }
       } else {
         result = 0;
       }
@@ -241,14 +230,14 @@ rasqal_evaluate_exists_pattern_unified(rasqal_graph_pattern* gp,
       if(gp->graph_patterns && raptor_sequence_size(gp->graph_patterns) > 0) {
         rasqal_graph_pattern* sub_pattern = (rasqal_graph_pattern*)raptor_sequence_get_at(gp->graph_patterns, 0);
         if(sub_pattern) {
-          rasqal_exists_mode swapped_mode = (mode == RASQAL_EXISTS_MODE_EXISTS)
-                                           ? RASQAL_EXISTS_MODE_NOT_EXISTS
-                                           : RASQAL_EXISTS_MODE_EXISTS;
+          /* Whole-structure copy by value.  Only this child flips mode. */
+          rasqal_exists_evaluation_context child_econtext = *econtext;
+
+          child_econtext.mode = (mode == RASQAL_EXISTS_MODE_EXISTS)
+                                ? RASQAL_EXISTS_MODE_NOT_EXISTS
+                                : RASQAL_EXISTS_MODE_EXISTS;
           result = rasqal_evaluate_exists_pattern_unified(sub_pattern,
-                                                          triples_source, query,
-                                                          outer_row,
-                                                          graph_origin,
-                                                          swapped_mode);
+                                                          &child_econtext);
         } else {
           result = (mode == RASQAL_EXISTS_MODE_NOT_EXISTS) ? 0 : 1;
         }
@@ -275,11 +264,7 @@ rasqal_evaluate_exists_pattern_unified(rasqal_graph_pattern* gp,
 /*
  * rasqal_evaluate_basic_pattern_internal:
  * @gp: BASIC graph pattern containing triple patterns
- * @triples_source: Data source for triple lookups
- * @query: Query context for variable bindings
- * @outer_row: Current variable bindings from outer query
- * @origin: Named graph context (NULL for default graph)
- * @mode: Evaluation mode (EXISTS or NOT EXISTS)
+ * @econtext: Borrowed inputs and evaluation mode for this pattern
  *
  * INTERNAL - Unified evaluation for BASIC patterns supporting both EXISTS and NOT EXISTS.
  *
@@ -291,12 +276,13 @@ rasqal_evaluate_exists_pattern_unified(rasqal_graph_pattern* gp,
  */
 static int
 rasqal_evaluate_basic_pattern_internal(rasqal_graph_pattern* gp,
-                                       rasqal_triples_source* triples_source,
-                                       rasqal_query* query,
-                                       rasqal_row* outer_row,
-                                       rasqal_literal* origin,
-                                       rasqal_exists_mode mode)
+                                       const rasqal_exists_evaluation_context* econtext)
 {
+  rasqal_triples_source* triples_source = econtext->triples_source;
+  rasqal_query* query = econtext->query;
+  rasqal_row* outer_row = econtext->outer_row;
+  rasqal_literal* origin = econtext->graph_origin;
+  rasqal_exists_mode mode = econtext->mode;
   int i;
   rasqal_triple* triple;
   int has_variable_pattern = 0;
@@ -483,11 +469,9 @@ rasqal_evaluate_basic_pattern_internal(rasqal_graph_pattern* gp,
 
 static int
 rasqal_evaluate_group_pattern_internal(rasqal_graph_pattern* gp,
-                                       rasqal_triples_source* triples_source,
-                                       rasqal_query* query,
-                                       rasqal_row* outer_row,
-                                       rasqal_exists_mode mode)
+                                       const rasqal_exists_evaluation_context* econtext)
 {
+  rasqal_exists_mode mode = econtext->mode;
   int i;
   int num_patterns;
   rasqal_graph_pattern* sub_gp;
@@ -512,9 +496,7 @@ rasqal_evaluate_group_pattern_internal(rasqal_graph_pattern* gp,
       continue;
 
     /* Recursive evaluation of sub-pattern with unified architecture */
-    sub_result = rasqal_evaluate_exists_pattern_unified(sub_gp, triples_source,
-                                                        query, outer_row, NULL,
-                                                        mode);
+    sub_result = rasqal_evaluate_exists_pattern_unified(sub_gp, econtext);
 
     RASQAL_DEBUG4("Group sub-pattern %d: mode=%s, result=%d\n", 
                   i, RASQAL_EXISTS_MODE_NAME(mode), sub_result);
@@ -549,11 +531,9 @@ rasqal_evaluate_group_pattern_internal(rasqal_graph_pattern* gp,
 
 static int
 rasqal_evaluate_union_pattern_internal(rasqal_graph_pattern* gp,
-                                       rasqal_triples_source* triples_source,
-                                       rasqal_query* query,
-                                       rasqal_row* outer_row,
-                                       rasqal_exists_mode mode)
+                                       const rasqal_exists_evaluation_context* econtext)
 {
+  rasqal_exists_mode mode = econtext->mode;
   int i;
   int num_patterns;
   rasqal_graph_pattern* sub_gp;
@@ -581,9 +561,7 @@ rasqal_evaluate_union_pattern_internal(rasqal_graph_pattern* gp,
                   i + 1, num_patterns, RASQAL_EXISTS_MODE_NAME(mode));
 
     /* Recursive evaluation of sub-pattern */
-    sub_result = rasqal_evaluate_exists_pattern_unified(sub_gp, triples_source,
-                                                        query, outer_row, NULL,
-                                                        mode);
+    sub_result = rasqal_evaluate_exists_pattern_unified(sub_gp, econtext);
 
     if(mode == RASQAL_EXISTS_MODE_NOT_EXISTS) {
       if(!sub_result) {
@@ -612,11 +590,9 @@ rasqal_evaluate_union_pattern_internal(rasqal_graph_pattern* gp,
 
 static int
 rasqal_evaluate_optional_pattern_internal(rasqal_graph_pattern* gp,
-                                          rasqal_triples_source* triples_source,
-                                          rasqal_query* query,
-                                          rasqal_row* outer_row,
-                                          rasqal_exists_mode mode)
+                                          const rasqal_exists_evaluation_context* econtext)
 {
+  rasqal_exists_mode mode = econtext->mode;
   rasqal_graph_pattern* required_gp;
   int required_result;
 
@@ -638,8 +614,7 @@ rasqal_evaluate_optional_pattern_internal(rasqal_graph_pattern* gp,
   RASQAL_DEBUG2("Evaluating OPTIONAL required pattern for %s\n", RASQAL_EXISTS_MODE_NAME(mode));
 
   /* Required pattern evaluation with mode-aware optimization */
-  required_result = rasqal_evaluate_exists_pattern_unified(required_gp, triples_source,
-                                                           query, outer_row, NULL, mode);
+  required_result = rasqal_evaluate_exists_pattern_unified(required_gp, econtext);
 
   if(mode == RASQAL_EXISTS_MODE_NOT_EXISTS) {
     if(!required_result) {
@@ -665,66 +640,29 @@ rasqal_evaluate_optional_pattern_internal(rasqal_graph_pattern* gp,
 
 static int
 rasqal_evaluate_filter_pattern_internal(rasqal_graph_pattern* gp,
-                                        rasqal_triples_source* triples_source,
-                                        rasqal_query* query,
-                                        rasqal_row* outer_row,
-                                        rasqal_exists_mode mode)
+                                        const rasqal_exists_evaluation_context* econtext)
 {
-  /* For now, delegate to legacy implementation
-   * TODO: implement mode-aware version
-   */
-  if(mode == RASQAL_EXISTS_MODE_NOT_EXISTS)
-    return !rasqal_evaluate_filter_exists_pattern(gp, triples_source, query,
-                                                  outer_row);
-  else
-    return rasqal_evaluate_filter_exists_pattern(gp, triples_source, query,
-                                                 outer_row);
+  int matches = rasqal_evaluate_filter_exists_pattern(gp, econtext);
+
+  return econtext->mode == RASQAL_EXISTS_MODE_NOT_EXISTS ? !matches : matches;
 }
+
 
 static int
 rasqal_evaluate_graph_pattern_internal(rasqal_graph_pattern* gp,
-                                       rasqal_triples_source* triples_source,
-                                       rasqal_query* query,
-                                       rasqal_row* outer_row,
-                                       rasqal_exists_mode mode)
+                                       const rasqal_exists_evaluation_context* econtext)
 {
   rasqal_graph_pattern* sub_gp;
+  rasqal_exists_evaluation_context child_econtext;
 
-  RASQAL_DEBUG2("GRAPH pattern internal: mode=%s\n", RASQAL_EXISTS_MODE_NAME(mode));
+  sub_gp = rasqal_graph_pattern_get_sub_graph_pattern(gp, 0);
+  if(!sub_gp)
+    return econtext->mode == RASQAL_EXISTS_MODE_NOT_EXISTS;
 
-  if(!gp->graph_patterns || raptor_sequence_size(gp->graph_patterns) < 1) {
-    RASQAL_DEBUG2("GRAPH pattern missing sub-patterns for %s\n", RASQAL_EXISTS_MODE_NAME(mode));
-    return (mode == RASQAL_EXISTS_MODE_NOT_EXISTS) ? 1 : 0; /* Invalid GRAPH: NOT EXISTS succeeds, EXISTS fails */
-  }
-
-  sub_gp = (rasqal_graph_pattern*)raptor_sequence_get_at(gp->graph_patterns, 0);
-  if(!sub_gp) {
-    RASQAL_DEBUG2("GRAPH pattern missing sub-pattern for %s\n", RASQAL_EXISTS_MODE_NAME(mode));
-    return (mode == RASQAL_EXISTS_MODE_NOT_EXISTS) ? 1 : 0;
-  }
-
-  RASQAL_DEBUG2("Evaluating GRAPH sub-pattern for %s\n", RASQAL_EXISTS_MODE_NAME(mode));
-
-  /* Handle named graph context */
-  if(gp->origin) {
-    /* Use origin-aware evaluation for basic patterns in graph context */
-    if(sub_gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_BASIC) {
-      RASQAL_DEBUG2("GRAPH using basic pattern with origin for %s\n", RASQAL_EXISTS_MODE_NAME(mode));
-      return rasqal_evaluate_basic_pattern_internal(sub_gp, triples_source,
-                                                    query, outer_row, gp->origin, mode);
-    } else {
-      /* For complex patterns, recursively evaluate with mode awareness
-       * Note: nested graph contexts need enhanced triples_source support */
-      RASQAL_DEBUG2("GRAPH using complex pattern with origin for %s\n", RASQAL_EXISTS_MODE_NAME(mode));
-      return rasqal_evaluate_exists_pattern_unified(sub_gp, triples_source,
-                                                    query, outer_row, gp->origin, mode);
-    }
-  } else {
-    /* No graph context specified, use default evaluation with mode awareness */
-    RASQAL_DEBUG2("GRAPH using default context for %s\n", RASQAL_EXISTS_MODE_NAME(mode));
-    return rasqal_evaluate_exists_pattern_unified(sub_gp, triples_source, query,
-                                                  outer_row, NULL, mode);
-  }
+  /* Whole-structure assignment by value.  Only this child changes graph. */
+  child_econtext = *econtext;
+  child_econtext.graph_origin = gp->origin;
+  return rasqal_evaluate_exists_pattern_unified(sub_gp, &child_econtext);
 }
 
 
@@ -750,204 +688,80 @@ rasqal_evaluate_not_exists_pattern_with_origin(rasqal_graph_pattern* gp,
                                                rasqal_row* outer_row,
                                                rasqal_literal* graph_origin)
 {
-  return rasqal_evaluate_exists_pattern_unified(gp, triples_source, query,
-                                                outer_row, graph_origin,
-                                                RASQAL_EXISTS_MODE_NOT_EXISTS);
+  rasqal_exists_evaluation_context econtext;
+
+  econtext.query = query;
+  econtext.triples_source = triples_source;
+  econtext.outer_row = outer_row;
+  econtext.graph_origin = graph_origin;
+  econtext.mode = RASQAL_EXISTS_MODE_NOT_EXISTS;
+  return rasqal_evaluate_exists_pattern_unified(gp, &econtext);
 }
-
-
-
 
 
 /**
  * rasqal_evaluate_filter_exists_pattern:
- * @gp: FILTER graph pattern containing sub-pattern and filter expressions
- * @triples_source: Data source for triple lookups
- * @query: Query context for variable bindings
- * @outer_row: Current variable bindings from outer query
+ * @gp: FILTER graph pattern containing an expression and an optional child
+ * @econtext: borrowed query, triples source, outer solution, active graph
+ *   and evaluation mode for the enclosing EXISTS or NOT EXISTS pattern
  *
- * INTERNAL - Evaluate FILTER patterns for EXISTS with pattern + constraint semantics.
+ * INTERNAL - Test a FILTER inside an EXISTS or NOT EXISTS pattern.
  *
- * FILTER patterns combine a graph pattern with filter expressions that must
- * evaluate to true. For EXISTS evaluation, the semantics are:
+ * A standalone FILTER evaluates its expression directly.  If the FILTER
+ * has a child pattern, first test that pattern in EXISTS mode in the
+ * active graph.  Skip the expression if the child has no match.
+ * rasqal_evaluate_filter_pattern_internal() applies any enclosing
+ * NOT EXISTS negation to the result of the whole FILTER.
  *
- * - The sub-pattern MUST match first
- * - All filter expressions MUST evaluate to true
- * - If the pattern fails, the FILTER fails (returns 0)
- * - If any filter expression fails, the FILTER fails (returns 0)
- * - Only if both pattern and filters succeed does the FILTER succeed (returns 1)
+ * The enclosing evaluator installs and restores the outer bindings.
+ * The expression uses a local copy of the query's evaluation context
+ * with the active graph and a fresh BNODE scope.  The copy borrows the
+ * base URI and random generator, so RAND() advances the query's sequence.
+ * Only the expression result needs to be freed here.
  *
- * The function first evaluates the sub-pattern, then evaluates each filter
- * expression with the current variable bindings. It uses the standard
- * expression evaluation context for filter expression processing.
- *
- * Return value: 1 if pattern matches and all filters pass, 0 otherwise
- */
+ * Return value: 1 if the child (when present) matches and the expression
+ * has a true effective boolean value, or 0 otherwise, including on error
+ **/
 static int
 rasqal_evaluate_filter_exists_pattern(rasqal_graph_pattern* gp,
-                                      rasqal_triples_source* triples_source,
-                                      rasqal_query* query,
-                                      rasqal_row* outer_row)
+                                      const rasqal_exists_evaluation_context* econtext)
 {
-  rasqal_graph_pattern* pattern_gp;
-  int pattern_result;
+  rasqal_evaluation_context eval_context;
+  rasqal_literal* result;
+  int error = 0;
+  int matches;
 
-  if(!gp)
+  if(!gp || !gp->filter_expression)
     return 0;
 
-  if(!gp->graph_patterns) {
-    /* For standalone FILTER expressions, the expression is in filter_expression, not graph_patterns */
-    if(gp->filter_expression) {
-      rasqal_evaluation_context* eval_context;
-      rasqal_literal* expr_result;
-      int expr_error = 0;
-      int filter_result;
-      int i;
+  if(gp->graph_patterns) {
+    rasqal_graph_pattern* pattern;
+    /* Whole-structure copy by value.  The FILTER tests its child for a
+     * positive match even when the enclosing pattern is negated. */
+    rasqal_exists_evaluation_context child_econtext = *econtext;
 
-      /* Initialize evaluation context */
-      eval_context = rasqal_new_evaluation_context(query->world, &query->locator, 0);
-      if(!eval_context)
-        return 0;
-
-      /* CRITICAL: Set query context for nested EXISTS expressions */
-      eval_context->query = query;
-
-      /* Set variable values from outer row for filter evaluation */
-      if(outer_row) {
-        for(i = 0; i < outer_row->size; i++) {
-          rasqal_variable* var = rasqal_row_get_variable_by_offset(outer_row, i);
-          rasqal_literal* value = outer_row->values[i];
-          if(var && value)
-            var->value = rasqal_new_literal_from_literal(value);
-        }
-      }
-
-      /* Evaluate the filter expression */
-      expr_result = rasqal_expression_evaluate2(gp->filter_expression, eval_context, &expr_error);
-
-      /* Clean up variable values */
-      if(outer_row) {
-        for(i = 0; i < outer_row->size; i++) {
-          rasqal_variable* var = rasqal_row_get_variable_by_offset(outer_row, i);
-          if(var && var->value) {
-            rasqal_free_literal(var->value);
-            var->value = NULL;
-          }
-        }
-      }
-
-      rasqal_free_evaluation_context(eval_context);
-
-      if(expr_error || !expr_result)
-        return 0;
-
-      filter_result = rasqal_literal_as_boolean(expr_result, &expr_error);
-      rasqal_free_literal(expr_result);
-
-      if(expr_error)
-        return 0;
-
-      return filter_result;
-    }
-    return 0;
-  }
-  if(raptor_sequence_size(gp->graph_patterns) < 1)
-    return 0;
-
-  if(!gp->filter_expression)
-    return 0;
-
-  if(!gp->graph_patterns || raptor_sequence_size(gp->graph_patterns) < 1)
-    return 0;
-
-  /* FILTER has pattern + constraint expressions */
-  pattern_gp = (rasqal_graph_pattern*)raptor_sequence_get_at(gp->graph_patterns, 0);
-  if(!pattern_gp)
-    return 0;
-
-  /* First evaluate the pattern */
-  pattern_result = rasqal_evaluate_exists_pattern_unified(pattern_gp,
-                                                          triples_source, query,
-                                                          outer_row, NULL,
-                                                          RASQAL_EXISTS_MODE_EXISTS);
-  if(!pattern_result)
-    return 0; /* Pattern must match first */
-
-  /* Then evaluate filter expression */
-  if(gp->filter_expression) {
-    /* Evaluate filter expression with current bindings */
-    int expr_error = 0;
-    int filter_error = 0;
-    int filter_result;
-    rasqal_evaluation_context eval_context = { 0 };
-    rasqal_literal* expr_result;
-    int i;
-    rasqal_literal** old_values = NULL;
-    int old_values_count = 0;
-
-    /* Temporarily set variable values from outer_row for nested EXISTS evaluation */
-    if(outer_row && query->vars_table) {
-      raptor_sequence* vars_seq = rasqal_variables_table_get_named_variables_sequence(query->vars_table);
-      if(vars_seq) {
-        old_values_count = raptor_sequence_size(vars_seq);
-        if(old_values_count > 0) {
-          old_values = (rasqal_literal**)RASQAL_CALLOC(rasqal_literal**, old_values_count, sizeof(rasqal_literal*));
-          if(!old_values) {
-            return 0; /* Memory allocation failed */
-          }
-
-          /* Save current variable values and set new ones from outer_row */
-          for(i = 0; i < old_values_count; i++) {
-            rasqal_variable* var = (rasqal_variable*)raptor_sequence_get_at(vars_seq, i);
-            if(var) {
-              old_values[i] = var->value;
-              if(i < outer_row->size && outer_row->values[i]) {
-                var->value = rasqal_new_literal_from_literal(outer_row->values[i]);
-              }
-            }
-          }
-        }
-      }
-    }
-
-    eval_context.world = query->world;
-    eval_context.query = query;
-
-    expr_result = rasqal_expression_evaluate2(gp->filter_expression, &eval_context, &expr_error);
-
-    /* Restore original variable values */
-    if(old_values) {
-      raptor_sequence* vars_seq = rasqal_variables_table_get_named_variables_sequence(query->vars_table);
-      if(vars_seq) {
-        for(i = 0; i < old_values_count; i++) {
-          rasqal_variable* var = (rasqal_variable*)raptor_sequence_get_at(vars_seq, i);
-          if(var) {
-            if(var->value)
-              rasqal_free_literal(var->value);
-            var->value = old_values[i];
-          }
-        }
-      }
-      RASQAL_FREE(rasqal_literal**, old_values);
-    }
-
-    if(expr_error || !expr_result) {
-      return 0; /* Filter evaluation failed */
-    }
-
-    /* Check if filter expression is true */
-    filter_result = rasqal_literal_as_boolean(expr_result, &filter_error);
-    rasqal_free_literal(expr_result);
-
-    if(filter_error || !filter_result) {
-      return 0; /* Filter constraint failed */
-    }
+    child_econtext.mode = RASQAL_EXISTS_MODE_EXISTS;
+    pattern = rasqal_graph_pattern_get_sub_graph_pattern(gp, 0);
+    if(!pattern ||
+       !rasqal_evaluate_exists_pattern_unified(pattern, &child_econtext))
+      return 0;
   }
 
-  return 1; /* Pattern matched and all filters passed */
+  /* Whole-structure assignment by value.  The comparison flags are
+   * copied and all pointers, including the base URI and random generator,
+   * remain borrowed.  evaluate2 creates a fresh BNODE scope. */
+  eval_context = *econtext->query->eval_context;
+  eval_context.graph_origin = econtext->graph_origin;
+  eval_context.bnode_scope = NULL;
+  result = rasqal_expression_evaluate2(gp->filter_expression, &eval_context,
+                                       &error);
+  if(!result)
+    return 0;
+
+  matches = !error && rasqal_literal_as_boolean(result, &error);
+  rasqal_free_literal(result);
+  return !error && matches;
 }
-
-
 
 
 /*
@@ -1171,7 +985,9 @@ rasqal_exists_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
     int result = 0;
 
     if(con->exists_pattern) {
-      /* Step 1: Set up variable bindings from outer query context */
+      rasqal_exists_evaluation_context econtext;
+
+      /* Set up variable bindings from the outer query. */
       if(con->outer_row) {
         /* Apply outer variable bindings to query evaluation context */
         /* This ensures EXISTS pattern sees the current variable values */
@@ -1191,18 +1007,13 @@ rasqal_exists_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
         }
       }
 
-
-
-      /* Step 2: Execute EXISTS pattern with current variable bindings */
-      /* Use unified evaluation - handles NULL graph_origin automatically */
+      econtext.query = con->query;
+      econtext.triples_source = con->triples_source;
+      econtext.outer_row = con->outer_row;
+      econtext.graph_origin = con->graph_origin;
+      econtext.mode = RASQAL_EXISTS_MODE_EXISTS;
       result = rasqal_evaluate_exists_pattern_unified(con->exists_pattern,
-                                                      con->triples_source,
-                                                      con->query,
-                                                      con->outer_row,
-                                                      con->graph_origin,
-                                                      RASQAL_EXISTS_MODE_EXISTS);
-
-
+                                                      &econtext);
     }
 
     con->evaluation_result = result;
@@ -1367,6 +1178,64 @@ rasqal_new_exists_rowsource(rasqal_world *world,
 #include <stdlib.h>
 #endif
 
+/* The parser normally emits a standalone FILTER.  Exercise the form
+ * with an attached pattern too.  Each evaluation must consume one draw
+ * from the query's generator, whatever random backend is configured. */
+static int
+test_filter_random(rasqal_world* world, rasqal_query* query,
+                   rasqal_triples_source* triples_source)
+{
+  rasqal_graph_pattern filter = { 0 };
+  rasqal_graph_pattern group = { 0 };
+  rasqal_evaluation_context* context = query->eval_context;
+  int expected;
+  int i;
+  int rc = 1;
+
+  filter.op = RASQAL_GRAPH_PATTERN_OPERATOR_FILTER;
+  filter.filter_expression = rasqal_new_1op_expression(world,
+      RASQAL_EXPR_ISNUMERIC, rasqal_new_0op_expression(world, RASQAL_EXPR_RAND));
+  if(!filter.filter_expression)
+    return 1;
+
+  rasqal_evaluation_context_set_rand_seed(context, 42);
+  (void)rasqal_random_drand(context->random);
+  expected = rasqal_random_irand(context->random);
+
+  for(i = 0; i < 2; i++) {
+    rasqal_rowsource* rs;
+    rasqal_row* row;
+
+    if(i) {
+      group.op = RASQAL_GRAPH_PATTERN_OPERATOR_GROUP;
+      filter.graph_patterns = raptor_new_sequence(NULL, NULL);
+      if(!filter.graph_patterns || raptor_sequence_push(filter.graph_patterns,
+                                                        &group))
+        goto tidy;
+    }
+    rasqal_evaluation_context_set_rand_seed(context, 42);
+    rs = rasqal_new_exists_rowsource(world, query, triples_source, &filter,
+                                     NULL, NULL, 0);
+    if(!rs)
+      goto tidy;
+    row = rasqal_rowsource_read_row(rs);
+    rasqal_free_rowsource(rs);
+    if(!row)
+      goto tidy;
+    rasqal_free_row(row);
+    if(rasqal_random_irand(context->random) != expected)
+      goto tidy;
+  }
+  rc = 0;
+
+  tidy:
+  if(filter.graph_patterns)
+    raptor_free_sequence(filter.graph_patterns);
+  rasqal_free_expression(filter.filter_expression);
+  return rc;
+}
+
+
 int main(int argc, char *argv[])
 {
   const char *program = rasqal_basename(argv[0]);
@@ -1423,6 +1292,11 @@ int main(int argc, char *argv[])
   if(!triples_source) {
     if(verbose)
       printf("  Skipping triples source tests (no data source available)\n");
+  }
+
+  if(triples_source && test_filter_random(world, query, triples_source)) {
+    fprintf(stderr, "%s: EXISTS filter random sequence mismatch\n", program);
+    failures++;
   }
 
   /* Create a simple basic graph pattern for testing */

@@ -71,5 +71,6 @@ extern const regression_test tests_57[];
 extern const regression_test tests_61[];
 extern const regression_test tests_62[];
 extern const regression_test tests_67[];
+extern const regression_test tests_68[];
 
 #endif
