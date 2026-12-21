@@ -205,7 +205,8 @@ read_until_failure(void* data, rasqal_engine_error* error)
 
 
 static int
-test_failed_read(rasqal_world* world, int ask, int successful_rows)
+test_failed_read(rasqal_world* world, int ask, int successful_rows,
+                 const char* format)
 {
   const char* text = ask ? "ASK { VALUES ?v { 1 } }" :
                            "SELECT ?v WHERE { VALUES ?v { 1 2 } }";
@@ -223,6 +224,16 @@ test_failed_read(rasqal_world* world, int ask, int successful_rows)
   rows = rasqal_query_execute_with_engine(query, &engine);
   if(!rows)
     goto cleanup;
+  if(format) {
+    raptor_iostream* sink = raptor_new_iostream_to_sink(world->raptor_world_ptr);
+    if(!sink)
+      goto cleanup;
+    ok = rasqal_query_results_write(sink, rows, format, NULL, NULL, NULL) &&
+         rows_before_failure == -1 &&
+         (successful_rows || !raptor_iostream_tell(sink));
+    raptor_free_iostream(sink);
+    goto cleanup;
+  }
   if(!successful_rows) {
     int value = ask ? rasqal_query_results_get_boolean(rows) :
                       rasqal_query_results_get_bindings_count(rows);
@@ -912,10 +923,18 @@ main(int argc, char *argv[])
   failures += !result;
   print_test_result("Executed bindings", result);
 
-  result = test_failed_read(world, 0, 0) && test_failed_read(world, 1, 0) &&
-           test_failed_read(world, 0, 1);
+  result = test_failed_read(world, 0, 0, NULL) &&
+           test_failed_read(world, 1, 0, NULL) &&
+           test_failed_read(world, 0, 1, NULL);
   failures += !result;
   print_test_result("Failed query reads", result);
+
+  result = test_failed_read(world, 0, 0, "table") &&
+           test_failed_read(world, 1, 0, "xml") &&
+           test_failed_read(world, 0, 0, "xml") &&
+           test_failed_read(world, 0, 1, "xml");
+  failures += !result;
+  print_test_result("Failed reads during formatting", result);
 
   failures += !test_options_new_free(world);
   print_test_result("Options new/free", test_options_new_free(world));

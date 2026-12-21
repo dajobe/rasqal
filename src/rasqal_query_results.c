@@ -817,7 +817,7 @@ rasqal_query_results_ensure_have_row_internal(rasqal_query_results* query_result
   
   if(query_results->results_sequence) {
     query_results->row = rasqal_query_results_get_row_from_saved(query_results);
-  } else if(query_results->execution_factory &&
+  } else if(!query_results->finished && query_results->execution_factory &&
             query_results->execution_factory->get_row) {
     rasqal_engine_error execution_error = RASQAL_ENGINE_OK;
 

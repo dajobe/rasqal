@@ -100,6 +100,8 @@ rasqal_query_results_write_table_bindings(raptor_iostream *iostr,
   char *sep = NULL;
 
   bindings_count = rasqal_query_results_get_bindings_count(results);
+  if(bindings_count < 0)
+    return 1;
   widths = RASQAL_CALLOC(size_t*, RASQAL_GOOD_CAST(size_t, bindings_count + 1), sizeof(size_t));
   if(!widths) {
     rc = 1;

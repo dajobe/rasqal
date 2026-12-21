@@ -489,12 +489,18 @@ const char* query_output_format_labels[QUERY_OUTPUT_LAST + 1][2] = {
 
 
 
-static void
+static int
 print_boolean_result_simple(rasqal_query_results *results,
                             FILE* output, int quiet)
 {
+  int value = rasqal_query_results_get_boolean(results);
+  if(value < 0) {
+    fprintf(stderr, "%s: Failed to read boolean result\n", program);
+    return 1;
+  }
   fprintf(stderr, "%s: Query has a boolean result: %s\n", program,
-          rasqal_query_results_get_boolean(results) ? "true" : "false");
+          value ? "true" : "false");
+  return 0;
 }
 
 
@@ -1466,7 +1472,7 @@ main(int argc, char *argv[])
                                          raptor_world_ptr, stdout,
                                          result_format_name, base_uri, quiet);
     else
-      print_boolean_result_simple(results, stdout, quiet);
+      rc = print_boolean_result_simple(results, stdout, quiet);
   } else if(rasqal_query_results_is_graph(results)) {
     if(!result_format_name)
       result_format_name = DEFAULT_GRAPH_FORMAT;

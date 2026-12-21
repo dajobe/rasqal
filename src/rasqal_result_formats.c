@@ -456,13 +456,28 @@ rasqal_query_results_formatter_write(raptor_iostream *iostr,
                                      rasqal_query_results* results,
                                      raptor_uri *base_uri)
 {
+  int bindings;
+  int rc;
+
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(iostr, raptor_iostream, 1);
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(formatter, rasqal_query_results_formatter, 1);
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(results, rasqal_query_results, 1);
 
   if(!formatter->factory->write)
-     return 1;
-  return formatter->factory->write(formatter, iostr, results, base_uri);
+    return 1;
+
+  /* Resolve lazy reads before writing a header or a boolean value. */
+  bindings = rasqal_query_results_is_bindings(results);
+  if(bindings && rasqal_query_results_get_bindings_count(results) < 0)
+    return 1;
+  if(rasqal_query_results_is_boolean(results) &&
+     rasqal_query_results_get_boolean(results) < 0)
+    return 1;
+
+  rc = formatter->factory->write(formatter, iostr, results, base_uri);
+  if(!rc && bindings && rasqal_query_results_get_count(results) < 0)
+    return 1;
+  return rc;
 }
 
 
