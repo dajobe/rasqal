@@ -43,6 +43,26 @@ class TestCompareQuery(unittest.TestCase):
         if not self.tool.is_file():
             self.skipTest("rasqal-compare is not built in the source tree")
 
+    def test_order_sensitive(self):
+        xml = (
+            '<sparql xmlns="http://www.w3.org/2005/sparql-results#">'
+            '<head><variable name="x"/><variable name="y"/></head>'
+            '<results>{}</results></sparql>'
+        )
+        row = '<result><binding name="y"><literal>{}</literal></binding></result>'
+        with tempfile.TemporaryDirectory() as directory:
+            expected = Path(directory) / "expected.srx"
+            actual = Path(directory) / "actual.srx"
+            expected.write_text(xml.format(row.format("a") + row.format("b")))
+            actual.write_text(xml.format(row.format("b") + row.format("a")))
+            for flags, status in [([], 0), (["-o"], 1), (["--order-sensitive"], 1)]:
+                with self.subTest(flags=flags):
+                    result = subprocess.run(
+                        [self.tool, *flags, "-e", expected, "-a", actual],
+                        capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, status, result.stderr)
+
     def test_boolean_xml(self):
         xml = (
             '<sparql xmlns="http://www.w3.org/2005/sparql-results#">'

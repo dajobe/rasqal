@@ -77,7 +77,7 @@ static char *program = NULL;
 #define HELP_PAD "\n      "
 #endif
 
-#define GETOPT_STRING "a:b:c:d:e:F:G:hi:jl:km:o:q:R:s:t:uvVwxS:"
+#define GETOPT_STRING "a:b:c:d:e:F:G:hi:jl:km:oq:R:s:t:uvVwxS:"
 
 #ifdef HAVE_GETOPT_LONG
 
