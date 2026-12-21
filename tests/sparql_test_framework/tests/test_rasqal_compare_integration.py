@@ -22,6 +22,8 @@ complete terms and further detail along with the license texts for
 the licenses in COPYING.LIB, COPYING and LICENSE-2.0.txt respectively.
 """
 
+import subprocess
+import tempfile
 import unittest
 import sys
 from pathlib import Path
@@ -33,6 +35,88 @@ sys.path.append(str(Path(__file__).parent.parent.parent.parent))
 sys.path.append(str(Path(__file__).parent.parent.parent))
 
 from test_base import SparqlTestFrameworkTestBase
+
+
+class TestCompareQuery(unittest.TestCase):
+    def setUp(self):
+        self.tool = Path(__file__).resolve().parents[3] / "utils" / "rasqal-compare"
+        if not self.tool.is_file():
+            self.skipTest("rasqal-compare is not built in the source tree")
+
+    def test_boolean_xml(self):
+        xml = (
+            '<sparql xmlns="http://www.w3.org/2005/sparql-results#">'
+            '<head><link href="ask.rq"/></head><boolean>{}</boolean></sparql>'
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            expected = Path(directory) / "expected.srx"
+            actual = Path(directory) / "actual.xml"
+            expected.write_text(xml.format("true"))
+            for value, status in [("true", 0), ("false", 1), ("invalid", 2)]:
+                actual.write_text(xml.format(value))
+                result = subprocess.run(
+                    [self.tool, "-e", expected, "-a", actual],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, status, result.stderr)
+
+    def test_ask_query(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory) / "data.nt"
+            query = Path(directory) / "ask.rq"
+            expected = Path(directory) / "expected.srx"
+            data.write_text('<urn:a> <urn:p> "a" .\n')
+            for value, answer in [("a", "true"), ("b", "false")]:
+                with self.subTest(answer=answer):
+                    query.write_text(f'ASK {{ ?s <urn:p> "{value}" }}')
+                    expected.write_text(
+                        '<sparql xmlns="http://www.w3.org/2005/sparql-results#">'
+                        f"<head/><boolean>{answer}</boolean></sparql>"
+                    )
+                    result = subprocess.run(
+                        [self.tool, "-q", query, "-d", data, "-e", expected],
+                        capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+
+    def test_malformed_xml(self):
+        with tempfile.TemporaryDirectory() as directory:
+            broken = Path(directory) / "broken.srx"
+            broken.write_text('<sparql><head/></broken>')
+            result = subprocess.run(
+                [self.tool, "-e", broken, "-a", broken],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(result.stderr.count("XML parser error"), 1, result.stderr)
+
+    def test_query_against_stored_results(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory) / "data.nt"
+            query = Path(directory) / "query.rq"
+            expected = Path(directory) / "expected.srx"
+            data.write_text('<urn:a> <urn:p> "a" .\n<urn:b> <urn:p> "a" .\n')
+            row = '<result><binding name="v"><literal>a</literal></binding></result>'
+            for modifier, limit, rows, status in [
+                ("", "", 2, 0),
+                ("DISTINCT", "", 1, 0),
+                ("DISTINCT", "LIMIT 0 OFFSET 2", 0, 0),
+                ("DISTINCT", "", 0, 1),
+            ]:
+                with self.subTest(modifier=modifier, limit=limit, rows=rows):
+                    query.write_text(
+                        f"SELECT {modifier} ?v WHERE {{ ?s <urn:p> ?v }} {limit}"
+                    )
+                    expected.write_text(
+                        '<sparql xmlns="http://www.w3.org/2005/sparql-results#">'
+                        '<head><variable name="v"/></head>'
+                        f"<results>{row * rows}</results></sparql>"
+                    )
+                    result = subprocess.run(
+                        [self.tool, "-q", query, "-d", data, "-e", expected],
+                        capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, status, result.stderr + result.stdout)
 
 
 class TestRasqalCompareIntegration(SparqlTestFrameworkTestBase):

@@ -254,6 +254,7 @@ load_query_results_from_file(rasqal_world* world, const char* filename,
   raptor_world* raptor_world_ptr = rasqal_world_get_raptor(world);
   raptor_iostream* result_iostr = NULL;
   rasqal_query_results* results = NULL;
+  int previous_errors = error_count;
 
   result_iostr = raptor_new_iostream_from_filename(raptor_world_ptr, filename);
   if(!result_iostr) {
@@ -268,6 +269,22 @@ load_query_results_from_file(rasqal_world* world, const char* filename,
 
   raptor_free_iostream(result_iostr);
 
+  /* SPARQL XML uses the same format for SELECT and ASK results. */
+  if(!results && error_count == previous_errors) {
+    if(!format_name)
+      format_name = rasqal_world_guess_query_results_format_name(world, NULL,
+          NULL, NULL, 0, (const unsigned char*)filename);
+    /* An unrecognized filename defaults to XML in the formatter. */
+    if(!format_name || !strcmp(format_name, "xml")) {
+      result_iostr = raptor_new_iostream_from_filename(raptor_world_ptr, filename);
+      if(result_iostr) {
+        results = rasqal_cmdline_read_results(world, raptor_world_ptr,
+            RASQAL_QUERY_RESULTS_BOOLEAN, result_iostr, filename, "xml");
+        raptor_free_iostream(result_iostr);
+      }
+    }
+  }
+
   if(!results) {
     fprintf(stderr, "%s: Failed to load query results from %s\n", program, filename);
   }
@@ -276,12 +293,11 @@ load_query_results_from_file(rasqal_world* world, const char* filename,
 }
 
 
-static rasqal_query_results*
-execute_query(rasqal_world* world, const char* query_filename,
-              raptor_sequence* data_graphs, const char* query_language)
+static rasqal_query*
+prepare_query(rasqal_world* world, const char* query_filename,
+              const char* query_language)
 {
   rasqal_query* query = NULL;
-  rasqal_query_results* results = NULL;
   unsigned char* query_string = NULL;
   size_t query_len = 0;
   raptor_uri* query_base_uri = NULL;
@@ -321,34 +337,14 @@ execute_query(rasqal_world* world, const char* query_filename,
     goto tidy;
   }
 
-  /* Add data graphs if provided */
-  if(data_graphs) {
-    int i;
-    for(i = 0; i < raptor_sequence_size(data_graphs); i++) {
-      rasqal_data_graph* dg = (rasqal_data_graph*)raptor_sequence_get_at(data_graphs, i);
-      if(rasqal_query_add_data_graph(query, dg)) {
-        fprintf(stderr, "%s: Failed to add data graph\n", program);
-        goto tidy;
-      }
-    }
-  }
-
   /* Prepare query */
   if(rasqal_query_prepare(query, query_string, query_base_uri)) {
     fprintf(stderr, "%s: Failed to prepare query\n", program);
-    goto tidy;
-  }
-
-  /* Execute query */
-  results = rasqal_query_execute(query);
-  if(!results) {
-    fprintf(stderr, "%s: Failed to execute query\n", program);
-    goto tidy;
+    rasqal_free_query(query);
+    query = NULL;
   }
 
  tidy:
-  if(query)
-    rasqal_free_query(query);
   if(query_base_uri)
     raptor_free_uri(query_base_uri);
   if(free_query_base_uri_string && query_base_uri_string)
@@ -356,7 +352,7 @@ execute_query(rasqal_world* world, const char* query_filename,
   if(query_string)
     rasqal_free_memory(query_string);
 
-  return results;
+  return query;
 }
 
 
@@ -692,6 +688,7 @@ main(int argc, char *argv[])
 
   /* Command line options */
   char *query_filename = NULL;
+  rasqal_query *query = NULL;
   char *expected_filename = NULL;
   char *actual_filename = NULL;
   char *data_filename = NULL;
@@ -977,9 +974,24 @@ main(int argc, char *argv[])
       goto tidy;
     }
   } else if(query_filename) {
-    /* Execute query */
-    actual_results = execute_query(world, query_filename, data_graphs, query_language);
+    query = prepare_query(world, query_filename, query_language);
+    if(!query) {
+      rc = 2;
+      goto tidy;
+    }
+    if(data_graphs) {
+      int failed = rasqal_query_add_data_graphs(query, data_graphs);
+      data_graphs = NULL;
+      if(failed) {
+        fprintf(stderr, "%s: Failed to add data graphs\n", program);
+        rc = 2;
+        goto tidy;
+      }
+    }
+    /* This comparison consumes the query once, so ASK and LIMIT can stop early. */
+    actual_results = rasqal_query_execute(query);
     if(!actual_results) {
+      fprintf(stderr, "%s: Failed to execute query\n", program);
       rc = 2;
       goto tidy;
     }
@@ -1037,6 +1049,8 @@ main(int argc, char *argv[])
     rasqal_free_query_results_compare(compare);
   if(actual_results)
     rasqal_free_query_results(actual_results);
+  if(query)
+    rasqal_free_query(query);
   if(expected_results)
     rasqal_free_query_results(expected_results);
   if(data_graphs)
