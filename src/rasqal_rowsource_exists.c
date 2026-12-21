@@ -503,8 +503,8 @@ rasqal_evaluate_group_pattern_internal(rasqal_graph_pattern* gp,
 
     /* Mode-aware short-circuiting logic */
     if(mode == RASQAL_EXISTS_MODE_NOT_EXISTS) {
-      /* NOT EXISTS: can succeed immediately if any sub-pattern fails */
-      if(!sub_result) {
+      /* The child already returned true for a missing match. */
+      if(sub_result) {
         RASQAL_DEBUG2("NOT EXISTS: Group sub-pattern %d failed, group succeeds\n", i);
         return 1;
       }
@@ -552,6 +552,7 @@ rasqal_evaluate_union_pattern_internal(rasqal_graph_pattern* gp,
    */
   for(i = 0; i < num_patterns; i++) {
     int sub_result;
+    int matched;
 
     sub_gp = (rasqal_graph_pattern*)raptor_sequence_get_at(gp->graph_patterns, i);
     if(!sub_gp)
@@ -563,29 +564,16 @@ rasqal_evaluate_union_pattern_internal(rasqal_graph_pattern* gp,
     /* Recursive evaluation of sub-pattern */
     sub_result = rasqal_evaluate_exists_pattern_unified(sub_gp, econtext);
 
-    if(mode == RASQAL_EXISTS_MODE_NOT_EXISTS) {
-      if(!sub_result) {
-        /* NOT EXISTS: succeed immediately if any sub-pattern fails */
-        RASQAL_DEBUG2("NOT EXISTS UNION: sub-pattern %d failed, returning success\n", i + 1);
-        return 1;
-      }
-    } else {
-      if(sub_result) {
-        /* EXISTS: succeed immediately if any sub-pattern succeeds */
-        RASQAL_DEBUG2("EXISTS UNION: sub-pattern %d succeeded, returning success\n", i + 1);
-        return 1;
-      }
-    }
+    /* Recover the branch match before testing for early exit.
+     * The result returned to the caller already includes any negation. */
+    matched = sub_result;
+    if(mode == RASQAL_EXISTS_MODE_NOT_EXISTS)
+      matched = !sub_result;
+    if(matched)
+      return sub_result;
   }
 
-  /* All sub-patterns evaluated:
-   * - EXISTS mode: no sub-pattern matched, return failure
-   * - NOT EXISTS mode: all sub-patterns matched, return failure
-   */
-  RASQAL_DEBUG3("%s UNION: all sub-patterns %s, returning failure\n",
-                RASQAL_EXISTS_MODE_NAME(mode), 
-                (mode == RASQAL_EXISTS_MODE_NOT_EXISTS) ? "succeeded" : "failed");
-  return 0;
+  return mode == RASQAL_EXISTS_MODE_NOT_EXISTS;
 }
 
 static int
@@ -594,48 +582,27 @@ rasqal_evaluate_optional_pattern_internal(rasqal_graph_pattern* gp,
 {
   rasqal_exists_mode mode = econtext->mode;
   rasqal_graph_pattern* required_gp;
-  int required_result;
 
-  RASQAL_DEBUG2("OPTIONAL pattern internal: mode=%s\n", RASQAL_EXISTS_MODE_NAME(mode));
-
-  if(!gp->graph_patterns || raptor_sequence_size(gp->graph_patterns) < 2) {
-    RASQAL_DEBUG2("OPTIONAL pattern missing sub-patterns for %s\n", RASQAL_EXISTS_MODE_NAME(mode));
-    return (mode == RASQAL_EXISTS_MODE_NOT_EXISTS) ? 1 : 0; /* Invalid OPTIONAL: NOT EXISTS succeeds, EXISTS fails */
+  /* The parser puts the required pattern in the enclosing group.
+   * Its solution survives even when the optional child has no match. */
+  if(gp->graph_patterns && raptor_sequence_size(gp->graph_patterns) == 1) {
+    RASQAL_DEBUG2("%s unary OPTIONAL preserves the enclosing solution\n",
+                  RASQAL_EXISTS_MODE_NAME(mode));
+    return mode == RASQAL_EXISTS_MODE_EXISTS;
   }
 
-  /* OPTIONAL has required pattern + optional pattern (we only need required) */
-  required_gp = (rasqal_graph_pattern*)raptor_sequence_get_at(gp->graph_patterns, 0);
-
+  /* For a binary left join only the required side determines existence. */
+  required_gp = gp->graph_patterns ?
+    (rasqal_graph_pattern*)raptor_sequence_get_at(gp->graph_patterns, 0) : NULL;
   if(!required_gp) {
-    RASQAL_DEBUG2("OPTIONAL pattern missing required sub-pattern for %s\n", RASQAL_EXISTS_MODE_NAME(mode));
-    return (mode == RASQAL_EXISTS_MODE_NOT_EXISTS) ? 1 : 0;
+    RASQAL_DEBUG2("%s OPTIONAL has no required pattern\n",
+                  RASQAL_EXISTS_MODE_NAME(mode));
+    return mode == RASQAL_EXISTS_MODE_NOT_EXISTS;
   }
 
-  RASQAL_DEBUG2("Evaluating OPTIONAL required pattern for %s\n", RASQAL_EXISTS_MODE_NAME(mode));
-
-  /* Required pattern evaluation with mode-aware optimization */
-  required_result = rasqal_evaluate_exists_pattern_unified(required_gp, econtext);
-
-  if(mode == RASQAL_EXISTS_MODE_NOT_EXISTS) {
-    if(!required_result) {
-      /* NOT EXISTS: succeed immediately if required pattern fails */
-      RASQAL_DEBUG1("NOT EXISTS OPTIONAL: required pattern failed, returning success\n");
-      return 1;
-    }
-    /* Required pattern succeeded, continue evaluation - OPTIONAL never affects NOT EXISTS result
-     * since the optional part is optional and doesn't change the required pattern result */
-    RASQAL_DEBUG1("NOT EXISTS OPTIONAL: required pattern succeeded, returning failure\n");
-    return 0;
-  } else {
-    if(!required_result) {
-      /* EXISTS: fail if required pattern fails */
-      RASQAL_DEBUG1("EXISTS OPTIONAL: required pattern failed, returning failure\n");
-      return 0;
-    }
-    /* Required pattern succeeded, optional part doesn't affect EXISTS result */
-    RASQAL_DEBUG1("EXISTS OPTIONAL: required pattern succeeded, returning success\n");
-    return 1;
-  }
+  RASQAL_DEBUG2("%s binary OPTIONAL evaluates the required pattern\n",
+                RASQAL_EXISTS_MODE_NAME(mode));
+  return rasqal_evaluate_exists_pattern_unified(required_gp, econtext);
 }
 
 static int

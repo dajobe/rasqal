@@ -57,6 +57,14 @@ const regression_test tests_68[] = {
                ":a :q 2 FILTER NOT EXISTS { :a :r 3 }", ""),
   GRAPH_FILTER("Nested NOT EXISTS ignores the other graph",
                ":a :q 2 FILTER NOT EXISTS { :b :p 4 }", MATCH_A),
+  { "NOT EXISTS excludes a matching nested filter", GRAPH_PAIR_QUERY, NULL,
+    SELECT_QUERY("?s", "{ GRAPH :graph { ?s :p ?v FILTER NOT EXISTS { "
+                 ":a :q 2 FILTER EXISTS { :a :r 3 } } } }"),
+    "?s\n" },
+  { "NOT EXISTS keeps a row when the nested filter fails", GRAPH_PAIR_QUERY, NULL,
+    SELECT_QUERY("?s", "{ GRAPH :graph { ?s :p ?v FILTER NOT EXISTS { "
+                 ":a :q 2 FILTER EXISTS { :b :p 4 } } } }"),
+    "?s\n" MATCH_A },
   GRAPH_FILTER("Flat EXISTS in a named graph", ":a :q 2 . :a :r 3", MATCH_A),
   { "Nested EXISTS in the default graph", INLINE_QUERY, "graph-a.ttl",
     SELECT_QUERY("?s", "{ ?s :p ?v FILTER EXISTS { :a :q 2 "
@@ -64,5 +72,15 @@ const regression_test tests_68[] = {
     "?s\n" MATCH_A },
   GRAPH_FILTER("Nested EXISTS finds a matching UNION branch",
                "FILTER EXISTS { { :b :p 4 } UNION { :a :r 3 } }", MATCH_A),
+  GRAPH_FILTER("Nested NOT EXISTS rejects a matching UNION branch",
+               "FILTER NOT EXISTS { { :b :p 4 } UNION { :a :r 3 } }", ""),
+  GRAPH_FILTER("Nested NOT EXISTS accepts an unmatched UNION",
+               "FILTER NOT EXISTS { { :b :p 4 } UNION { :a :r 4 } }", MATCH_A),
+  GRAPH_FILTER("Nested EXISTS retains an unmatched OPTIONAL",
+               "FILTER EXISTS { :a :q 2 OPTIONAL { :b :p 4 } }", MATCH_A),
+  GRAPH_FILTER("Nested NOT EXISTS checks the required pattern",
+               "FILTER NOT EXISTS { :a :q 2 OPTIONAL { :a :r 3 } }", ""),
+  GRAPH_FILTER("An OPTIONAL match cannot replace a missing required triple",
+               "FILTER NOT EXISTS { :b :p 4 OPTIONAL { :a :r 3 } }", MATCH_A),
   TEST_END
 };
