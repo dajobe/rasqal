@@ -275,17 +275,19 @@ load_query_results_from_file(rasqal_world* world, const char* filename,
 
   raptor_free_iostream(result_iostr);
 
-  /* SPARQL XML uses the same format for SELECT and ASK results. */
+  /* SPARQL XML and JSON both encode SELECT and ASK results. */
   if(!results && error_count == previous_errors) {
     if(!format_name)
       format_name = rasqal_world_guess_query_results_format_name(world, NULL,
           NULL, NULL, 0, (const unsigned char*)filename);
     /* An unrecognized filename defaults to XML in the formatter. */
-    if(!format_name || !strcmp(format_name, "xml")) {
+    if(!format_name || !strcmp(format_name, "xml") ||
+       !strcmp(format_name, "srj")) {
       result_iostr = raptor_new_iostream_from_filename(raptor_world_ptr, filename);
       if(result_iostr) {
         results = rasqal_cmdline_read_results(world, raptor_world_ptr,
-            RASQAL_QUERY_RESULTS_BOOLEAN, result_iostr, filename, "xml");
+            RASQAL_QUERY_RESULTS_BOOLEAN, result_iostr, filename,
+            format_name ? format_name : "xml");
         raptor_free_iostream(result_iostr);
       }
     }

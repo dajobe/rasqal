@@ -2316,6 +2316,61 @@ test_empty_bindings(rasqal_world* world, const char* uri, const char* text)
 }
 
 
+#ifdef RASQAL_RESULT_FORMAT_SRJ
+static int
+test_srj_results(rasqal_world* world)
+{
+  const char* uri = "http://example.org/test.srj";
+  const char* empty = "{\"head\":{\"vars\":[\"v\"]},\"results\":{\"bindings\":[]}}";
+  const char* full =
+    "{\"results\":{\"bindings\":[{},"
+    "{\"v\":{\"value\":\"a\",\"type\":\"literal\"}}]},"
+    "\"head\":{\"vars\":[\"v\"]}}";
+  const char* boolean[] = {
+    "{\"head\":{},\"boolean\":false}",
+    "{\"boolean\":true,\"head\":{}}",
+    "{\"head\":{},\"boolean\":true"
+  };
+  raptor_uri* base = raptor_new_uri(world->raptor_world_ptr,
+                                   (const unsigned char*)uri);
+  rasqal_query_results* results;
+  rasqal_literal* value;
+  int failed;
+  int i;
+
+  if(!base)
+    return 1;
+  failed = test_empty_bindings(world, uri, empty);
+  results = rasqal_new_query_results_from_string(world,
+      RASQAL_QUERY_RESULTS_BINDINGS, base, full, 0);
+  if(!results || rasqal_query_results_finished(results) ||
+     rasqal_query_results_get_binding_value(results, 0) ||
+     rasqal_query_results_next(results))
+    failed = 1;
+  else {
+    value = rasqal_query_results_get_binding_value(results, 0);
+    if(!value || strcmp((const char*)rasqal_literal_as_string(value), "a") ||
+       !rasqal_query_results_next(results) ||
+       rasqal_query_results_get_count(results) != 2)
+      failed = 1;
+  }
+  if(results)
+    rasqal_free_query_results(results);
+  for(i = 0; i < 3; i++) {
+    results = rasqal_new_query_results_from_string(world,
+        RASQAL_QUERY_RESULTS_BOOLEAN, base, boolean[i], 0);
+    if(i == 2 ? results != NULL :
+       (!results || rasqal_query_results_get_boolean(results) != i))
+      failed = 1;
+    if(results)
+      rasqal_free_query_results(results);
+  }
+  raptor_free_uri(base);
+  return failed;
+}
+#endif
+
+
 static int
 test_xml_results(rasqal_world* world)
 {
@@ -2452,6 +2507,13 @@ main(int argc, char *argv[])
     fprintf(stderr, "%s: FAILED empty CSV/TSV results test\n", program);
     failures++;
   }
+
+#ifdef RASQAL_RESULT_FORMAT_SRJ
+  if(test_srj_results(world)) {
+    fprintf(stderr, "%s: FAILED SRJ results test\n", program);
+    failures++;
+  }
+#endif
 
   if(test_xml_results(world)) {
     fprintf(stderr, "%s: FAILED XML results test\n", program);

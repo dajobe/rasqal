@@ -183,6 +183,37 @@ class TestCompareQuery(CommandLineTest):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertTrue(result.stdout)
 
+    def test_srj_results(self):
+        help_text = subprocess.check_output([self.tool, "-h"], text=True)
+        if "srj" not in help_text.split():
+            self.skipTest("SRJ reader is disabled")
+        empty = '{"head":{"vars":["v"]},"results":{"bindings":[]}}'
+        full = empty.replace('[]', '[{"v":{"type":"literal","value":"a"}}]')
+        ask = '{"head":{},"boolean":true}'
+        with tempfile.TemporaryDirectory() as directory:
+            expected = Path(directory) / "expected.srj"
+            actual = Path(directory) / "actual.srj"
+            for flags in ([], ["-R", "srj"]):
+                for left, right, status in (
+                    (full, full, 0), (empty, empty, 0), (full, empty, 1),
+                    (full, full.replace('"a"', '"b"'), 1),
+                    (ask, ask, 0), (ask, ask.replace("true", "false"), 1),
+                    (empty, empty.replace("[]", "[{}]"), 1),
+                    (empty, empty[:-1], 2), (full, full + " " * 2048 + "x", 2),
+                    (ask, ask[:-1], 2), (ask, ask + " " * 2048 + "x", 2),
+                    (empty, '{"head":{},"results":{}}', 2),
+                    (ask, '{"head":{},"boolean":"false"}', 2),
+                    (ask, full[:-1] + ',"boolean":true}', 2),
+                ):
+                    with self.subTest(flags=flags, right=right[:120], status=status):
+                        expected.write_text(left)
+                        actual.write_text(right)
+                        result = subprocess.run(
+                            [self.tool, *flags, "-e", expected, "-a", actual],
+                            capture_output=True, text=True,
+                        )
+                        self.assertEqual(result.returncode, status, result.stderr)
+
     def test_header_only_bindings(self):
         with tempfile.TemporaryDirectory() as directory:
             for ext, header, other, invalid in (
