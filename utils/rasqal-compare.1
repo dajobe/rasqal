@@ -4,7 +4,7 @@
 .\"
 .\" Copyright (C) 2025 David Beckett - http://www.dajobe.org/
 .\"
-.TH rasqal-compare 1 "2025-07-27"
+.TH rasqal-compare 1 "2026-12-21"
 .\" Please adjust this date whenever revising the manpage.
 .SH NAME
 rasqal-compare \- Rasqal SPARQL Query Results Comparison Utility
@@ -22,15 +22,8 @@ rasqal-compare \- Rasqal SPARQL Query Results Comparison Utility
 .IR "QUERY"
 .B -e
 .IR "EXPECTED"
-.RI "[DATA-FILES]"
-.br
-.B rasqal-compare
-.RB [ OPTIONS ]
-.B -q
-.IR "QUERY"
-.B -a
-.IR "ACTUAL"
-.RI "[DATA-FILES]"
+.RB [ \-d " DATA" ]
+.RB [ \-G " GRAPH" ]
 .SH DESCRIPTION
 The
 .B rasqal-compare
@@ -47,7 +40,7 @@ getopt_long function.  Otherwise only the short options are available.
 .B \-q, \-\-query FILE
 Execute SPARQL query from
 .I FILE
-and compare results against expected or actual file.
+and compare results against the expected file.
 .TP
 .B \-e, \-\-expected FILE
 Expected results file to compare against.
@@ -58,14 +51,18 @@ Actual results file to compare against (if not executing query).
 .B \-d, \-\-data FILE
 RDF data file for query execution.
 .TP
+.B \-s, \-\-source FILE
+Alias for \-d.
+.TP
 .B \-G, \-\-named-graph FILE
 Named graph file for query execution.
 .TP
 .B \-F, \-\-format FORMAT
-Data source format (default: auto-detect).
+Set the RDF parser for data supplied with \-d, \-s or \-G.
+Requires a query and a data source. The default is automatic detection.
 .TP
 .B \-R, \-\-results-input-format FORMAT
-Input results format (default: auto-detect).
+Set the input format for both \-e and \-a. The default is automatic detection.
 .SH COMPARISON OPTIONS
 .TP
 .B \-o, \-\-order-sensitive
@@ -85,9 +82,6 @@ Blank nodes match based on structural similarity
 .B \-m, \-\-max-differences N
 Maximum number of differences to report (default: 10).
 .TP
-.B \-i, \-\-ignore-case
-Ignore case in string comparisons.
-.TP
 .B \-t, \-\-timeout SECONDS
 Maximum search time for graph comparison (default: 30).
 .TP
@@ -104,8 +98,8 @@ Output JSON diff format with structured difference data.
 .B \-x, \-\-xml
 Output XML diff format with structured difference data.
 .TP
-.B \-\-format FORMAT
-Output format: readable (default), json, xml, unified, debug.
+.B \-k, \-\-debug
+Output detailed comparison diagnostics.
 .TP
 .B \-c, \-\-context LINES
 Number of context lines in diff (default: 3).
@@ -127,6 +121,8 @@ For variable bindings and boolean results:
 .RS
 .IP "xml"
 SPARQL XML Query Results (default)
+.IP "srj"
+SPARQL JSON Query Results (when built with YAJL)
 .IP "csv"
 Comma Separated Values (CSV)
 
@@ -138,7 +134,7 @@ Turtle Query Results
 RDF/XML Query Results
 .RE
 .PP
-For RDF graph results:
+For RDF data sources:
 .RS
 .IP "rdfxml"
 RDF/XML (default)
@@ -200,21 +196,21 @@ Compare two result files with order-sensitive comparison.
 .LP
 Compare results using structural blank node matching.
 .IP
-.B rasqal-compare -e expected.csv -a actual.csv -i -n
+.B rasqal-compare -R csv -e expected.txt -a actual.txt
 .LP
-Compare CSV results with case-insensitive and whitespace-normalized string comparison.
+Read both result files as CSV regardless of the filename extension.
 .IP
 .B rasqal-compare -e expected.xml -a actual.xml -u -c 5
 .LP
 Compare results and output unified diff format with 5 context lines.
 .IP
-.B rasqal-compare -e expected.xml -a actual.xml --format json
+.B rasqal-compare -e expected.xml -a actual.xml -j
 .LP
 Compare results and output structured JSON format with detailed difference information.
 .IP
-.B rasqal-compare -e expected.xml -a actual.xml --format debug
+.B rasqal-compare -e expected.xml -a actual.xml -k
 .LP
-Compare results and output debug format with comprehensive difference details.
+Compare results and print detailed diagnostics.
 .SH "CONFORMING TO"
 \fISPARQL 1.1 Query Language\fR,
 Steve Harris and Andy Seaborne (eds),

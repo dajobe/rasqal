@@ -87,16 +87,22 @@ rasqal-compare -q QUERY_FILE -e EXPECTED_FILE -d DATA_FILE
                         <option>-d, --data FILE</option> - RDF data file for query execution</para>
                 </listitem>
                 <listitem>
+                    <para><option>-s, --source FILE</option> - Alias for <option>-d</option></para>
+                </listitem>
+                <listitem>
                     <para>
                         <option>-G, --named-graph FILE</option> - Named graph file for query execution</para>
                 </listitem>
                 <listitem>
                     <para>
-                        <option>-F, --format FORMAT</option> - Data source format (default: auto-detect)</para>
+                        <option>-F, --format FORMAT</option> - RDF input format for
+                        <option>-d</option>, <option>-s</option> and <option>-G</option>.
+                        Requires a query and a data source.</para>
                 </listitem>
                 <listitem>
                     <para>
-                        <option>-R, --results-input-format FORMAT</option> - Input results format (default: auto-detect)</para>
+                        <option>-R, --results-input-format FORMAT</option> - Result
+                        file format for <option>-e</option> and <option>-a</option>.</para>
                 </listitem>
             </itemizedlist>
 
@@ -141,10 +147,6 @@ rasqal-compare -q QUERY_FILE -e EXPECTED_FILE -d DATA_FILE
                 <listitem>
                     <para>
                         <option>-S, --signature-threshold N</option> - Signature complexity threshold (default: 1000)</para>
-                </listitem>
-                <listitem>
-                    <para>
-                        <option>-i, --ignore-case</option> - Ignore case in string comparisons</para>
                 </listitem>
             </itemizedlist>
 
@@ -219,6 +221,10 @@ rasqal-compare -q QUERY_FILE -e EXPECTED_FILE -d DATA_FILE
                         <literal>xml</literal> - SPARQL XML Query Results (default)</para>
                 </listitem>
                 <listitem>
+                    <para><literal>srj</literal> - SPARQL JSON Query Results
+                    (when built with YAJL)</para>
+                </listitem>
+                <listitem>
                     <para>
                         <literal>csv</literal> - Comma Separated Values</para>
                 </listitem>
@@ -243,9 +249,9 @@ rasqal-compare -q QUERY_FILE -e EXPECTED_FILE -d DATA_FILE
         </section>
 
         <section id="rasqal-compare-graph-formats">
-            <title>RDF Graph Results</title>
+            <title>RDF Data Sources</title>
 
-            <para>For RDF graph results, rasqal-compare supports:</para>
+            <para>For RDF data sources, rasqal-compare supports:</para>
             <itemizedlist>
                 <listitem>
                     <para>
@@ -367,7 +373,7 @@ rasqal-compare -e expected.xml -a actual.xml -S 2000 -t 60
 roqet -q query.rq -d data.ttl -r xml > expected.xml
 
 # Generate actual results
-roqet -q query.rq -d data.ttl -r xml > actual.xml
+roqet -q -D data.ttl -r xml query.rq > actual.xml
 
 # Compare them
 rasqal-compare -e expected.xml -a actual.xml

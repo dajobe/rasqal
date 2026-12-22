@@ -77,7 +77,7 @@ static char *program = NULL;
 #define HELP_PAD "\n      "
 #endif
 
-#define GETOPT_STRING "a:b:c:d:e:F:G:hi:jl:km:oq:R:s:t:uvVw:xS:"
+#define GETOPT_STRING "a:b:c:d:e:F:G:hjkm:oq:R:s:t:uvVw:xS:"
 
 #ifdef HAVE_GETOPT_LONG
 
@@ -92,7 +92,6 @@ static struct option long_options[] =
   {"format", 1, 0, 'F'},
   {"named-graph", 1, 0, 'G'},
   {"help", 0, 0, 'h'},
-  {"input-format", 1, 0, 'i'},
   {"json", 0, 0, 'j'},
   {"max-differences", 1, 0, 'm'},
   {"order-sensitive", 0, 0, 'o'},
@@ -153,8 +152,7 @@ print_help(rasqal_world* world, raptor_world* raptor_world_ptr)
   puts(title_string); puts(rasqal_version_string); putchar('\n');
   puts("Compare SPARQL query results for equality.");
   printf("Usage: %s [OPTIONS] -e EXPECTED -a ACTUAL\n", program);
-  printf("       %s [OPTIONS] -q QUERY -e EXPECTED [DATA-FILES]\n", program);
-  printf("       %s [OPTIONS] -q QUERY -a ACTUAL [DATA-FILES]\n\n", program);
+  printf("       %s [OPTIONS] -q QUERY -e EXPECTED [-d DATA] [-G GRAPH]\n\n", program);
 
   fputs(rasqal_copyright_string, stdout);
   fputs("\nLicense: ", stdout);
@@ -169,9 +167,10 @@ print_help(rasqal_world* world, raptor_world* raptor_world_ptr)
   puts(HELP_TEXT("e", "expected FILE   ", "Expected results file"));
   puts(HELP_TEXT("a", "actual FILE     ", "Actual results file (if not executing query)"));
   puts(HELP_TEXT("d", "data FILE       ", "RDF data file for query execution"));
+  puts(HELP_TEXT("s", "source FILE     ", "Alias for -d"));
   puts(HELP_TEXT("G", "named-graph FILE", "Named graph file for query execution"));
-  puts(HELP_TEXT("F", "format FORMAT   ", "Data source format (default: auto-detect)"));
-  puts(HELP_TEXT("R", "results-input-format FORMAT", HELP_PAD "Input results format (default: auto-detect)"));
+  puts(HELP_TEXT("F", "format FORMAT   ", "RDF input format for -d, -s and -G"));
+  puts(HELP_TEXT("R", "results-input-format FORMAT", HELP_PAD "Result file format for -e and -a"));
 
   puts("\nComparison options:");
   puts(HELP_TEXT("o", "order-sensitive ", "Results must be in same order to be equal"));
@@ -216,7 +215,7 @@ print_help(rasqal_world* world, raptor_world* raptor_world_ptr)
     }
   }
 
-  puts("    For RDF graph results:");
+  puts("    For RDF data sources:");
   for(i = 0; 1; i++) {
     const raptor_syntax_description *desc;
     desc = raptor_world_get_parser_description(raptor_world_ptr, i);
@@ -779,6 +778,7 @@ main(int argc, char *argv[])
         break;
 
       case 'd':
+      case 's':
         if(optarg) {
           data_filename = optarg;
         }
@@ -791,9 +791,12 @@ main(int argc, char *argv[])
         break;
 
       case 'F':
-        if(optarg) {
-          data_format_name = optarg;
+        if(!raptor_world_is_parser_name(raptor_world_ptr, optarg)) {
+          fprintf(stderr, "%s: Unknown RDF input format '%s'\n", program, optarg);
+          usage = 1;
+          break;
         }
+        data_format_name = optarg;
         break;
 
       case 'G':
@@ -806,13 +809,9 @@ main(int argc, char *argv[])
         help = 1;
         break;
 
-
-
       case 'j':
         diff_format = (const char*)"json";
         break;
-
-
 
       case 'm':
         if(optarg) {
@@ -821,8 +820,6 @@ main(int argc, char *argv[])
             options.max_differences = 10;
         }
         break;
-
-
 
       case 'o':
         options.order_sensitive = 1;
@@ -835,16 +832,14 @@ main(int argc, char *argv[])
         break;
 
       case 'R':
-        if(optarg) {
-          results_format_name = optarg;
+        if(!rasqal_query_results_formats_check2(world, optarg, NULL, NULL,
+                               RASQAL_QUERY_RESULTS_FORMAT_FLAG_READER)) {
+          fprintf(stderr, "%s: Unknown results input format '%s'\n",
+                  program, optarg);
+          usage = 1;
+          break;
         }
-        break;
-
-      case 's':
-      case 'D':
-        if(optarg) {
-          data_filename = optarg;
-        }
+        results_format_name = optarg;
         break;
 
       case 't':
@@ -906,6 +901,16 @@ main(int argc, char *argv[])
   }
 
   if(!help && !usage) {
+    if(optind < argc) {
+      fprintf(stderr, "%s: Unexpected argument '%s'\n", program, argv[optind]);
+      usage = 1;
+    }
+    if(data_format_name && (!query_filename ||
+                            (!data_filename && !named_graph_filename))) {
+      fprintf(stderr, "%s: -F requires a query and an RDF data source\n", program);
+      usage = 1;
+    }
+
     /* Validate required arguments */
     if(!expected_filename) {
       fprintf(stderr, "%s: Expected results file (-e) is required\n", program);

@@ -537,7 +537,7 @@ rasqal-compare -e expected.xml -a actual.xml -x
 rasqal-compare -e expected.xml -a actual.xml -u
 
 # Debug format with detailed information
-rasqal-compare -e expected.xml -a actual.xml --format debug
+rasqal-compare -e expected.xml -a actual.xml -k
       </programlisting>
 
       <para>The utility supports various input formats and comparison options:</para>
@@ -549,8 +549,10 @@ rasqal-compare -e expected.xml -a actual.xml \
   --order-sensitive \
   --max-differences 5
 
-# Compare different input formats
-rasqal-compare -R xml -e expected.xml -a actual.ttl
+# Select the RDF data format and the expected result format
+rasqal-compare -q query.rq -d data.ttl -F turtle -e expected.xml -R xml
+
+# Read both result files as SPARQL JSON
 rasqal-compare -R srj -e expected.srj -a actual.srj
       </programlisting>
 

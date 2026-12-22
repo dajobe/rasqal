@@ -237,6 +237,69 @@ class TestCompareQuery(CommandLineTest):
                         )
                         self.assertEqual(result.returncode, status, result.stderr)
 
+    def test_unsupported_options(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "results.csv"
+            path.write_bytes(b"v\r\na\r\n")
+            for flags in (["-i", "unused"], ["--input-format", "unused"],
+                          ["-l", "unused"], ["--ignore-case"], ["-n"],
+                          ["-F", "turtle"], ["unexpected"]):
+                with self.subTest(flags=flags):
+                    result = subprocess.run(
+                        [self.tool, "-e", path, "-a", path, *flags],
+                        capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("for more information", result.stderr)
+
+    def test_input_formats(self):
+        help_text = subprocess.check_output([self.tool, "-h"], text=True)
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory) / "data.nt"
+            data.write_text('@prefix x: <urn:> . x:s x:p "a" .\n')
+            query = Path(directory) / "query.rq"
+            query.write_text("SELECT ?v WHERE { ?s <urn:p> ?v }")
+            expected = Path(directory) / "results.srx"
+            expected.write_bytes(b"v\r\na\r\n")
+            forms = [("-F", "-d", "-R"), ("-F", "-s", "-R")]
+            if "--format" in help_text:
+                forms.append(("--format", "--source", "--results-input-format"))
+            for data_option, source, results_option in forms:
+                for rdf, bindings, status in (
+                    ("turtle", "csv", 0), ("ntriples", "csv", 2),
+                    ("turtle", "xml", 2), ("invalid", "csv", 2),
+                    ("turtle", "invalid", 2),
+                ):
+                    with self.subTest(option=data_option, rdf=rdf, bindings=bindings):
+                        result = subprocess.run(
+                            [self.tool, data_option, rdf, results_option, bindings,
+                             "-q", query, source, data, "-e", expected],
+                            capture_output=True, text=True,
+                        )
+                        self.assertEqual(result.returncode, status, result.stderr)
+
+    def test_diff_formats(self):
+        help_text = subprocess.check_output([self.tool, "-h"], text=True)
+        with tempfile.TemporaryDirectory() as directory:
+            expected = Path(directory) / "expected.csv"
+            actual = Path(directory) / "actual.csv"
+            expected.write_bytes(b"v\r\na\r\n")
+            actual.write_bytes(b"v\r\nb\r\n")
+            for option, marker in (
+                ("-j", '"equal": false'), ("--json", '"equal": false'),
+                ("-k", "comparison result: different"),
+                ("--debug", "comparison result: different"),
+            ):
+                if option.startswith("--") and option not in help_text:
+                    continue
+                with self.subTest(option=option):
+                    result = subprocess.run(
+                        [self.tool, option, "-e", expected, "-a", actual],
+                        capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertIn(marker, result.stdout)
+
     def test_order_sensitive(self):
         xml = (
             '<sparql xmlns="http://www.w3.org/2005/sparql-results#">'
