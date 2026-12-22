@@ -168,10 +168,8 @@ nodist_librasqal_la_SOURCES =
 if MAINTAINER_MODE
 nodist_librasqal_la_SOURCES += git-version.h
 
-# rasqal_algebra.c is the first source file so this ensures
-# git-version.h is created before it and before the actual file
-# dependencies are calculated as a side-effect of compilation
-rasqal_algebra.c: git-version.h
+# Generate the header before the first compile records its dependencies.
+rasqal_general.lo: git-version.h
 endif
 
 librasqal_la_LDFLAGS = -version-info @RASQAL_LIBTOOL_VERSION@
