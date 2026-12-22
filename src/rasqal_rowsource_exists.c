@@ -102,7 +102,7 @@ static const char* rasqal_exists_mode_names[2] = {
 static int rasqal_evaluate_exists_pattern_unified(rasqal_graph_pattern* gp, const rasqal_exists_evaluation_context* econtext);
 
 /* Pattern-specific internal handlers */
-static int rasqal_evaluate_basic_pattern_internal(rasqal_graph_pattern* gp, const rasqal_exists_evaluation_context* econtext);
+static int rasqal_exists_match_triples(rasqal_graph_pattern* gp, const rasqal_exists_evaluation_context* econtext);
 static int rasqal_evaluate_group_pattern_internal(rasqal_graph_pattern* gp, const rasqal_exists_evaluation_context* econtext);
 static int rasqal_evaluate_union_pattern_internal(rasqal_graph_pattern* gp, const rasqal_exists_evaluation_context* econtext);
 static int rasqal_evaluate_optional_pattern_internal(rasqal_graph_pattern* gp, const rasqal_exists_evaluation_context* econtext);
@@ -178,7 +178,7 @@ rasqal_evaluate_exists_pattern_unified(rasqal_graph_pattern* gp,
   /* Dispatch to appropriate pattern handler based on pattern type */
   switch(gp->op) {
     case RASQAL_GRAPH_PATTERN_OPERATOR_BASIC:
-      result = rasqal_evaluate_basic_pattern_internal(gp, econtext);
+      result = rasqal_exists_match_triples(gp, econtext);
       break;
 
     case RASQAL_GRAPH_PATTERN_OPERATOR_GROUP:
@@ -261,205 +261,71 @@ rasqal_evaluate_exists_pattern_unified(rasqal_graph_pattern* gp,
 }
 
 
-/*
- * rasqal_evaluate_basic_pattern_internal:
- * @gp: BASIC graph pattern containing triple patterns
- * @econtext: Borrowed inputs and evaluation mode for this pattern
- *
- * INTERNAL - Unified evaluation for BASIC patterns supporting both EXISTS and NOT EXISTS.
- *
- * This function implements conjunctive evaluation for multi-triple
- * patterns with optimizations for both EXISTS (fail-fast) and NOT
- * EXISTS (succeed-fast) semantics.
- *
- * Return value: 1 if pattern matches mode criteria, 0 otherwise
- */
+/* Evaluate a conjunction against one solution mapping. Instantiating
+ * the outer variables leaves only local variables for the triples
+ * rowsource to bind and join. */
 static int
-rasqal_evaluate_basic_pattern_internal(rasqal_graph_pattern* gp,
-                                       const rasqal_exists_evaluation_context* econtext)
+rasqal_exists_match_triples(rasqal_graph_pattern* gp,
+                            const rasqal_exists_evaluation_context* econtext)
 {
-  rasqal_triples_source* triples_source = econtext->triples_source;
   rasqal_query* query = econtext->query;
-  rasqal_row* outer_row = econtext->outer_row;
-  rasqal_literal* origin = econtext->graph_origin;
-  rasqal_exists_mode mode = econtext->mode;
+  raptor_sequence* triples;
+  rasqal_rowsource* rs;
+  int count = gp->graph_patterns ? raptor_sequence_size(gp->graph_patterns) : 1;
+  int matched = 0;
   int i;
-  rasqal_triple* triple;
-  int has_variable_pattern = 0;
-  int num_triples = rasqal_graph_pattern_get_triple_count(gp);
 
-  if(!gp->triples)
-    /* Empty pattern handling based on mode */
-    return (mode == RASQAL_EXISTS_MODE_NOT_EXISTS) ? 1 : 0;
+  triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
+                                NULL);
+  if(!triples)
+    return 0;
 
-  RASQAL_DEBUG4("Basic pattern internal: mode=%s, triples=%d, origin=%s\n",
-                RASQAL_EXISTS_MODE_NAME(mode), num_triples,
-                origin ? "provided" : "NULL");
+  /* Substitute the outer solution before joining. A variable with no
+   * outer binding stays in the pattern so the match can bind it. */
+  for(i = 0; i < count; i++) {
+    rasqal_graph_pattern* part = gp->graph_patterns ?
+        rasqal_graph_pattern_get_sub_graph_pattern(gp, i) : gp;
+    int j;
 
-  /* Phase 1: Check for ground triples first (optimization) */
-  for(i = 0; i < num_triples; i++) {
-    triple = rasqal_graph_pattern_get_triple(gp, i);
-    if(!triple)
-      continue;
-
-    /* Check if this is a ground triple (no variables) */
-    if(triple->subject && triple->subject->type != RASQAL_LITERAL_VARIABLE &&
-       triple->predicate && triple->predicate->type != RASQAL_LITERAL_VARIABLE &&
-       triple->object && triple->object->type != RASQAL_LITERAL_VARIABLE) {
-
-      /* Handle ground triple based on origin context */
-      int ground_exists = 0;
-      if(origin) {
-        /* Ground triple with graph context */
-        rasqal_triple* context_triple = rasqal_new_triple(
-          rasqal_new_literal_from_literal(triple->subject),
-          rasqal_new_literal_from_literal(triple->predicate),
-          rasqal_new_literal_from_literal(triple->object)
-        );
-        
-        if(context_triple) {
-          context_triple->origin = rasqal_new_literal_from_literal(origin);
-          
-          if(triples_source->triple_present)
-            ground_exists = triples_source->triple_present(triples_source,
-                                                          triples_source->user_data,
-                                                          context_triple);
-          rasqal_free_triple(context_triple);
-        }
-      } else {
-        /* Ground triple without graph context */
-        if(triples_source->triple_present)
-          ground_exists = triples_source->triple_present(triples_source,
-                                                        triples_source->user_data,
-                                                        triple);
-      }
-
-      RASQAL_DEBUG3("Ground triple %d exists: %d\n", i, ground_exists);
-
-      /* Apply mode-specific logic for ground triples */
-      if(mode == RASQAL_EXISTS_MODE_NOT_EXISTS) {
-        /* NOT EXISTS: if any ground triple fails to exist, we can
-         * succeed immediately */
-        if(!ground_exists) {
-          RASQAL_DEBUG2("NOT EXISTS: ground triple %d not found, pattern succeeds\n", i);
-          return 1;
-        }
-      } else {
-        /* EXISTS: if any ground triple fails to exist, pattern fails */
-        if(!ground_exists) {
-          RASQAL_DEBUG2("EXISTS: ground triple %d not found, pattern fails\n", i);
-          return 0;
-        }
-      }
-    } else {
-      has_variable_pattern = 1;
+    for(j = 0; j < rasqal_graph_pattern_get_triple_count(part); j++) {
+      rasqal_triple* t = rasqal_graph_pattern_get_triple(part, j);
+      rasqal_triple* inst = rasqal_instantiate_triple_with_bindings(t,
+          econtext->outer_row, econtext->graph_origin);
+      if(!inst || raptor_sequence_push(triples, inst))
+        goto done;
     }
   }
 
-  /* Phase 2: Check variable patterns with substitution and
-   * mode-aware optimization */
-  if(has_variable_pattern) {
-    /* For NOT EXISTS, we need to find a complete solution that satisfies
-     * ALL triples together, not check each triple individually */
-    if(mode == RASQAL_EXISTS_MODE_NOT_EXISTS) {
-      /* Create instantiated triples with outer row bindings applied */
-      raptor_sequence* inst_triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple, NULL);
-      rasqal_rowsource* temp_rowsource;
-      rasqal_triple* inst_triple;
-      int has_complete_solution = 0;
-      
-      if(inst_triples) {
-        /* Apply outer row bindings to each triple in the pattern */
-        for(i = 0; i < num_triples; i++) {
-          triple = rasqal_graph_pattern_get_triple(gp, i);
-          if(triple) {
-            /* Instantiate triple with current bindings */
-            inst_triple = rasqal_instantiate_triple_with_bindings(triple, outer_row, origin);
-            if(inst_triple) {
-              raptor_sequence_push(inst_triples, inst_triple);
-            }
-          }
-        }
-        
-        /* Create a temporary rowsource with the instantiated triples */
-        temp_rowsource = rasqal_new_triples_rowsource(query->world, query, triples_source, inst_triples, 0, raptor_sequence_size(inst_triples) - 1);
-        if(temp_rowsource) {
-          /* Check if there are any solutions */
-          rasqal_row* temp_row = rasqal_rowsource_read_row(temp_rowsource);
-          has_complete_solution = (temp_row != NULL);
-          if(temp_row) {
-            rasqal_free_row(temp_row);
-          }
-          rasqal_free_rowsource(temp_rowsource);
-        }
-        
-        raptor_free_sequence(inst_triples);
-      }
-      
-      RASQAL_DEBUG2("NOT EXISTS: Complete solution found: %d\n", has_complete_solution);
-      
-      /* NOT EXISTS succeeds if no complete solution exists */
-      return !has_complete_solution;
-    } else {
-      /* EXISTS mode: check each triple individually (existing logic) */
-      rasqal_triple* inst_triple;
-      int triple_exists;
+  /* A single triple needs only an existence check. */
+  if(raptor_sequence_size(triples) == 1) {
+    rasqal_triple* t = (rasqal_triple*)raptor_sequence_get_at(triples, 0);
+    matched = rasqal_check_triple_exists_in_data(t, econtext->triples_source,
+                                                query);
+  } else if(raptor_sequence_size(triples)) {
+    rasqal_row* row;
 
-      for(i = 0; i < num_triples; i++) {
-        triple = rasqal_graph_pattern_get_triple(gp, i);
-        if(!triple)
-          continue;
+    /* Match all triples together. For example, ?x :q ?n and ?n :p ?y
+     * must agree on ?n even if each triple has a match on its own. */
+    rs = rasqal_new_triples_rowsource(query->world, query,
+        econtext->triples_source, triples, 0, raptor_sequence_size(triples) - 1);
+    if(!rs)
+      goto done;
 
-        /* Skip ground triples already checked in Phase 1 */
-        if(triple->subject && triple->subject->type != RASQAL_LITERAL_VARIABLE &&
-           triple->predicate && triple->predicate->type != RASQAL_LITERAL_VARIABLE &&
-           triple->object && triple->object->type != RASQAL_LITERAL_VARIABLE) {
-          continue;
-        }
-
-        /* Instantiate triple with current bindings and optional graph context */
-        inst_triple = rasqal_instantiate_triple_with_bindings(triple, outer_row,
-                                                              origin);
-        if(!inst_triple) {
-          /* Failed instantiation handling based on mode */
-          return 0;
-        }
-
-#ifdef RASQAL_DEBUG
-        if(rasqal_get_debug_level() >= 2) {
-          RASQAL_DEBUG3("%s: Instantiated triple %d: ", RASQAL_EXISTS_MODE_NAME(mode), i);
-          rasqal_triple_print(inst_triple, RASQAL_DEBUG_FH);
-          fprintf(RASQAL_DEBUG_FH, "\n");
-        }
-#endif
-
-        /* Check if instantiated triple exists */
-        triple_exists = rasqal_check_triple_exists_in_data(inst_triple, triples_source, query);
-
-        RASQAL_DEBUG4("%s: Triple %d exists result: %d\n",
-                      mode == RASQAL_EXISTS_MODE_EXISTS ? "EXISTS" : "NOT EXISTS",
-                      i, triple_exists);
-
-        rasqal_free_triple(inst_triple);
-
-        /* EXISTS: must fail immediately if any triple doesn't exist */
-        if(!triple_exists) {
-          RASQAL_DEBUG2("EXISTS: triple %d not found, pattern fails\n", i);
-          return 0;
-        }
-      }
+    /* One complete solution proves EXISTS. Leave later matches unread. */
+    row = rasqal_rowsource_read_row(rs);
+    if(row) {
+      matched = 1;
+      rasqal_free_row(row);
     }
-  }
+    rasqal_free_rowsource(rs);
+  } else
+    /* An empty group has one solution with no bindings. */
+    matched = 1;
 
-  /* All patterns processed without early termination */
-  if(mode == RASQAL_EXISTS_MODE_EXISTS) {
-    /* EXISTS: all triples existed, so pattern succeeds */
-    RASQAL_DEBUG1("EXISTS: all triples found, pattern succeeds\n");
-    return 1;
-  }
-  
-  /* NOT EXISTS case is handled above with complete solution checking */
-  return 0;
+  done:
+  raptor_free_sequence(triples);
+  /* NOT EXISTS negates the result of the whole join. */
+  return econtext->mode == RASQAL_EXISTS_MODE_NOT_EXISTS ? !matched : matched;
 }
 
 
@@ -486,6 +352,15 @@ rasqal_evaluate_group_pattern_internal(rasqal_graph_pattern* gp,
 
   RASQAL_DEBUG3("Group pattern internal: mode=%s, sub-patterns=%d\n",
                 RASQAL_EXISTS_MODE_NAME(mode), num_patterns);
+
+  /* Adjacent basic patterns can share inner variables. */
+  for(i = 0; i < num_patterns; i++) {
+    sub_gp = rasqal_graph_pattern_get_sub_graph_pattern(gp, i);
+    if(!sub_gp || sub_gp->op != RASQAL_GRAPH_PATTERN_OPERATOR_BASIC)
+      break;
+  }
+  if(i == num_patterns)
+    return rasqal_exists_match_triples(gp, econtext);
 
   /* Mode-aware GROUP evaluation with optimized short-circuiting */
   for(i = 0; i < num_patterns; i++) {
