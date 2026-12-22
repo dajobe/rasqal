@@ -22,6 +22,7 @@ complete terms and further detail along with the license texts for
 the licenses in COPYING.LIB, COPYING and LICENSE-2.0.txt respectively.
 """
 
+import os
 import subprocess
 import tempfile
 import unittest
@@ -37,11 +38,28 @@ sys.path.append(str(Path(__file__).parent.parent.parent))
 from test_base import SparqlTestFrameworkTestBase
 
 
-class TestCompareQuery(unittest.TestCase):
+class CommandLineTest(unittest.TestCase):
     def setUp(self):
-        self.tool = Path(__file__).resolve().parents[3] / "utils" / "rasqal-compare"
+        builddir = os.environ.get("RASQAL_TOP_BUILDDIR")
+        if builddir:
+            root = Path(builddir)
+        else:
+            root = Path(__file__).resolve().parents[3]
+            cwd = Path.cwd()
+            for parent in (cwd, *cwd.parents):
+                if (parent / "src" / "rasqal.h").is_file():
+                    root = parent
+                    break
+        self.tool = root / "utils" / self.tool_name
         if not self.tool.is_file():
-            self.skipTest("rasqal-compare is not built in the source tree")
+            self.fail(
+                f"Missing {self.tool}. Build the utilities or set "
+                "RASQAL_TOP_BUILDDIR to the build root."
+            )
+
+
+class TestCompareQuery(CommandLineTest):
+    tool_name = "rasqal-compare"
 
     def test_order_sensitive(self):
         xml = (

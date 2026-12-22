@@ -379,8 +379,16 @@ make check-framework-unit
 # Quick test run (less verbose)
 make check-framework-unit-quick
 
-# Run with Python directly
-PYTHONPATH=../../..:$PYTHONPATH python3 -m unittest discover -s . -p "test_*.py" -v
+```
+
+For direct Python runs, build the utilities first. Run the following from the
+build root. For an in-tree build, set `srcdir=$PWD` instead.
+
+```bash
+srcdir=/absolute/path/to/rasqal/source
+RASQAL_TOP_BUILDDIR="$PWD" PYTHONPATH="$srcdir/tests:$srcdir:$PYTHONPATH" \
+  python3 -m unittest discover -s "$srcdir/tests/sparql_test_framework/tests" \
+  -p "test_*.py" -v
 ```
 
 #### Running Legacy Unit Tests

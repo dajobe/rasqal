@@ -57,14 +57,17 @@ EXTRA_DIST = \
 	$(TOOL_TESTS)
 
 # Test execution targets
+TEST_ENV = RASQAL_TOP_BUILDDIR="$(abs_top_builddir)" \
+	PYTHONPATH="$(top_srcdir)/tests:$(srcdir)/../../..:$$PYTHONPATH"
+
 check-framework-unit: $(EXTRA_DIST)
 	@echo "Running SPARQL Test Framework unit tests..."
-	@PYTHONPATH=$(top_srcdir)/tests:$(srcdir)/../../..:$$PYTHONPATH python3 -m unittest discover -s $(srcdir) -p "test_*.py" -v
+	@$(TEST_ENV) python3 -m unittest discover -s $(srcdir) -p "test_*.py" -v
 	-rm -f $(CLEANFILES)
 
 check-framework-unit-quick: $(EXTRA_DIST)
 	@echo "Running SPARQL Test Framework unit tests (quick mode)..."
-	@PYTHONPATH=$(top_srcdir)/tests:$(srcdir)/../../..:$$PYTHONPATH python3 -m unittest discover -s $(srcdir) -p "test_*.py"
+	@$(TEST_ENV) python3 -m unittest discover -s $(srcdir) -p "test_*.py"
 	-rm -f $(CLEANFILES)
 
 # Integration with main test suite
