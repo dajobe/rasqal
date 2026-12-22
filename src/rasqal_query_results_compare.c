@@ -1046,8 +1046,8 @@ collect_rows_with_ownership(rasqal_query_results* results,
 static int
 sort_row_sequence_compare_rows(const void* a, const void* b, void* arg)
 {
-  rasqal_row* row_a = (rasqal_row*)a;
-  rasqal_row* row_b = (rasqal_row*)b;
+  rasqal_row* row_a = *(rasqal_row* const*)a;
+  rasqal_row* row_b = *(rasqal_row* const*)b;
   rasqal_query_results_compare* compare = (rasqal_query_results_compare*)arg;
   int result = 0;
   int i;
@@ -1084,9 +1084,8 @@ sort_row_sequence_compare_rows(const void* a, const void* b, void* arg)
     /* NULLs order first */
     if(!first_value || !second_value) {
       if(!first_value && !second_value)
-        result = 0;
-      else
-        result = (!first_value) ? -1 : 1;
+        continue;
+      result = (!first_value) ? -1 : 1;
       break;
     }
 

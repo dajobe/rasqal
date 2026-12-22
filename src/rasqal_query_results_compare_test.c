@@ -106,6 +106,57 @@ test_options_new_free(rasqal_world* world)
 }
 
 static int
+test_executed_bindings(rasqal_world* world)
+{
+  const char* queries[2];
+  raptor_uri* base = raptor_new_uri(world->raptor_world_ptr,
+                                   (const unsigned char*)"http://example.org/test.srx");
+  rasqal_query* query[2] = { NULL, NULL };
+  rasqal_query_results* rows[2] = { NULL, NULL };
+  rasqal_query_results_compare* compare = NULL;
+  rasqal_query_results_compare_result* result = NULL;
+  int ok = 0;
+  int i;
+
+  if(!base)
+    return 0;
+  queries[0] = "SELECT ?v WHERE { VALUES ?v { 1 2 3 4 5 6 7 8 } }";
+  queries[1] = "SELECT ?v WHERE { VALUES ?v { 8 7 6 5 4 3 2 1 } }";
+  for(i = 0; i < 2 && queries[i]; i++) {
+    query[i] = rasqal_new_query(world, "sparql", NULL);
+    if(!query[i] || rasqal_query_prepare(query[i],
+                                         (const unsigned char*)queries[i], base))
+      goto cleanup;
+    rasqal_query_set_store_results(query[i], 1);
+    rows[i] = rasqal_query_execute(query[i]);
+    if(!rows[i])
+      goto cleanup;
+  }
+  compare = rasqal_new_query_results_compare(world, rows[0], rows[1]);
+  if(!compare)
+    goto cleanup;
+  result = rasqal_query_results_compare_execute(compare);
+  if(!result)
+    goto cleanup;
+  ok = result->equal;
+
+  cleanup:
+  if(result)
+    rasqal_free_query_results_compare_result(result);
+  if(compare)
+    rasqal_free_query_results_compare(compare);
+  for(i = 0; i < 2; i++) {
+    if(rows[i])
+      rasqal_free_query_results(rows[i]);
+    if(query[i])
+      rasqal_free_query(query[i]);
+  }
+  raptor_free_uri(base);
+  return ok;
+}
+
+
+static int
 test_bindings_comparison_simple(rasqal_world* world)
 {
   rasqal_query_results* results1 = NULL;
@@ -757,6 +808,11 @@ main(int argc, char *argv[])
 
   failures += !test_options_init(world);
   print_test_result("Options initialization", test_options_init(world));
+
+  rasqal_world_open(world);
+  result = test_executed_bindings(world);
+  failures += !result;
+  print_test_result("Executed bindings", result);
 
   failures += !test_options_new_free(world);
   print_test_result("Options new/free", test_options_new_free(world));
