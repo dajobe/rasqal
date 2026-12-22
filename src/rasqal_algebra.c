@@ -2208,7 +2208,8 @@ rasqal_algebra_remove_znodes(rasqal_query* query, rasqal_algebra_node* node,
             rasqal_algebra_node_operator_as_counted_string(node->node2->op, NULL));
   }
 #endif
-  if(is_z1 && !is_z2) {
+  /* LeftJoin(Z, A) still yields the empty mapping when A has no match. */
+  if(is_z1 && !is_z2 && node->op == RASQAL_ALGEBRA_OPERATOR_JOIN) {
     /* Replace join(Z, A) by A */
     
     anode = node->node2;
