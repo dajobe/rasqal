@@ -951,10 +951,12 @@ rasqal_new_aggregation_rowsource(rasqal_world *world, rasqal_query* query,
   
   /* allocate per-expr data */
   con->expr_count = size;
-  con->expr_data = RASQAL_CALLOC(rasqal_agg_expr_data*, RASQAL_GOOD_CAST(size_t, size),
-                                 sizeof(rasqal_agg_expr_data));
-  if(!con->expr_data)
-    goto fail;
+  if(size) {
+    con->expr_data = RASQAL_CALLOC(rasqal_agg_expr_data*, RASQAL_GOOD_CAST(size_t, size),
+                                   sizeof(rasqal_agg_expr_data));
+    if(!con->expr_data)
+      goto fail;
+  }
 
   /* Initialise per-expr data */
   for(i = 0; i < size; i++) {

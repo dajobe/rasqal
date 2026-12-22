@@ -2843,7 +2843,9 @@ rasqal_algebra_query_add_aggregation(rasqal_query* query,
   if(!query || !ae || !node)
     goto tidy;
   
-  if(!ae->counter) {
+  /* GROUP labels each input row. Aggregation emits one row per group
+   * even when there are no aggregate expressions to evaluate. */
+  if(!ae->counter && node->op != RASQAL_ALGEBRA_OPERATOR_GROUP) {
     rasqal_free_algebra_aggregate(ae);
     return node;
   }
