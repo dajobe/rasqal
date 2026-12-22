@@ -144,8 +144,17 @@ rasqal_values_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
     return NULL;
 
   row->offset = con->offset++;
-  for(i = 0; i < row->size && i < source->size; i++)
-    row->values[i] = rasqal_new_literal_from_literal(source->values[i]);
+  for(i = 0; i < row->size && i < source->size; i++) {
+    rasqal_literal* value = source->values[i];
+    rasqal_row* outer = rowsource->query->exists_bindings;
+    /* UNDEF adds no constraint to an already bound outer variable. */
+    if(!value && outer) {
+      rasqal_variable* v = rasqal_rowsource_get_variable_by_offset(rowsource, i);
+      if(v && v->offset >= 0 && v->offset < outer->size)
+        value = outer->values[v->offset];
+    }
+    row->values[i] = rasqal_new_literal_from_literal(value);
+  }
 
   return row;
 }
