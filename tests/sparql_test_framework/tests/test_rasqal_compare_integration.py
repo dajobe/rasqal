@@ -217,7 +217,9 @@ class TestCompareQuery(CommandLineTest):
     def test_header_only_bindings(self):
         with tempfile.TemporaryDirectory() as directory:
             for ext, header, other, invalid in (
-                ("csv", b"v\r\n", b"w\r\n", (b'"unfinished', b'v\n"unfinished', b"v,\n")),
+                ("csv", b"v\r\n", b"w\r\n", (
+                    b'"unfinished', b'v\n"unfinished', b'v\n1\n"unfinished', b"v,\n",
+                )),
                 ("tsv", b"?v\n", b"?w\n", (b"v\n", b"?\n", b"?v\t?v\n")),
             ):
                 expected = Path(directory) / f"expected.{ext}"
