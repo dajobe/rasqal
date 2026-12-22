@@ -101,8 +101,18 @@ rasqal_project_rowsource_ensure_variables(rasqal_rowsource* rowsource,
     offset = rasqal_rowsource_get_variable_offset(con->rowsource, v->type,
                                                   v->name);
     if(offset >= 0 && con->is_root_projection &&
-       !rasqal_query_variable_bound_at_root_level(rowsource->query, v))
-      offset = -1;
+       !rasqal_query_variable_bound_at_root_level(rowsource->query, v)) {
+      rasqal_expression* key;
+      int j;
+
+      /* Group aliases are bound after WHERE, before projection. */
+      for(j = 0; (key = rasqal_query_get_group_condition(rowsource->query, j)); j++)
+        if((key->flags & RASQAL_EXPR_FLAG_GROUP_ALIAS) &&
+           rasqal_literal_as_variable(key->literal) == v)
+          break;
+      if(!key)
+        offset = -1;
+    }
 
 #ifdef RASQAL_DEBUG
     if(offset < 0)

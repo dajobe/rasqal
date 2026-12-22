@@ -2516,6 +2516,7 @@ GroupCondition: BuiltInCall
       $$ = rasqal_new_literal_expression(rq->world, l);
       if(!$$)
         YYERROR_MSG("GroupCondition 4: cannot create variable literal expression");
+      $$->flags |= RASQAL_EXPR_FLAG_GROUP_ALIAS;
     }
   }
   

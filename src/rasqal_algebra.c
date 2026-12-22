@@ -2676,6 +2676,32 @@ rasqal_algebra_query_add_group_by(rasqal_query* query,
 
   if(modifier_seq) {
     raptor_sequence* seq;
+    int i;
+
+    /* The parser stores GROUP BY (expr AS ?key) as a variable with
+     * an expression. Bind it on each input row before grouping. */
+    for(i = 0; i < raptor_sequence_size(modifier_seq); i++) {
+      rasqal_expression* key;
+      rasqal_variable* v;
+      rasqal_expression* expr;
+      rasqal_algebra_node* extend;
+
+      key = (rasqal_expression*)raptor_sequence_get_at(modifier_seq, i);
+      if(!(key->flags & RASQAL_EXPR_FLAG_GROUP_ALIAS))
+        continue;
+      v = rasqal_literal_as_variable(key->literal);
+      if(!v || !v->expression)
+        continue;
+      expr = rasqal_new_expression_from_expression(v->expression);
+      extend = rasqal_new_extend_algebra_node(query, node, v, expr);
+      if(!extend) {
+        if(expr)
+          rasqal_free_expression(expr);
+        rasqal_free_algebra_node(node);
+        return NULL;
+      }
+      node = extend;
+    }
     
     /* Make a deep copy of the query group conditions sequence for
      * the GROUP algebra node

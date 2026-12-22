@@ -324,6 +324,10 @@ typedef struct {
   int distinct;
 } rasqal_projection;  
 
+/* Keep GROUP BY aliases clear of the low public expression flags and
+ * the sign bit used by rasqal_expression_compare(). */
+#define RASQAL_EXPR_FLAG_GROUP_ALIAS (1U << 30)
+
 
 /**
  * rasqal_solution_modifier:
