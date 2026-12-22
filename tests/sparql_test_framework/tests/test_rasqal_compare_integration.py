@@ -23,6 +23,7 @@ the licenses in COPYING.LIB, COPYING and LICENSE-2.0.txt respectively.
 """
 
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -92,6 +93,25 @@ class TestCompareQuery(CommandLineTest):
                             )
                         else:
                             self.assertEqual(result.returncode, 2, result.stderr)
+
+    @unittest.skipUnless(shutil.which("valgrind"), "requires Valgrind")
+    def test_help_version_cleanup(self):
+        libtool = self.tool.parents[1] / "libtool"
+        if not libtool.is_file():
+            self.skipTest("requires the build's libtool wrapper")
+        for option in ("-h", "-V"):
+            with self.subTest(option=option):
+                result = subprocess.run(
+                    [
+                        libtool, "--mode=execute", "valgrind", "--quiet",
+                        "--leak-check=full", "--errors-for-leak-kinds=definite,indirect",
+                        "--error-exitcode=99", self.tool, option,
+                    ],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(result.stdout)
 
     def test_order_sensitive(self):
         xml = (

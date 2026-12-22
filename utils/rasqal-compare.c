@@ -867,8 +867,7 @@ main(int argc, char *argv[])
       case 'V':
         fputs(rasqal_version_string, stdout);
         fputc('\n', stdout);
-        rasqal_free_world(world);
-        exit(0);
+        goto tidy;
 
       case 'w':
         warning_level = rasqal_cmdline_parse_warning_level(optarg);
@@ -930,8 +929,7 @@ main(int argc, char *argv[])
 
   if(help) {
     print_help(world, raptor_world_ptr);
-    rasqal_free_world(world);
-    return(0);
+    goto tidy;
   }
 
   /* Load data graphs if provided */
