@@ -24,14 +24,15 @@ MANIFEST_FILE= manifest.ttl
 EXTRA_PROGRAMS = rasqal_regression_test
 AM_CPPFLAGS = @RASQAL_INTERNAL_CPPFLAGS@ -I$(top_builddir)/src -I$(top_srcdir)/utils
 rasqal_regression_test_SOURCES = rasqal_regression_test.c rasqal_regression_test.h \
-  38.c 48.c 49.c 50.c 51.c 52.c 57.c 61.c 62.c 65.c 66.c 67.c 68.c 69.c 70.c 71.c 73.c 74.c 55.c 54.c
+  38.c 48.c 49.c 50.c 51.c 52.c 53.c 54.c 55.c 57.c 61.c 62.c \
+  65.c 66.c 67.c 68.c 69.c 70.c 71.c 73.c 74.c
 rasqal_regression_test_LDADD = $(top_builddir)/utils/librasqalcmdline.la \
   $(top_builddir)/src/librasqal.la @RASQAL_EXTERNAL_LIBS@
 
 EXTRA_DIST= \
 $(MANIFEST_FILE) 35.rq 35-result.tsv \
 36.rq 36-result.tsv \
-38-data.ttl \
+38-data.ttl 53.ttl \
 38-select.rq 38-select-result.tsv \
 38-union.rq 38-minus.rq 38-exists.rq 38-union-result.tsv \
 40-serialize.rq 40-serialize-result.tsv \

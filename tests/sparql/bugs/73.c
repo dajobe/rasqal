@@ -35,5 +35,24 @@ const regression_test tests_73[] = {
   { "EXISTS accepts a complete inner join", INLINE_QUERY, "graph-a.ttl",
     SELECT_QUERY("?s", "{ ?s :p ?v FILTER EXISTS { "
                  "?x :q ?n . ?x :p ?m } }"), "?s\n<http://example.org/a>\n" },
+  { "Inner FILTER sees a local binding", INLINE_QUERY, "graph-a.ttl",
+    SELECT_QUERY("?s", "{ ?s :p ?v FILTER EXISTS { :a :q ?y FILTER(?y = 2) } }"),
+    "?s\n<http://example.org/a>\n" },
+  { "NOT EXISTS negates the filtered solution", INLINE_QUERY, "graph-a.ttl",
+    SELECT_QUERY("?s", "{ ?s :p ?v FILTER NOT EXISTS { :a :q ?y FILTER(?y = 2) } }"),
+    "?s\n" },
+  { "Left subgroup filter preserves join constraints", INLINE_QUERY, "53.ttl",
+    SELECT_QUERY("?s", "{ ?s :p ?v FILTER EXISTS { "
+                 "{ ?x :q ?n FILTER(?n = 2) } { ?n :p ?m } } }"), "?s\n" },
+  { "Right subgroup filter preserves join constraints", INLINE_QUERY, "53.ttl",
+    SELECT_QUERY("?s", "{ ?s :p ?v FILTER EXISTS { "
+                 "{ ?x :q ?n } { ?n :p ?m FILTER(?m > 0) } } }"), "?s\n" },
+  { "A nested filter cannot see a sibling-only variable", INLINE_QUERY, "53.ttl",
+    SELECT_QUERY("?s", "{ ?s :p ?v FILTER EXISTS { "
+                 "{ ?x :q ?n FILTER(BOUND(?m)) } { ?x :p ?m } } }"), "?s\n" },
+  { "Nested filters retain outer bindings", INLINE_QUERY, "53.ttl",
+    SELECT_QUERY("?s", "{ ?s :p ?v FILTER NOT EXISTS { "
+                 "{ ?x :q ?n FILTER(?n = ?v) } { ?x :p ?m } } }"),
+    "?s\n<http://example.org/b>\n" },
   TEST_END
 };

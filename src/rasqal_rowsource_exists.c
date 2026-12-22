@@ -261,9 +261,82 @@ rasqal_evaluate_exists_pattern_unified(rasqal_graph_pattern* gp,
 }
 
 
-/* Evaluate a conjunction against one solution mapping. Instantiating
- * the outer variables leaves only local variables for the triples
- * rowsource to bind and join. */
+/* Collect only conjunctive patterns. Other operators retain their own
+ * evaluation rules. Return -1 for those operators and 1 on failure. */
+static int
+rasqal_exists_collect_triples(rasqal_graph_pattern* gp,
+                              const rasqal_exists_evaluation_context* econtext,
+                              raptor_sequence* triples, int* filters)
+{
+  int i;
+
+  if(gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_FILTER && !gp->graph_patterns) {
+    *filters = 1;
+    return 0;
+  }
+  if(gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_GROUP) {
+    rasqal_graph_pattern* child;
+    for(i = 0; (child = rasqal_graph_pattern_get_sub_graph_pattern(gp, i)); i++) {
+      int rc = rasqal_exists_collect_triples(child, econtext, triples, filters);
+      if(rc)
+        return rc;
+    }
+    return 0;
+  }
+  if(gp->op != RASQAL_GRAPH_PATTERN_OPERATOR_BASIC)
+    return -1;
+
+  /* Substitute the outer solution before joining. A variable with no
+   * outer binding stays in the pattern so the match can bind it. */
+  for(i = 0; i < rasqal_graph_pattern_get_triple_count(gp); i++) {
+    rasqal_triple* t = rasqal_graph_pattern_get_triple(gp, i);
+    rasqal_triple* inst = rasqal_instantiate_triple_with_bindings(t,
+        econtext->outer_row, econtext->graph_origin);
+    if(!inst || raptor_sequence_push(triples, inst))
+      return 1;
+  }
+  return 0;
+}
+
+
+/* The joined row contains all inner bindings. A subgroup's filters can
+ * see its own bindings and the outer solution, but not sibling-only
+ * columns. Outer bindings have already been substituted in the triples. */
+static int
+rasqal_exists_filters_match(rasqal_graph_pattern* gp,
+                            const rasqal_exists_evaluation_context* econtext,
+                            rasqal_row* row, int nested)
+{
+  int i;
+  rasqal_graph_pattern* child;
+
+  for(i = 0; (child = rasqal_graph_pattern_get_sub_graph_pattern(gp, i)); i++) {
+    if(child->op == RASQAL_GRAPH_PATTERN_OPERATOR_GROUP) {
+      if(!rasqal_exists_filters_match(child, econtext, row, 1))
+        return 0;
+    } else if(child->op == RASQAL_GRAPH_PATTERN_OPERATOR_FILTER) {
+      int j;
+      int matched;
+      /* Hide sibling-only bindings just for this filter. Restore the
+       * full candidate even if the filter rejects it. */
+      for(j = 0; nested && j < row->size; j++) {
+        rasqal_variable* v;
+        v = rasqal_rowsource_get_variable_by_offset(row->rowsource, j);
+        if(!rasqal_graph_pattern_variable_bound_below(gp, v))
+          rasqal_variable_set_value(v, NULL);
+      }
+      matched = rasqal_evaluate_filter_exists_pattern(child, econtext);
+      if(nested && rasqal_row_bind_variables(row, econtext->query->vars_table))
+        return 0;
+      if(!matched)
+        return 0;
+    }
+  }
+  return 1;
+}
+
+
+/* Return -1 when a group requires the general operator dispatch. */
 static int
 rasqal_exists_match_triples(rasqal_graph_pattern* gp,
                             const rasqal_exists_evaluation_context* econtext)
@@ -271,33 +344,26 @@ rasqal_exists_match_triples(rasqal_graph_pattern* gp,
   rasqal_query* query = econtext->query;
   raptor_sequence* triples;
   rasqal_rowsource* rs;
-  int count = gp->graph_patterns ? raptor_sequence_size(gp->graph_patterns) : 1;
+  int filters = 0;
   int matched = 0;
-  int i;
+  int rc;
 
   triples = raptor_new_sequence((raptor_data_free_handler)rasqal_free_triple,
                                 NULL);
   if(!triples)
     return 0;
 
-  /* Substitute the outer solution before joining. A variable with no
-   * outer binding stays in the pattern so the match can bind it. */
-  for(i = 0; i < count; i++) {
-    rasqal_graph_pattern* part = gp->graph_patterns ?
-        rasqal_graph_pattern_get_sub_graph_pattern(gp, i) : gp;
-    int j;
-
-    for(j = 0; j < rasqal_graph_pattern_get_triple_count(part); j++) {
-      rasqal_triple* t = rasqal_graph_pattern_get_triple(part, j);
-      rasqal_triple* inst = rasqal_instantiate_triple_with_bindings(t,
-          econtext->outer_row, econtext->graph_origin);
-      if(!inst || raptor_sequence_push(triples, inst))
-        goto done;
-    }
+  /* Collect triples across group boundaries. Leave mixed operators and
+   * filter-only groups to the general evaluator. */
+  rc = rasqal_exists_collect_triples(gp, econtext, triples, &filters);
+  if(rc || (filters && !raptor_sequence_size(triples))) {
+    raptor_free_sequence(triples);
+    return rc > 0 ? 0 : -1;
   }
 
-  /* A single triple needs only an existence check. */
-  if(raptor_sequence_size(triples) == 1) {
+  /* A single triple needs only an existence check unless a filter
+   * needs the actual bindings from each match. */
+  if(!filters && raptor_sequence_size(triples) == 1) {
     rasqal_triple* t = (rasqal_triple*)raptor_sequence_get_at(triples, 0);
     matched = rasqal_check_triple_exists_in_data(t, econtext->triples_source,
                                                 query);
@@ -311,11 +377,13 @@ rasqal_exists_match_triples(rasqal_graph_pattern* gp,
     if(!rs)
       goto done;
 
-    /* One complete solution proves EXISTS. Leave later matches unread. */
-    row = rasqal_rowsource_read_row(rs);
-    if(row) {
-      matched = 1;
+    /* All filters must pass on the same row. The first such row proves
+     * EXISTS, so leave later matches unread. */
+    while((row = rasqal_rowsource_read_row(rs))) {
+      matched = !filters || rasqal_exists_filters_match(gp, econtext, row, 0);
       rasqal_free_row(row);
+      if(matched)
+        break;
     }
     rasqal_free_rowsource(rs);
   } else
@@ -340,6 +408,7 @@ rasqal_evaluate_group_pattern_internal(rasqal_graph_pattern* gp,
   rasqal_exists_mode mode = econtext->mode;
   int i;
   int num_patterns;
+  int matched;
   rasqal_graph_pattern* sub_gp;
 
   if(!gp->graph_patterns)
@@ -353,14 +422,9 @@ rasqal_evaluate_group_pattern_internal(rasqal_graph_pattern* gp,
   RASQAL_DEBUG3("Group pattern internal: mode=%s, sub-patterns=%d\n",
                 RASQAL_EXISTS_MODE_NAME(mode), num_patterns);
 
-  /* Adjacent basic patterns can share inner variables. */
-  for(i = 0; i < num_patterns; i++) {
-    sub_gp = rasqal_graph_pattern_get_sub_graph_pattern(gp, i);
-    if(!sub_gp || sub_gp->op != RASQAL_GRAPH_PATTERN_OPERATOR_BASIC)
-      break;
-  }
-  if(i == num_patterns)
-    return rasqal_exists_match_triples(gp, econtext);
+  matched = rasqal_exists_match_triples(gp, econtext);
+  if(matched >= 0)
+    return matched;
 
   /* Mode-aware GROUP evaluation with optimized short-circuiting */
   for(i = 0; i < num_patterns; i++) {

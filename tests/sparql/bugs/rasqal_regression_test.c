@@ -57,7 +57,10 @@ static const struct {
   { "50", tests_50, 100 },
   { "51", tests_51, 100 },
   { "52", tests_52, 100 },
+  { "53", tests_53, 0 },
   /* Aggregate aliases trigger unrelated unused-variable warnings. */
+  { "54", tests_54, 0 },
+  { "55", tests_55, 0 },
   { "57", tests_57, 0 },
   { "61", tests_61, 0 },
   { "62", tests_62, 0 },
@@ -70,8 +73,6 @@ static const struct {
   { "71", tests_71, 0 },
   { "73", tests_73, 0 },
   { "74", tests_74, 0 },
-  { "55", tests_55, 0 },
-  { "54", tests_54, 0 },
   { NULL, NULL, 0 }
 };
 
