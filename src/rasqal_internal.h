@@ -328,6 +328,9 @@ typedef struct {
  * the sign bit used by rasqal_expression_compare(). */
 #define RASQAL_EXPR_FLAG_GROUP_ALIAS (1U << 30)
 
+/* Compare expression trees before variables have values. */
+#define RASQAL_COMPARE_STRUCTURE (1 << 16)
+
 
 /**
  * rasqal_solution_modifier:
@@ -2102,34 +2105,17 @@ typedef struct
 {
   rasqal_query* query;
   
-  /* aggregate expression variables map
-   * key: rasqal_expression* tree with an aggregate function at top
-   * value: rasqal_variable*
-   */
+  /* Index borrowing keys and values from the two sequences below. */
   rasqal_map* agg_vars;
 
   /* sequence of aggregate #rasqal_expression in same order as @agg_vars_seq */
   raptor_sequence* agg_exprs;
 
-  /* sequence of aggregate #rasqal_expression in same order as @agg_exprs */
+  /* sequence of result variables in the same order as @agg_exprs */
   raptor_sequence* agg_vars_seq;
 
-  /* number of aggregate expressions seen
-   * ( = number of internal variables created )
-   */
+  /* Number of result variables allocated. Shared occurrences count once. */
   int counter;
-
-  /* compare flags */
-  int flags;
-
-  /* error indicator */
-  int error;
-
-  /* if set, finding a new expression is an error */
-  unsigned int adding_new_vars_is_error : 1;
-
-  /* query part for error messages */
-  const char* error_part;
 } rasqal_algebra_aggregate;
 
 

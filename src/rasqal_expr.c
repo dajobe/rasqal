@@ -2006,16 +2006,17 @@ rasqal_expression_sequence_evaluate(rasqal_evaluation_context* context,
  * 
  * Compare two expressions
  * 
- * The two literals are compared.  The comparison returned is as for
- * strcmp, first before second returns <0.  equal returns 0, and
- * first after second returns >0.  For URIs, the string value is used
- * for the comparison.
+ * Compare operators and recursively compare their arguments, passing
+ * @flags through to rasqal_literal_compare() for literal operands.
+ * URI comparison uses the string values of the URIs.
  *
- * See rasqal_literal_compare() for comparison flags.
- * 
- * If @error is not NULL, *error is set to non-0 on error
+ * The aggregate planner also requests structural comparison, which checks
+ * expression flags and compares variable identities before value lookup.
  *
- * Return value: <0, 0, or >0 as described above.
+ * If @error_p is not NULL, *error_p is set to non-zero on error.
+ *
+ * Return value: negative if @e1 sorts before @e2, zero if they compare
+ * equal, or positive if @e1 sorts after @e2.
  **/
 int
 rasqal_expression_compare(rasqal_expression* e1, rasqal_expression* e2,
@@ -2046,6 +2047,26 @@ rasqal_expression_compare(rasqal_expression* e1, rasqal_expression* e2,
     return RASQAL_GOOD_CAST(int, e2->op) - RASQAL_GOOD_CAST(int, e1->op);
   }
     
+  if(flags & RASQAL_COMPARE_STRUCTURE) {
+    if(e1->flags != e2->flags)
+      return e1->flags < e2->flags ? -1 : 1;
+
+    if(e1->op == RASQAL_EXPR_LITERAL) {
+      rasqal_variable* v1 = rasqal_literal_as_variable(e1->literal);
+      rasqal_variable* v2 = rasqal_literal_as_variable(e2->literal);
+
+      /* Variable identity is local to the SELECT being planned. */
+      if(!v1 || !v2) {
+        if(v1 || v2)
+          return v1 ? 1 : -1;
+      } else {
+        if(v1->type != v2->type)
+          return v1->type < v2->type ? -1 : 1;
+        return strcmp((const char*)v1->name, (const char*)v2->name);
+      }
+    }
+  }
+
   switch(e1->op) {
     case RASQAL_EXPR_AND:
     case RASQAL_EXPR_OR:
@@ -2340,10 +2361,13 @@ rasqal_expression_mentions_aggregate(rasqal_expression* e)
  * @v: Input variable
  * @e_out: Output expression (or NULL)
  *
- * INTERNAL - Turn aggregate expression @e_in into a
- * #RASQAL_EXPR_LITERAL type one pointing at #rasqal_variable @v. If
- * field @e_out is not NULL, it returns in that variable a new
- * aggregate expression with the old expression fields.
+ * INTERNAL - Rewrite @e_in as a #RASQAL_EXPR_LITERAL referring to @v.
+ *
+ * For a new aggregate, return its original fields in a new expression
+ * through @e_out with one reference for the caller.  When reusing a
+ * result, the caller passes NULL for @e_out and the duplicate aggregate
+ * fields are freed.  In both cases existing references to @e_in still
+ * point to the rewritten node and retain their original reference count.
  *
  * Takes ownership of @v
  *
@@ -2364,8 +2388,10 @@ rasqal_expression_convert_aggregate_to_variable(rasqal_expression* e_in,
   
   if(e_out) {
     *e_out = RASQAL_MALLOC(rasqal_expression*, sizeof(**e_out));
-    if(!*e_out)
+    if(!*e_out) {
+      rasqal_free_variable(v);
       goto tidy;
+    }
   }
   
   l = rasqal_new_variable_literal(world, v);
@@ -2376,15 +2402,19 @@ rasqal_expression_convert_aggregate_to_variable(rasqal_expression* e_in,
     /* if e_out is not NULL, copy entire contents to new expression */
     memcpy(*e_out, e_in, sizeof(**e_out));
 
-    /* ... and zero out old expression */
+    /* Existing references still point to the rewritten expression. */
     memset(e_in, 0, sizeof(*e_in));
+    e_in->usage = (*e_out)->usage;
+    (*e_out)->usage = 1;
   } else {
-    /* Otherwise just destroy the old aggregate fields */
+    /* Other references still point to this expression on a map hit. */
+    int usage = e_in->usage;
     rasqal_expression_clear(e_in);
+    memset(e_in, 0, sizeof(*e_in));
+    e_in->usage = usage;
   }
   
 
-  e_in->usage = 1;
   e_in->world = world;
   e_in->op = RASQAL_EXPR_LITERAL;
   e_in->literal = l;

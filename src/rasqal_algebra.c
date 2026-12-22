@@ -2271,41 +2271,74 @@ rasqal_algebra_get_bound_variables(rasqal_query* query)
 
 /**
  * rasqal_agg_expr_var_compare:
- * @user_data: comparison user data pointer
- * @a: pointer to address of first #rasqal_expression
- * @b: pointer to address of second #rasqal_expression
+ * @user_data: unused map comparison context
+ * @a: first #rasqal_expression key
+ * @b: second #rasqal_expression key
  *
- * INTERNAL - compare two void pointers to #rasqal_expression objects with signature suitable for for #rasqal_map comparison.
+ * INTERNAL - Compare two aggregate expressions for the #rasqal_map.
  *
- * Return value: <0, 0 or >1 comparison
+ * During planning, different variables may both be unbound.  Compare
+ * variables by type and name throughout the expression tree and compare
+ * constants as RDF terms.  Expression flags distinguish COUNT(?x) from
+ * COUNT(DISTINCT ?x) even though their arguments are identical.
+ *
+ * Return value: negative, zero or positive according to the key ordering
  */
 static int
-rasqal_agg_expr_var_compare(void* user_data, const void *a, const void *b)
+rasqal_agg_expr_var_compare(void* user_data, const void* a, const void* b)
 {
-  rasqal_algebra_aggregate* ae = (rasqal_algebra_aggregate*)user_data;
-  rasqal_expression* expr_a  = (rasqal_expression*)a;
-  rasqal_expression* expr_b  = (rasqal_expression*)b;
-  int result = 0;
-
-  result = rasqal_expression_compare(expr_a, expr_b, ae->flags, &ae->error);
-
-  return result;
+  (void)user_data;
+  return rasqal_expression_compare((rasqal_expression*)a, (rasqal_expression*)b,
+                                   RASQAL_COMPARE_STRUCTURE |
+                                   RASQAL_COMPARE_RDF | RASQAL_COMPARE_URI,
+                                   NULL);
 }
 
 
-/*
- * SPEC:
- *   at each node:
- *     if expression contains an aggregate function
- *       is expression is in map?
- *       Yes:
- *         get value => use existing internal variable for it
- *       No: 
- *         create a new internal variable for it $$internal{id}
- *         inc id
- *         add it to the map
- *       rewrite expression to use internal variable
+/**
+ * rasqal_aggregate_cannot_share:
+ * @user_data: unused visitor context
+ * @e: current node in the aggregate expression
  *
+ * INTERNAL - Stop the visit if any argument requires separate evaluation.
+ *
+ * Volatile calls can produce different values on each evaluation.
+ * Extension functions have no purity guarantee and the comparator cannot
+ * establish equivalence of the graph patterns in EXISTS and NOT EXISTS.
+ *
+ * Return value: non-zero to exclude the entire aggregate from the map
+ */
+static int
+rasqal_aggregate_cannot_share(void* user_data, rasqal_expression* e)
+{
+  (void)user_data;
+  return e->op == RASQAL_EXPR_RAND || e->op == RASQAL_EXPR_UUID ||
+         e->op == RASQAL_EXPR_STRUUID || e->op == RASQAL_EXPR_BNODE ||
+         e->op == RASQAL_EXPR_FUNCTION || e->op == RASQAL_EXPR_EXISTS ||
+         e->op == RASQAL_EXPR_NOT_EXISTS;
+}
+
+
+/**
+ * rasqal_algebra_extract_aggregate_expression_visit:
+ * @user_data: #rasqal_algebra_aggregate for the current SELECT
+ * @e: expression node visited in SELECT or HAVING
+ *
+ * INTERNAL - Replace an aggregate in place with its result variable.
+ *
+ * For each aggregate encountered during the recursive walk:
+ *   1. If it can be shared, look it up in the expression map.  On a
+ *      hit, rewrite @e using a new reference to the existing variable.
+ *   2. Otherwise allocate a fresh $$agg$$N variable.  Move the aggregate
+ *      out of @e and record it and its result variable at matching
+ *      positions in agg_exprs and agg_vars_seq.
+ *   3. Index the pair for subsequent lookups only if it can be shared.
+ *
+ * The visitor examines the rewritten node before descending, so the
+ * walk stops at the variable literal and leaves the aggregate arguments
+ * for the aggregation rowsource to evaluate.
+ *
+ * Return value: zero to continue the visit, non-zero on failure
  */
 static int
 rasqal_algebra_extract_aggregate_expression_visit(void *user_data,
@@ -2313,135 +2346,82 @@ rasqal_algebra_extract_aggregate_expression_visit(void *user_data,
 {
   rasqal_algebra_aggregate* ae = (rasqal_algebra_aggregate*)user_data;
   rasqal_variable* v;
+  rasqal_expression* aggregate = NULL;
+  char var_name[20];
+  int share;
 
-  ae->error = 0;
-
-  /* If not an aggregate expression, ignore it */
   if(!rasqal_expression_is_aggregate(e))
     return 0;
 
-
-  /* is expression is in map? */
-  v = (rasqal_variable*)rasqal_map_search(ae->agg_vars, e);
-  if(v) {
-    /* Yes: get value => use existing internal variable for it */
-    RASQAL_DEBUG2("Found variable %s for existing expression\n", v->name);
-
-    /* add a new reference to v */
-    v = rasqal_new_variable_from_variable(v);
-    
-    /* convert expression in-situ to use existing internal variable
-     * After this e holds a v reference
-     */
-    if(rasqal_expression_convert_aggregate_to_variable(e, v, NULL)) {
-      ae->error = 1;
-      return 1;
-    }
-
-
-  } else {
-    /* No */
-    char var_name[20];
-    rasqal_expression* new_e = NULL;
-        
-    /* Check if a new variable is allowed to be added */
-    if(ae->adding_new_vars_is_error) {
-      rasqal_log_error_simple(ae->query->world, RAPTOR_LOG_LEVEL_ERROR,
-                              NULL, "Found new aggregate expression in %s",
-                              ae->error_part);
-      ae->error = 1;
-      return 1;
-    }
-    
-    /* If not an error, create a new internal variable name for it
-     * $$agg{id}$$ and add it to the map.
-     */
-    sprintf(var_name, "$$agg$$%d", ae->counter++);
-
-    v = rasqal_variables_table_add2(ae->query->vars_table,
-                                    RASQAL_VARIABLE_TYPE_ANONYMOUS,
-                                    RASQAL_GOOD_CAST(const unsigned char*, var_name),
-                                    0,
-                                    NULL);
-    if(!v) {
-      ae->error = 1;
-      return 1;
-    }
-
-    /* convert expression in-situ to use new internal variable
-     * and create a new expression in new_e from the old fields.
-     *
-     * After this one v reference is held by new_e.
-     */
-    if(rasqal_expression_convert_aggregate_to_variable(e, v, &new_e)) {
-      ae->error = 1;
-      return 1;
-    }
-
-    v = rasqal_new_variable_from_variable(v);
-
-    /* new_e is a new reference
-     * after this new_e and 1 v reference are owned by the map 
-     */
-    if(rasqal_map_add_kv(ae->agg_vars, new_e, v)) {
-      ae->error = 1;
-      return 1;
-    }
-
-#ifdef RASQAL_DEBUG
-  if(rasqal_get_debug_level() >= 2) {
-    RASQAL_DEBUG1("after adding new variable, resulting aggregate vars ");
-    rasqal_map_print(ae->agg_vars, stderr);
-    fputc('\n', stderr);
-  }
-#endif
-
-    new_e = rasqal_new_expression_from_expression(new_e);
-    if(raptor_sequence_push(ae->agg_exprs, new_e)) {
-      ae->error = 1;
-      return 1;
-    }
-
-    /* add one more v reference for the variables sequence too */
-    v = rasqal_new_variable_from_variable(v);
-    if(raptor_sequence_push(ae->agg_vars_seq, v)) {
-      ae->error = 1;
-      return 1;
-    }
-
+  share = !rasqal_expression_visit(e, rasqal_aggregate_cannot_share, NULL);
+  if(share) {
+    v = (rasqal_variable*)rasqal_map_search(ae->agg_vars, e);
+    if(v)
+      return rasqal_expression_convert_aggregate_to_variable(
+        e, rasqal_new_variable_from_variable(v), NULL);
   }
 
+  sprintf(var_name, "$$agg$$%d", ae->counter++);
+  v = rasqal_variables_table_add2(ae->query->vars_table,
+                                  RASQAL_VARIABLE_TYPE_ANONYMOUS,
+                                  RASQAL_GOOD_CAST(const unsigned char*, var_name),
+                                  0, NULL);
+  if(!v)
+    return 1;
 
-  return 0;
+  /* The rewritten expression owns v. Transfer the original expression
+   * and a second reference to v to the parallel sequences. */
+  if(rasqal_expression_convert_aggregate_to_variable(e, v, &aggregate))
+    return 1;
+  if(raptor_sequence_push(ae->agg_exprs, aggregate))
+    return 1;
+
+  if(raptor_sequence_push(ae->agg_vars_seq, rasqal_new_variable_from_variable(v)))
+    return 1;
+
+  return share ? rasqal_map_add_kv(ae->agg_vars, aggregate, v) : 0;
 }
 
 
+/**
+ * rasqal_algebra_extract_aggregate_expressions:
+ * @query: query supplying the variables table
+ * @node: algebra node being prepared (unused)
+ * @ae: aggregate state to initialise
+ * @projection: SELECT projection
+ * @modifier: solution modifier containing any HAVING conditions
+ *
+ * INTERNAL - Collect aggregates for one SELECT and its HAVING conditions.
+ *
+ * Walk both clauses with the same map so HAVING can reuse a projected
+ * aggregate or introduce one of its own, even when SELECT contains none.
+ * Finish both walks before recalculating variable use in the caller.
+ *
+ * Return value: zero on success, non-zero on failure
+ */
 static int
 rasqal_algebra_extract_aggregate_expressions(rasqal_query* query,
                                              rasqal_algebra_node* node,
                                              rasqal_algebra_aggregate* ae,
-                                             rasqal_projection* projection)
+                                             rasqal_projection* projection,
+                                             rasqal_solution_modifier* modifier)
 {
   raptor_sequence* seq;
   int i;
-  int rc = 0;
   rasqal_variable* v;
+  rasqal_expression* expr;
   (void)node; /* unused parameter */
   
   if(!projection)
     return 0;
 
   ae->query = query;
-
-  /* Initialisation of map (key: rasqal_expression, value: rasqal_variable ) */
-  ae->agg_vars = rasqal_new_map(/* compare key function */ rasqal_agg_expr_var_compare,
-                                /* compare data */ ae,
-                                /* free compare data */ NULL,
-                                (raptor_data_free_handler)rasqal_free_expression,
-                                (raptor_data_free_handler)rasqal_free_variable,
-                                (raptor_data_print_handler)rasqal_expression_print,
-                                (raptor_data_print_handler)rasqal_variable_print,
-                                /* flags */ 0);
+  /* The map borrows expression keys and variable values from the two
+   * owning sequences, so it needs no key or value destructors. */
+  ae->agg_vars = rasqal_new_map(rasqal_agg_expr_var_compare, NULL, NULL,
+                                NULL, NULL, NULL, NULL, 0);
+  if(!ae->agg_vars)
+    return 1;
 
   /* Sequence to hold list of aggregate expressions */
   seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_expression,
@@ -2452,41 +2432,38 @@ rasqal_algebra_extract_aggregate_expressions(rasqal_query* query,
                             (raptor_data_print_handler)rasqal_variable_print);
   ae->agg_vars_seq = seq;
 
-  /* init internal variable counter */
-  ae->counter = 0;
+  if(!ae->agg_exprs || !ae->agg_vars_seq)
+    return 1;
 
-  ae->flags = 0;
-  
-  ae->error = 0;
-
-  /*
-   * walk each select/project expression recursively and pull out aggregate
-   * expressions into the ae->agg_vars map, replacing them with
-   * internal variable names.
-   */
   if ((seq = projection->variables)) {
     for(i = 0;
 	(v = (rasqal_variable*)raptor_sequence_get_at(seq, i));
 	i++) {
-      rasqal_expression* expr = v->expression;
+      expr = v->expression;
 
       if(!expr)
 	continue;
 
       if(rasqal_expression_visit(expr,
-				 rasqal_algebra_extract_aggregate_expression_visit,
-				 ae)) {
-	rc = 1;
-	goto tidy;
-      }
+                                 rasqal_algebra_extract_aggregate_expression_visit,
+                                 ae))
+        return 1;
     }
   }
 
-  tidy:
-  if(ae->error)
-    rc = 1;
-  
-  return rc;
+  /* HAVING can introduce aggregates or reuse ones from SELECT. */
+  if(modifier && (seq = modifier->having_conditions)) {
+    for(i = 0;
+        (expr = (rasqal_expression*)raptor_sequence_get_at(seq, i));
+        i++) {
+      if(rasqal_expression_visit(expr,
+                                 rasqal_algebra_extract_aggregate_expression_visit,
+                                 ae))
+        return 1;
+    }
+  }
+
+  return 0;
 }
 
 
@@ -2536,18 +2513,27 @@ rasqal_algebra_pattern_to_algebra(rasqal_query* query, rasqal_graph_pattern* gp)
 }
 
 
+/**
+ * rasqal_free_algebra_aggregate:
+ * @ae: aggregate preparation state, or NULL
+ *
+ * INTERNAL - Free the lookup map and any sequences still owned by @ae.
+ *
+ * rasqal_algebra_query_add_aggregation() detaches both sequences before
+ * calling this function.  On preparation failure they remain here for
+ * cleanup, including any partially collected expression and variable pairs.
+ */
 void
 rasqal_free_algebra_aggregate(rasqal_algebra_aggregate* ae)
 {
   if(!ae)
     return;
   
+  if(ae->agg_vars)
+    rasqal_free_map(ae->agg_vars);
   if(ae->agg_exprs)
     raptor_free_sequence(ae->agg_exprs);
   
-  if(ae->agg_vars)
-    rasqal_free_map(ae->agg_vars);
-
   if(ae->agg_vars_seq)
     raptor_free_sequence(ae->agg_vars_seq);
   
@@ -2555,37 +2541,6 @@ rasqal_free_algebra_aggregate(rasqal_algebra_aggregate* ae)
 }
 
   
-static int
-rasqal_algebra_replace_aggregate_expressions(rasqal_query* query,
-                                             raptor_sequence* exprs_seq,
-                                             rasqal_algebra_aggregate* ae)
-{
-  int i;
-  rasqal_expression* expr;
-  (void)query; /* unused parameter */
-
-  /* It is now a mistake to find a new aggregate expressions not
-   * previously found in SELECT
-   */
-  ae->adding_new_vars_is_error = 1;
-  ae->error_part = "HAVING";
-  
-  for(i = 0;
-      (expr = (rasqal_expression*)raptor_sequence_get_at(exprs_seq, i));
-      i++) {
-    
-    if(rasqal_expression_visit(expr,
-                               rasqal_algebra_extract_aggregate_expression_visit,
-                               ae)) {
-      return 1;
-    }
-    
-  }
-
-  return 0;
-}
-
-
 /**
  * rasqal_algebra_query_prepare_aggregates:
  * @query: #rasqal_query to read from
@@ -2609,7 +2564,8 @@ rasqal_algebra_query_prepare_aggregates(rasqal_query* query,
   if(!ae)
     return NULL;
 
-  if(rasqal_algebra_extract_aggregate_expressions(query, node, ae, projection)) {
+  if(rasqal_algebra_extract_aggregate_expressions(query, node, ae, projection,
+                                                  modifier)) {
     RASQAL_DEBUG1("rasqal_algebra_extract_aggregate_expressions() failed\n");
     rasqal_free_algebra_aggregate(ae);
     rasqal_free_algebra_node(node);
@@ -2635,26 +2591,11 @@ rasqal_algebra_query_prepare_aggregates(rasqal_query* query,
         fputs("\n", stderr);
       }
     } else {
-      RASQAL_DEBUG1("found no aggregate expressions in select\n");
+      RASQAL_DEBUG1("found no aggregate expressions in SELECT or HAVING\n");
     }
   }
 #endif
 
-
-  /* if agg expressions were found, need to walk HAVING list and do a
-   * similar replacement substituion in the expressions
-   */
-  if(ae->counter && modifier && modifier->having_conditions) {
-    if(rasqal_algebra_replace_aggregate_expressions(query, 
-                                                    modifier->having_conditions,
-                                                    ae)) {
-      RASQAL_DEBUG1("rasqal_algebra_replace_aggregate_expressions() failed\n");
-      rasqal_free_algebra_aggregate(ae);
-      rasqal_free_algebra_node(node);
-      return NULL;
-    }
-  }
-  
   return ae;
 }
 
@@ -3110,6 +3051,33 @@ rasqal_algebra_query_add_having(rasqal_query* query,
 
 int main(int argc, char *argv[]);
 
+/* Equal answers alone cannot show whether SELECT and HAVING share state. */
+static int
+check_aggregate_count(rasqal_world* world, const char* text, int expected)
+{
+  rasqal_query* query = rasqal_new_query(world, QUERY_LANGUAGE, NULL);
+  rasqal_algebra_aggregate* ae = NULL;
+  int failed = 1;
+
+  if(!query)
+    return 1;
+  if(!rasqal_query_prepare(query, (const unsigned char*)text, NULL)) {
+    ae = rasqal_algebra_query_prepare_aggregates(
+      query, NULL, rasqal_query_get_projection(query), query->modifier);
+    if(ae) {
+      failed = ae->counter != expected ||
+               raptor_sequence_size(ae->agg_exprs) != expected ||
+               raptor_sequence_size(ae->agg_vars_seq) != expected;
+      rasqal_free_algebra_aggregate(ae);
+    }
+  }
+  if(failed)
+    fprintf(stderr, "Expected %d aggregate slots for %s\n", expected, text);
+  rasqal_free_query(query);
+  return failed;
+}
+
+
 int
 main(int argc, char *argv[]) {
   char const *program = rasqal_basename(*argv);
@@ -3147,6 +3115,20 @@ main(int argc, char *argv[]) {
   world = rasqal_new_world();
   if(!world || rasqal_world_open(world))
     FAIL;
+
+  failures += check_aggregate_count(world,
+    "SELECT (SUM(?x + 1) AS ?a) (SUM(?x + 1) AS ?b) WHERE { ?x ?p ?y } "
+    "HAVING (SUM(?x + 1) > 0)", 1);
+  failures += check_aggregate_count(world,
+    "SELECT (COUNT(?x) AS ?a) (COUNT(DISTINCT ?x) AS ?b) "
+    "(COUNT(?y) AS ?c) (COUNT(1) AS ?d) WHERE { ?x ?p ?y } "
+    "HAVING (COUNT(DISTINCT ?x) > 0)", 4);
+  failures += check_aggregate_count(world,
+    "SELECT (SUM(?x + RAND()) AS ?a) (SUM(?x + RAND()) AS ?b) "
+    "WHERE { ?s ?p ?x }", 2);
+  failures += check_aggregate_count(world,
+    "SELECT (GROUP_CONCAT(?x) AS ?a) (GROUP_CONCAT(?x) AS ?b) "
+    "(GROUP_CONCAT(?x; SEPARATOR=',') AS ?c) WHERE { ?s ?p ?x }", 2);
   
   uri_string = raptor_uri_filename_to_uri_string("");
   if(!uri_string)
