@@ -311,6 +311,8 @@ typedef struct
   rasqal_rowsource* rowsource;
 
   int failed;
+  int finished;
+  int bare_tsv_header;
 
   /* Input fields */
   raptor_uri* base_uri;
@@ -347,30 +349,31 @@ rasqal_rowsource_sv_header_callback(sv *t, void *user_data,
 
   con = (rasqal_rowsource_sv_context*)user_data;
 
-  con->variables_count = count;
-
   for(i = 0; i < count; i++) {
     rasqal_variable *v;
     char *p = fields[i];
     size_t len = widths[i];
+    int offset;
 
-    if(*p == '?') {
+    if(len && *p == '?') {
       p++;
       len--;
-    }
-
-
+    } else if(con->data_is_turtle)
+      con->bare_tsv_header = 1;
 
     v = rasqal_variables_table_add2(con->vars_table,
                                     RASQAL_VARIABLE_TYPE_NORMAL,
                                     RASQAL_GOOD_CAST(const unsigned char*, p),
                                     len, NULL);
-    if(v) {
-      rasqal_rowsource_add_variable(con->rowsource, v);
-      /* above function takes a reference to v */
+    offset = rasqal_rowsource_add_variable(con->rowsource, v);
+    if(v)
       rasqal_free_variable(v);
+    if(offset < 0 || (unsigned int)offset != i) {
+      con->failed = 1;
+      return SV_STATUS_FAILED;
     }
   }
+  con->variables_count = count;
 
   return SV_STATUS_OK;
 }
@@ -387,8 +390,10 @@ rasqal_rowsource_sv_data_callback(sv *t, void *user_data,
 
   con = (rasqal_rowsource_sv_context*)user_data;
 
-
-
+  if(con->failed || count != con->variables_count) {
+    con->failed = 1;
+    return SV_STATUS_LINE_FIELDS;
+  }
   row = rasqal_new_row(con->rowsource);
   if(!row)
     goto fail;
@@ -484,12 +489,17 @@ rasqal_rowsource_sv_data_callback(sv *t, void *user_data,
                     con->offset, i);
     }
   }
-  raptor_sequence_push(con->results_sequence, row);
+  if(raptor_sequence_push(con->results_sequence, row)) {
+    con->failed = 1;
+    return SV_STATUS_NO_MEMORY;
+  }
 
   return SV_STATUS_OK;
 
   fail:
-  rasqal_free_row(row);
+  con->failed = 1;
+  if(row)
+    rasqal_free_row(row);
   return SV_STATUS_NO_MEMORY;
 }
 
@@ -553,38 +563,49 @@ rasqal_rowsource_sv_finish(rasqal_rowsource* rowsource, void *user_data)
 static void
 rasqal_rowsource_sv_process(rasqal_rowsource_sv_context* con)
 {
-  if(raptor_sequence_size(con->results_sequence) && con->variables_count > 0)
+  int header_end = 0;
+  int data_seen = 0;
+
+  if(con->finished || con->failed || raptor_sequence_size(con->results_sequence))
     return;
 
-  /* do some parsing - need some results */
   while(!raptor_iostream_read_eof(con->iostr)) {
-    size_t read_len;
+    int len = raptor_iostream_read_bytes(con->buffer, 1, FILE_READ_BUF_SIZE,
+                                         con->iostr);
+    if(len < 0) {
+      con->failed = 1;
+      return;
+    }
+    if(!len)
+      break;
+    if(sv_parse_chunk(con->t, con->buffer, (size_t)len) || con->failed) {
+      con->failed = 1;
+      return;
+    }
+    if(raptor_sequence_size(con->results_sequence))
+      return;
 
-    read_len = RASQAL_BAD_CAST(size_t,
-                               raptor_iostream_read_bytes(RASQAL_GOOD_CAST(char*, con->buffer), 1,
-                                                          FILE_READ_BUF_SIZE,
-                                                          con->iostr));
-    if(read_len > 0) {
-      sv_status_t status;
-
-      RASQAL_DEBUG2("processing %d bytes\n", RASQAL_GOOD_CAST(int, read_len));
-
-      status = sv_parse_chunk(con->t, con->buffer, read_len);
-      if(status != SV_STATUS_OK) {
-        con->failed++;
-        break;
+    /* libsv can discard an unterminated quoted record at EOF. */
+    if(!con->offset) {
+      int i;
+      for(i = 0; i < len; i++) {
+        if(con->buffer[i] == '\r' || con->buffer[i] == '\n')
+          header_end = 1;
+        else if(header_end)
+          data_seen = 1;
       }
     }
+  }
 
-    if(read_len < FILE_READ_BUF_SIZE) {
-      /* finished */
-      break;
-    }
-
-    /* end with variables sequence done AND at least one row */
-    if(con->variables_count > 0 &&
-       raptor_sequence_size(con->results_sequence) > 0)
-      break;
+  con->finished = 1;
+  if(sv_parse_chunk(con->t, NULL, 0) || !con->variables_count)
+    con->failed = 1;
+  if(!con->failed && !con->offset) {
+    /* Keep accepting legacy bare TSV headers with populated results. */
+    if(data_seen || con->bare_tsv_header)
+      con->failed = 1;
+    else
+      con->rowsource->flags |= RASQAL_ROWSOURCE_FLAGS_EMPTY_RESULT;
   }
 }
 
@@ -614,6 +635,8 @@ rasqal_rowsource_sv_read_row(rasqal_rowsource* rowsource,
 
   rasqal_rowsource_sv_process(con);
 
+  if(con->failed)
+    rowsource->failed = 1;
   if(!con->failed && raptor_sequence_size(con->results_sequence) > 0) {
     RASQAL_DEBUG1("getting row from stored sequence\n");
     row=(rasqal_row*)raptor_sequence_unshift(con->results_sequence);

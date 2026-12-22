@@ -183,6 +183,29 @@ class TestCompareQuery(CommandLineTest):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertTrue(result.stdout)
 
+    def test_header_only_bindings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for ext, header, other, invalid in (
+                ("csv", b"v\r\n", b"w\r\n", (b'"unfinished', b'v\n"unfinished', b"v,\n")),
+                ("tsv", b"?v\n", b"?w\n", (b"v\n", b"?\n", b"?v\t?v\n")),
+            ):
+                expected = Path(directory) / f"expected.{ext}"
+                actual = Path(directory) / f"actual.{ext}"
+                expected.write_bytes(header)
+                cases = [
+                    (header, 0), (header.rstrip(), 0), (other, 1),
+                    (header + b"1", 1), (b"", 2), (b"\n", 2),
+                ]
+                cases.extend((data, 2) for data in invalid)
+                for content, status in cases:
+                    with self.subTest(ext=ext, content=content):
+                        actual.write_bytes(content)
+                        result = subprocess.run(
+                            [self.tool, "-e", expected, "-a", actual],
+                            capture_output=True, text=True,
+                        )
+                        self.assertEqual(result.returncode, status, result.stderr)
+
     def test_order_sensitive(self):
         xml = (
             '<sparql xmlns="http://www.w3.org/2005/sparql-results#">'

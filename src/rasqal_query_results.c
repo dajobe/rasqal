@@ -2291,6 +2291,32 @@ cleanup:
 int main(int argc, char *argv[]);
 
 static int
+test_empty_bindings(rasqal_world* world, const char* uri, const char* text)
+{
+  raptor_uri* base = raptor_new_uri(world->raptor_world_ptr,
+                                    (const unsigned char*)uri);
+  rasqal_query_results* results;
+  int failed = 1;
+
+  if(!base)
+    return 1;
+  results = rasqal_new_query_results_from_string(world,
+      RASQAL_QUERY_RESULTS_BINDINGS, base, text, 0);
+  if(results) {
+    const unsigned char* name = rasqal_query_results_get_binding_name(results, 0);
+    failed = !name || strcmp((const char*)name, "v") ||
+             rasqal_query_results_get_bindings_count(results) != 1 ||
+             rasqal_query_results_get_count(results) != 0 ||
+             rasqal_query_results_rewind(results) ||
+             !rasqal_query_results_finished(results);
+    rasqal_free_query_results(results);
+  }
+  raptor_free_uri(base);
+  return failed;
+}
+
+
+static int
 test_xml_results(rasqal_world* world)
 {
   const char* empty =
@@ -2324,22 +2350,11 @@ test_xml_results(rasqal_world* world)
   raptor_uri* base = raptor_new_uri(world->raptor_world_ptr,
                                    (const unsigned char*)"http://example.org/test.srx");
   rasqal_query_results* results;
-  const unsigned char* name;
-  int failed = 1;
+  int failed;
 
   if(!base)
     return 1;
-  results = rasqal_new_query_results_from_string(world,
-      RASQAL_QUERY_RESULTS_BINDINGS, base, empty, 0);
-  if(results) {
-    name = rasqal_query_results_get_binding_name(results, 0);
-    failed = !name || strcmp((const char*)name, "v") ||
-             rasqal_query_results_get_bindings_count(results) != 1 ||
-             rasqal_query_results_get_count(results) != 0 ||
-             rasqal_query_results_rewind(results) ||
-             !rasqal_query_results_finished(results);
-    rasqal_free_query_results(results);
-  }
+  failed = test_empty_bindings(world, "http://example.org/test.srx", empty);
   results = rasqal_new_query_results_from_string(world,
       RASQAL_QUERY_RESULTS_BOOLEAN, base, boolean, 0);
   if(!results || rasqal_query_results_get_boolean(results) != 1)
@@ -2430,6 +2445,12 @@ main(int argc, char *argv[])
     failures++;
   } else {
     printf("%s: PASSED graph loading from string test\n", program);
+  }
+
+  if(test_empty_bindings(world, "http://example.org/test.csv", "v\r\n") ||
+     test_empty_bindings(world, "http://example.org/test.tsv", "?v\n")) {
+    fprintf(stderr, "%s: FAILED empty CSV/TSV results test\n", program);
+    failures++;
   }
 
   if(test_xml_results(world)) {
