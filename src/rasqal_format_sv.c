@@ -563,9 +563,6 @@ rasqal_rowsource_sv_finish(rasqal_rowsource* rowsource, void *user_data)
 static void
 rasqal_rowsource_sv_process(rasqal_rowsource_sv_context* con)
 {
-  int header_end = 0;
-  int data_seen = 0;
-
   if(con->finished || con->failed || raptor_sequence_size(con->results_sequence))
     return;
 
@@ -584,17 +581,6 @@ rasqal_rowsource_sv_process(rasqal_rowsource_sv_context* con)
     }
     if(raptor_sequence_size(con->results_sequence))
       return;
-
-    /* libsv can discard an unterminated quoted record at EOF. */
-    if(!con->offset) {
-      int i;
-      for(i = 0; i < len; i++) {
-        if(con->buffer[i] == '\r' || con->buffer[i] == '\n')
-          header_end = 1;
-        else if(header_end)
-          data_seen = 1;
-      }
-    }
   }
 
   con->finished = 1;
@@ -602,7 +588,7 @@ rasqal_rowsource_sv_process(rasqal_rowsource_sv_context* con)
     con->failed = 1;
   if(!con->failed && !con->offset) {
     /* Keep accepting legacy bare TSV headers with populated results. */
-    if(data_seen || con->bare_tsv_header)
+    if(con->bare_tsv_header)
       con->failed = 1;
     else
       con->rowsource->flags |= RASQAL_ROWSOURCE_FLAGS_EMPTY_RESULT;
