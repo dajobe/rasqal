@@ -553,6 +553,31 @@ rasqal_aggregation_rowsource_ensure_variables(rasqal_rowsource* rowsource,
 }
 
 
+/* COUNT(DISTINCT *) compares whole solution mappings. Keep unbound
+ * positions so that values bound to different variables stay distinct. */
+static raptor_sequence*
+rasqal_aggregation_row_key(rasqal_row* row)
+{
+  int i;
+  raptor_sequence* seq;
+
+  seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_literal,
+                            (raptor_data_print_handler)rasqal_literal_print);
+  if(!seq)
+    return NULL;
+
+  for(i = 0; i < row->size; i++) {
+    rasqal_literal* value = rasqal_new_literal_from_literal(row->values[i]);
+    if(raptor_sequence_push(seq, value)) {
+      raptor_free_sequence(seq);
+      return NULL;
+    }
+  }
+
+  return seq;
+}
+
+
 static rasqal_row*
 rasqal_aggregation_rowsource_read_row(rasqal_rowsource* rowsource,
                                       void *user_data)
@@ -685,15 +710,22 @@ rasqal_aggregation_rowsource_read_row(rasqal_rowsource* rowsource,
         rasqal_agg_expr_data* expr_data = &con->expr_data[i];
         raptor_sequence* seq;
         
-        /* SPARQL Aggregation uses ListEvalE() to evaluate - ignoring
-         * errors and filtering out expressions that fail
-         */
-        seq = rasqal_expression_sequence_evaluate(&evaluation.context,
-                                                  expr_data->exprs_seq,
-                                                  /* ignore_errors */ 1,
-                                                  &error);
-        if(error)
-          continue;
+        if(expr_data->map && expr_data->expr->op == RASQAL_EXPR_COUNT &&
+           expr_data->expr->arg1->op == RASQAL_EXPR_VARSTAR) {
+          seq = rasqal_aggregation_row_key(row);
+          if(!seq) {
+            error = 1;
+            break;
+          }
+        } else {
+          /* ListEvalE filters out expressions that fail. */
+          seq = rasqal_expression_sequence_evaluate(&evaluation.context,
+                                                    expr_data->exprs_seq,
+                                                    /* ignore_errors */ 1,
+                                                    &error);
+          if(error)
+            continue;
+        }
 
         if(expr_data->map) {
           if(rasqal_literal_sequence_sort_map_add_literal_sequence(expr_data->map, 

@@ -74,5 +74,21 @@ const regression_test tests_95[] = {
                  "{ ?z :q ?w . ?z :p ?o } GROUP BY ?w "
                  "HAVING (SUM(?o) = 6 && SUM(?o) > 5)"),
     "?w\t?a\t?b\n1\t6\t6\n" },
+  { "COUNT DISTINCT star compares complete group rows", INLINE_QUERY, "53.ttl",
+    SELECT_QUERY("?w (COUNT(*) AS ?a) (COUNT(DISTINCT *) AS ?b)",
+                 "{ ?z :q ?w . ?z ?p ?o } GROUP BY ?w ORDER BY ?w"),
+    "?w\t?a\t?b\n1\t5\t5\n2\t3\t3\n" },
+  EXPLICIT("COUNT DISTINCT star drops repeated mappings",
+           "(COUNT(DISTINCT *) AS ?d) (COUNT(*) AS ?n)",
+           "{ VALUES (?x ?y) { (1 2) (1 3) (1 2) (2 2) } }",
+           "?d\t?n\n3\t4\n"),
+  EXPLICIT("COUNT DISTINCT star preserves unbound positions",
+           "(COUNT(DISTINCT *) AS ?d)",
+           "{ VALUES (?x ?y) { (1 UNDEF) (UNDEF 1) (1 UNDEF) } }",
+           "?d\n2\n"),
+  EXPLICIT("HAVING counts distinct mappings within each group",
+           "?x", "{ VALUES (?x ?y) { (1 2) (1 2) (2 2) (2 3) } } "
+           "GROUP BY ?x HAVING (COUNT(*) = 2 && COUNT(DISTINCT *) = 1)",
+           "?x\n1\n"),
   TEST_END
 };
