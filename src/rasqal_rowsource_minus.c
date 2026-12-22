@@ -232,8 +232,8 @@ rasqal_minus_compatible_check(rasqal_row_compatible* map,
       
     variables_checked++;
     
-    /* Both bound: must be equal to be compatible */
-    if(!rasqal_literal_equals(lhs_value, rhs_value)) {
+    /* Shared bindings must denote the same RDF term. */
+    if(!rasqal_literal_same_term(lhs_value, rhs_value)) {
       is_compatible = 0;
       break;
     }

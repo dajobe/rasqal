@@ -161,7 +161,7 @@ rasqal_row_compatible_check(rasqal_row_compatible* map,
       continue;
     }
 
-    if(!rasqal_literal_equals(first_value, second_value)) {
+    if(!rasqal_literal_same_term(first_value, second_value)) {
       RASQAL_DEBUG3("row variable #%d - %s has different values\n", i, name);
       /* incompatible if not equal values */
       compatible = 0;
