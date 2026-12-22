@@ -815,10 +815,11 @@ rasqal_query_merge_graph_patterns(rasqal_query* query,
   }
 
   if(size == 1) {
-    /* Never merge a FILTER to an outer GROUP since you lose
-     * knowledge about variable scope
+    /* Keep the group for FILTER scope and for the empty left operand
+     * of a lone OPTIONAL's left join.
      */
-    merge_gp_ok = (op != RASQAL_GRAPH_PATTERN_OPERATOR_FILTER);
+    merge_gp_ok = (op != RASQAL_GRAPH_PATTERN_OPERATOR_FILTER &&
+                   op != RASQAL_GRAPH_PATTERN_OPERATOR_OPTIONAL);
     goto merge_check_done;
   }
 
