@@ -105,10 +105,22 @@ test_options_new_free(rasqal_world* world)
   return result;
 }
 
+typedef enum {
+  MATCH_XML, EMPTY_XML, DIFFERENT_NAME, SAME_STREAM, REVERSE_ORDER
+} binding_case;
+
 static int
-test_executed_bindings(rasqal_world* world)
+test_executed_bindings(rasqal_world* world, int stored, binding_case mode)
 {
   const char* queries[2];
+  const char* xml = mode != EMPTY_XML ?
+    "<sparql xmlns='http://www.w3.org/2005/sparql-results#'>"
+    "<head><variable name='v'/></head><results><result>"
+    "<binding name='v'><literal>a</literal></binding></result><result>"
+    "<binding name='v'><literal>b</literal></binding>"
+    "</result></results></sparql>" :
+    "<sparql xmlns='http://www.w3.org/2005/sparql-results#'>"
+    "<head><variable name='v'/></head><results/></sparql>";
   raptor_uri* base = raptor_new_uri(world->raptor_world_ptr,
                                    (const unsigned char*)"http://example.org/test.srx");
   rasqal_query* query[2] = { NULL, NULL };
@@ -120,25 +132,49 @@ test_executed_bindings(rasqal_world* world)
 
   if(!base)
     return 0;
-  queries[0] = "SELECT ?v WHERE { VALUES ?v { 1 2 3 4 5 6 7 8 } }";
-  queries[1] = "SELECT ?v WHERE { VALUES ?v { 8 7 6 5 4 3 2 1 } }";
+  if(mode == REVERSE_ORDER) {
+    queries[0] = "SELECT ?v WHERE { VALUES ?v { 1 2 3 4 5 6 7 8 } }";
+    queries[1] = "SELECT ?v WHERE { VALUES ?v { 8 7 6 5 4 3 2 1 } }";
+  } else {
+    queries[0] = "SELECT DISTINCT ?v WHERE { VALUES ?v { 'x' 'a' 'a' 'b' 'y' } } "
+                 "LIMIT 2 OFFSET 1";
+    queries[1] = mode == DIFFERENT_NAME ?
+                 "SELECT ?w WHERE { VALUES ?w { 'a' 'b' } }" : NULL;
+  }
   for(i = 0; i < 2 && queries[i]; i++) {
     query[i] = rasqal_new_query(world, "sparql", NULL);
     if(!query[i] || rasqal_query_prepare(query[i],
                                          (const unsigned char*)queries[i], base))
       goto cleanup;
-    rasqal_query_set_store_results(query[i], 1);
+    rasqal_query_set_store_results(query[i], stored);
     rows[i] = rasqal_query_execute(query[i]);
     if(!rows[i])
       goto cleanup;
   }
-  compare = rasqal_new_query_results_compare(world, rows[0], rows[1]);
+  if(mode == MATCH_XML || mode == EMPTY_XML)
+    rows[1] = rasqal_new_query_results_from_string(world,
+        RASQAL_QUERY_RESULTS_BINDINGS, base, xml, 0);
+  if(!rows[1] && mode != SAME_STREAM)
+    goto cleanup;
+  compare = rasqal_new_query_results_compare(world, rows[0],
+      mode == SAME_STREAM ? rows[0] : rows[1]);
   if(!compare)
     goto cleanup;
   result = rasqal_query_results_compare_execute(compare);
   if(!result)
     goto cleanup;
-  ok = result->equal;
+  if(mode != EMPTY_XML && mode != DIFFERENT_NAME)
+    ok = result->equal;
+  else
+    ok = !result->equal && result->differences_count &&
+         strstr(result->differences[0].description,
+                mode == DIFFERENT_NAME ? "Variable name mismatch" : "Row count mismatch");
+  if(ok && mode != DIFFERENT_NAME) {
+    /* Stored inputs are reusable. A consumed stream is a read error. */
+    rasqal_free_query_results_compare_result(result);
+    result = rasqal_query_results_compare_execute(compare);
+    ok = stored ? (result && result->equal) : !result;
+  }
 
   cleanup:
   if(result)
@@ -810,7 +846,13 @@ main(int argc, char *argv[])
   print_test_result("Options initialization", test_options_init(world));
 
   rasqal_world_open(world);
-  result = test_executed_bindings(world);
+  result = test_executed_bindings(world, 1, MATCH_XML) &&
+           test_executed_bindings(world, 1, DIFFERENT_NAME) &&
+           test_executed_bindings(world, 0, DIFFERENT_NAME) &&
+           test_executed_bindings(world, 0, MATCH_XML) &&
+           test_executed_bindings(world, 0, EMPTY_XML) &&
+           test_executed_bindings(world, 0, SAME_STREAM) &&
+           test_executed_bindings(world, 0, REVERSE_ORDER);
   failures += !result;
   print_test_result("Executed bindings", result);
 

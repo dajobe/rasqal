@@ -198,7 +198,8 @@ rasqal_query_results_compare_set_options(rasqal_query_results_compare* compare,
  * rasqal_query_results_compare_execute:
  * @compare: comparison context
  *
- * Execute the comparison and return detailed results.
+ * Execute the comparison and return detailed results. Comparing streaming
+ * bindings consumes them. Request stored results for repeated comparisons.
  *
  * Returns comparison result structure or NULL on failure.
  */
@@ -261,6 +262,8 @@ rasqal_query_results_compare_execute(rasqal_query_results_compare* compare)
   switch(first_type) {
     case RASQAL_QUERY_RESULTS_BINDINGS:
       equal = rasqal_query_results_compare_bindings_internal(compare);
+      if(equal < 0)
+        return NULL;
       break;
     case RASQAL_QUERY_RESULTS_BOOLEAN:
       equal = rasqal_query_results_compare_boolean_internal(compare);
@@ -538,7 +541,7 @@ rasqal_query_results_compare_add_triple_difference(rasqal_query_results_compare*
  * @compare: comparison context
  *
  * Compare bindings results internally.
- * Returns non-zero if equal, 0 if different.
+ * Returns 1 if equal, 0 if different, -1 on a read error.
  */
 static int
 rasqal_query_results_compare_bindings_internal(rasqal_query_results_compare* compare)
@@ -554,6 +557,12 @@ rasqal_query_results_compare_bindings_internal(rasqal_query_results_compare* com
 
   if(!compare)
     return 0;
+
+  /* Executed queries populate the projected variables on first access. */
+  first_bindings_count = rasqal_query_results_get_bindings_count(compare->first_results);
+  second_bindings_count = rasqal_query_results_get_bindings_count(compare->second_results);
+  if(first_bindings_count < 0 || second_bindings_count < 0)
+    return -1;
 
   first_vt = rasqal_query_results_get_variables_table(compare->first_results);
   second_vt = rasqal_query_results_get_variables_table(compare->second_results);
@@ -597,10 +606,6 @@ rasqal_query_results_compare_bindings_internal(rasqal_query_results_compare* com
     }
   }
 
-  /* Get bindings counts */
-  first_bindings_count = rasqal_query_results_get_bindings_count(compare->first_results);
-  second_bindings_count = rasqal_query_results_get_bindings_count(compare->second_results);
-
   /* Compare bindings counts */
   if(first_bindings_count != second_bindings_count) {
     char expected_str[32], actual_str[32];
@@ -617,10 +622,16 @@ rasqal_query_results_compare_bindings_internal(rasqal_query_results_compare* com
 
   /* Phase 2: Use optimized row collection approach */
   first_rows = collect_rows_with_ownership(compare->first_results, compare);
+  if(!first_rows)
+    return -1;
+  if(compare->first_results == compare->second_results) {
+    /* A stream cannot be collected twice. */
+    goto cleanup;
+  }
   second_rows = collect_rows_with_ownership(compare->second_results, compare);
 
-  if(!first_rows || !second_rows) {
-    equal = 0;
+  if(!second_rows) {
+    equal = -1;
     goto cleanup;
   }
 
@@ -1010,19 +1021,40 @@ collect_rows_with_ownership(rasqal_query_results* results,
     return NULL;
   }
 
-  /* Collect rows from results */
-
-  rasqal_query_results_rewind(results);
+  if(rasqal_query_results_rewind(results)) {
+    /* The bindings count lookup may already have fetched the first row.
+     * A stream with earlier rows missing cannot be compared in full. */
+    int count = rasqal_query_results_get_count(results);
+    if(count != (rasqal_query_results_finished(results) ? 0 : 1))
+      goto failed;
+    while(!rasqal_query_results_finished(results)) {
+      row = rasqal_query_results_get_current_row(results);
+      if(!row)
+        goto failed;
+      row = rasqal_new_row_from_row(row);
+      if(!row || raptor_sequence_push(rows, row))
+        goto failed;
+      rasqal_query_results_next(results);
+    }
+    if(rasqal_query_results_get_count(results) < 0)
+      goto failed;
+    return rows;
+  }
   for(rowi = 0; 1; rowi++) {
     row = rasqal_query_results_get_row_by_offset(results, rowi);
     if(!row)
       break;
 
     /* rasqal_query_results_get_row_by_offset already returns a copy that we own */
-    raptor_sequence_push(rows, row);
+    if(raptor_sequence_push(rows, row))
+      goto failed;
   }
 
   return rows;
+
+  failed:
+  raptor_free_sequence(rows);
+  return NULL;
 }
 
 
