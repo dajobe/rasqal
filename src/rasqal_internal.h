@@ -1458,7 +1458,7 @@ int rasqal_sequence_join(raptor_sequence* dest, raptor_sequence* src);
 
 
 typedef enum {
-  /* Warnings in 0..100 range.  Warn if LEVEL < world->warning_level */
+  /* Warnings in 0..100 range.  Warn if LEVEL <= world->warning_level */
   RASQAL_WARNING_LEVEL_MAYBE_ERROR  = 10,
   RASQAL_WARNING_LEVEL_STYLE        = 30,
   RASQAL_WARNING_LEVEL_STRICT_STYLE = 90,

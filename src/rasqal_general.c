@@ -1155,9 +1155,8 @@ rasqal_sequence_join(raptor_sequence* dest, raptor_sequence* src)
  * </para></listitem>
  * </orderedlist>
  *
- * When this method is called to set a warning level, only warnings
- * of less than @warning_level are reported.  The default warning
- * level is 50.
+ * Warnings at or below @warning_level are reported.  The default
+ * warning level is 50.
  *
  * Return value: non-0 on failure
  */

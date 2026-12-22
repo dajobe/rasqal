@@ -85,6 +85,25 @@ class TestRoqetWarnings(CommandLineTest):
                 self.assertEqual("Warning - " in result.stderr, status == 2, result.stderr)
 
 
+class TestSyntaxWarnings(CommandLineTest):
+    tool_name = "roqet"
+
+    def test_syntax_warning_threshold(self):
+        query = 'PREFIX a: <urn:a:> PREFIX a: <urn:a:> SELECT ?v WHERE { VALUES ?v { 1 } }'
+        for level, status in ((None, 2), (29, 0), (30, 2), (31, 2)):
+            with self.subTest(level=level):
+                options = [] if level is None else ["-W", str(level)]
+                result = subprocess.run(
+                    [self.tool, *options, "-e", query], capture_output=True, text=True
+                )
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(
+                    "PREFIX a can be defined only once" in result.stderr,
+                    status == 2,
+                    result.stderr,
+                )
+
+
 class TestCompareQuery(CommandLineTest):
     tool_name = "rasqal-compare"
 
@@ -119,6 +138,31 @@ class TestCompareQuery(CommandLineTest):
                             )
                         else:
                             self.assertEqual(result.returncode, 2, result.stderr)
+
+    def test_compare_syntax_warning(self):
+        with tempfile.TemporaryDirectory() as directory:
+            query = Path(directory) / "query.rq"
+            expected = Path(directory) / "expected.srx"
+            query.write_text(
+                "PREFIX a: <urn:a:> PREFIX a: <urn:a:> ASK { VALUES ?v { 1 } }"
+            )
+            expected.write_text(
+                '<sparql xmlns="http://www.w3.org/2005/sparql-results#">'
+                '<head/><boolean>true</boolean></sparql>'
+            )
+            for level in (29, 30, 31):
+                with self.subTest(level=level):
+                    result = subprocess.run(
+                        [self.tool, "-e", expected, "-q", query, "-w", str(level)],
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(
+                        "PREFIX a can be defined only once" in result.stderr,
+                        level >= 30,
+                        result.stderr,
+                    )
 
     @unittest.skipUnless(shutil.which("valgrind"), "requires Valgrind")
     def test_help_version_cleanup(self):
