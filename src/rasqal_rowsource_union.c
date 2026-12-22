@@ -83,13 +83,14 @@ rasqal_union_rowsource_clear_variables(rasqal_query* query,
   if(num_variables <= 0)
     return;
 
-  /* Clear all variable values for clean start of next UNION branch */
+  /* Discard branch-local assignments, retaining the enclosing solution
+   * for nested EXISTS expressions in the next branch. */
   for(i = 0; i < num_variables; i++) {
     rasqal_variable* var = rasqal_query_get_variable_by_offset(query, i);
     if(var) {
-      if(var->value)
-        rasqal_free_literal(var->value);
-      var->value = NULL;
+      rasqal_row* outer = query->exists_bindings;
+      rasqal_literal* value = outer && i < outer->size ? outer->values[i] : NULL;
+      rasqal_variable_set_value(var, value ? rasqal_new_literal_from_literal(value) : NULL);
     }
   }
 }

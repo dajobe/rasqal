@@ -198,7 +198,7 @@ rasqal_rowsource_prepare_expression(rasqal_rowsource* rowsource,
 }
 
 
-/* Save out-of-scope values and expose only the caller's initial bindings.
+/* Expose the current outer solution or the caller's initial bindings.
  * Pair every call with rasqal_rowsource_restore_variables() on all exit
  * paths, including errors.  Each variable has only one saved value, so
  * restore before saving again on the same rowsource. */
@@ -208,9 +208,13 @@ rasqal_rowsource_save_variables(rasqal_rowsource* rowsource)
   rasqal_saved_variable* saved;
 
   for(saved = rowsource->saved_variables; saved; saved = saved->next) {
+    rasqal_row* outer = rowsource->query ? rowsource->query->exists_bindings : NULL;
+    int offset = saved->variable->offset;
+    rasqal_literal* value = saved->initial ? saved->initial->value : NULL;
+    if(outer && offset >= 0 && offset < outer->size && outer->values[offset])
+      value = outer->values[offset];
     saved->value = saved->variable->value;
-    saved->variable->value = saved->initial
-        ? rasqal_new_literal_from_literal(saved->initial->value) : NULL;
+    saved->variable->value = value ? rasqal_new_literal_from_literal(value) : NULL;
   }
   rowsource->variables_saved = 1;
 }

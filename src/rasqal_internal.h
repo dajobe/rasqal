@@ -755,6 +755,7 @@ struct rasqal_query_s {
   rasqal_variables_table* vars_table;
   /* Values supplied by the caller, independent of the current scan. */
   rasqal_variables_table* initial_bindings;
+  rasqal_row* exists_bindings; /* borrowed during correlated evaluation */
 
   /* WAS: The number of selected variables: these are always the first
    * in the variables table and are the ones returned to the user.
