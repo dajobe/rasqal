@@ -25,6 +25,9 @@
 
 typedef struct compare_query_results_t compare_query_results;
 
+/* options.c */
+int rasqal_cmdline_parse_warning_level(const char* arg);
+
 /* read_files.c */
 unsigned char* rasqal_cmdline_read_file_fh(rasqal_world* world, FILE* fh, const char* filename, const char* label, size_t* len_p);
 

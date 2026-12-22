@@ -61,6 +61,38 @@ class CommandLineTest(unittest.TestCase):
 class TestCompareQuery(CommandLineTest):
     tool_name = "rasqal-compare"
 
+    def test_warning_level(self):
+        with tempfile.TemporaryDirectory() as directory:
+            query = Path(directory) / "query.rq"
+            expected = Path(directory) / "expected.srx"
+            query.write_text('SELECT ?v ?unused WHERE { VALUES ?v { "a" } }')
+            expected.write_text(
+                '<sparql xmlns="http://www.w3.org/2005/sparql-results#">'
+                '<head><variable name="v"/><variable name="unused"/></head>'
+                '<results><result><binding name="v"><literal>a</literal></binding>'
+                '</result></results></sparql>'
+            )
+            command = [self.tool, "-e", expected, "-q", query]
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr.count("Warning:"), 1, result.stderr)
+
+            counts = {"0": 0, "50": 1, "100": 2}
+            for option in ("-w", "--warnings"):
+                for level in (*counts, "101", "bad", " 7", "+7", None):
+                    with self.subTest(option=option, level=level):
+                        args = [*command, option]
+                        if level is not None:
+                            args.append(level)
+                        result = subprocess.run(args, capture_output=True, text=True)
+                        if level in counts:
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertEqual(
+                                result.stderr.count("Warning:"), counts[level], result.stderr
+                            )
+                        else:
+                            self.assertEqual(result.returncode, 2, result.stderr)
+
     def test_order_sensitive(self):
         xml = (
             '<sparql xmlns="http://www.w3.org/2005/sparql-results#">'

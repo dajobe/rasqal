@@ -77,7 +77,7 @@ static char *program = NULL;
 #define HELP_PAD "\n      "
 #endif
 
-#define GETOPT_STRING "a:b:c:d:e:F:G:hi:jl:km:oq:R:s:t:uvVwxS:"
+#define GETOPT_STRING "a:b:c:d:e:F:G:hi:jl:km:oq:R:s:t:uvVw:xS:"
 
 #ifdef HAVE_GETOPT_LONG
 
@@ -121,18 +121,24 @@ static const char *title_string = "Rasqal SPARQL Query Results Comparison Utilit
 static void
 rasqal_compare_log_handler(void* user_data, raptor_log_message *message)
 {
-  /* Only interested in errors and more severe */
-  if(message->level < RAPTOR_LOG_LEVEL_ERROR)
+  int warning_level = *(const int*)user_data;
+  int warning = message->level == RAPTOR_LOG_LEVEL_WARN;
+
+  if(message->level < RAPTOR_LOG_LEVEL_WARN)
     return;
 
-  fprintf(stderr, "%s: Error: ", program);
+  if(warning && warning_level == 0)
+    return;
+
+  fprintf(stderr, "%s: %s: ", program, warning ? "Warning" : "Error");
   if(message->locator) {
     raptor_locator_print(message->locator, stderr);
     fputs(" : ", stderr);
   }
   fprintf(stderr, "%s\n", message->text);
 
-  error_count++;
+  if(!warning)
+    error_count++;
 }
 
 
@@ -717,8 +723,8 @@ main(int argc, char *argv[])
   }
 
   raptor_world_ptr = rasqal_world_get_raptor(world);
-  rasqal_world_set_log_handler(world, world, rasqal_compare_log_handler);
-  /* Warning handler is not available in public API */
+  rasqal_world_set_log_handler(world, &warning_level,
+                               rasqal_compare_log_handler);
 
   /* Initialize comparison options with defaults */
   rasqal_query_results_compare_options_init(&options);
@@ -865,10 +871,14 @@ main(int argc, char *argv[])
         exit(0);
 
       case 'w':
-        if(optarg)
-          warning_level = atoi(optarg);
-        if(warning_level >= 0)
-          rasqal_world_set_warning_level(world, (unsigned int)warning_level);
+        warning_level = rasqal_cmdline_parse_warning_level(optarg);
+        if(warning_level < 0) {
+          fprintf(stderr, "%s: Expected a warning level from 0 to 100\n",
+                  program);
+          usage = 1;
+          break;
+        }
+        rasqal_world_set_warning_level(world, (unsigned int)warning_level);
         break;
 
       case 'x':
@@ -914,8 +924,8 @@ main(int argc, char *argv[])
 
   if(usage) {
     fprintf(stderr, "Try `%s -h' for more information.\n", program);
-    rasqal_free_world(world);
-    return(2);
+    rc = 2;
+    goto tidy;
   }
 
   if(help) {

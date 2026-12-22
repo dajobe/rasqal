@@ -45,6 +45,7 @@ ANALYZE_COMMAND = $(ANALYZE) \
 noinst_LTLIBRARIES = librasqalcmdline.la
 
 librasqalcmdline_la_SOURCES = \
+options.c \
 read_files.c \
 results.c \
 rasqalcmdline.h
