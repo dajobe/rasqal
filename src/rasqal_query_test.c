@@ -1652,12 +1652,35 @@ main(int argc, char **argv) {
   rasqal_free_query_results(results);
   results = NULL;
 
+  if(raptor_sequence_size(query->results)) {
+    fprintf(stderr, "%s: released results left slots in the query\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
   printf("%s: executing query #4\n", program);
   results = rasqal_query_execute(query);
   if(!results) {
     fprintf(stderr, "%s: query execution 4 FAILED\n", program);
     rc = 1;
     goto tidy;
+  }
+
+  /* Release the first of two live results, then the caller's query
+   * reference. The remaining result must keep the query alive. */
+  {
+    rasqal_query_results* other = rasqal_query_execute(query);
+    if(!other) {
+      rc = 1;
+      goto tidy;
+    }
+    rasqal_free_query_results(results);
+    results = other;
+    if(raptor_sequence_size(query->results) != 1 ||
+       raptor_sequence_get_at(query->results, 0) != other)
+      rc = 1;
+    rasqal_free_query(query);
+    query = NULL;
   }
 
   tidy:

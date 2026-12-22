@@ -1608,7 +1608,12 @@ rasqal_query_remove_query_result(rasqal_query* query,
     result = (rasqal_query_results*)raptor_sequence_get_at(query->results, i);
 
     if(result == query_results) {
-      raptor_sequence_set_at(query->results, i, NULL);
+      /* Keep only live results. pop() bypasses the sequence free handler,
+       * so release the reference explicitly after the last query access. */
+      if(i != size - 1)
+        raptor_sequence_swap(query->results, i, size - 1);
+      raptor_sequence_pop(query->results);
+      rasqal_query_results_remove_query_reference(query_results);
       break;
     }
   }
