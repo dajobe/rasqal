@@ -4363,9 +4363,10 @@ rasqal_literal_same_term(rasqal_literal* l1, rasqal_literal* l2)
     return rasqal_literal_uri_equals(l1, l2);
 
   if(type1 == RASQAL_LITERAL_STRING)
-    /* value compare */
-    return rasqal_literal_string_equals_flags(l1, l2, RASQAL_COMPARE_XQUERY,
-                                              NULL);
+    /* Compare numeric lexical forms while keeping plain literals
+     * equivalent to explicitly typed xsd:string literals. */
+    return rasqal_literal_string_equals_flags(l1, l2,
+        RASQAL_COMPARE_RDF | RASQAL_COMPARE_XQUERY, NULL);
 
   if(type1 == RASQAL_LITERAL_BLANK)
     return rasqal_literal_blank_equals(l1, l2);

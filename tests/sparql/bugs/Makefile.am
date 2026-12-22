@@ -24,7 +24,7 @@ MANIFEST_FILE= manifest.ttl
 EXTRA_PROGRAMS = rasqal_regression_test
 AM_CPPFLAGS = @RASQAL_INTERNAL_CPPFLAGS@ -I$(top_builddir)/src -I$(top_srcdir)/utils
 rasqal_regression_test_SOURCES = rasqal_regression_test.c rasqal_regression_test.h \
-  38.c 48.c 49.c 50.c 51.c 52.c 57.c 61.c 62.c 67.c 68.c 69.c 70.c 71.c
+  38.c 48.c 49.c 50.c 51.c 52.c 57.c 61.c 62.c 65.c 67.c 68.c 69.c 70.c 71.c
 rasqal_regression_test_LDADD = $(top_builddir)/utils/librasqalcmdline.la \
   $(top_builddir)/src/librasqal.la @RASQAL_EXTERNAL_LIBS@
 
