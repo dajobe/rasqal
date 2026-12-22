@@ -1,20 +1,18 @@
 # Rasqal Testing Framework
 
-This document describes the testing approach used in the Rasqal
-project, including test organization, execution, and framework
-architecture.
+This document describes the testing approach used in the Rasqal project,
+including test organization, execution, and framework architecture.
 
 ## Overview
 
-Rasqal uses a testing framework that supports multiple query
-languages (SPARQL, LAQRS), various test types (lexer, parser, query
-execution), and specialized testing scenarios (warnings, algebra,
-engine limits). The framework is built around W3C test suite
-standards and provides both automated and manual testing
+Rasqal uses a testing framework that supports multiple query languages (SPARQL,
+LAQRS), various test types (lexer, parser, query execution), and specialized
+testing scenarios (warnings, algebra, engine limits). The framework is built
+around W3C test suite standards and provides both automated and manual testing
 capabilities.
 
-**Current Test State**: See [state.md](state.md) for the current test
-results, feature implementation status, and known limitations.
+**Current Test State**: See [state.md](state.md) for the current test results,
+feature implementation status, and known limitations.
 
 ## Test Framework Architecture
 
@@ -76,26 +74,29 @@ Test suites follow the format: `<language>-<testtype>-<mode>`
 
 ### Components
 
-- **`<language>`**: The query language being tested (e.g., `sparql`, `sparql11`, `laqrs`)
-- **`<testtype>`**: The type of test being performed (e.g., `query`, `update`, `syntax`, `parser`, `lexer`)
-- **`<mode>`**: The expected behavior or execution mode (e.g., `positive`, `negative`, `approved`)
+- **`<language>`**: The query language being tested (e.g., `sparql`, `sparql11`,
+  `laqrs`)
+- **`<testtype>`**: The type of test being performed (e.g., `query`, `update`,
+  `syntax`, `parser`, `lexer`)
+- **`<mode>`**: The expected behavior or execution mode (e.g., `positive`,
+  `negative`, `approved`)
 
 ### Examples
 
-| Suite Name | Language | Test Type | Mode | Description |
-|------------|----------|-----------|------|-------------|
-| `sparql-query` | SPARQL | Query execution | - | Full query execution tests |
-| `sparql-query-negative` | SPARQL | Query execution | Negative | Tests that should fail |
-| `sparql-lexer` | SPARQL | Lexer | - | Lexical analysis only |
-| `sparql-parser` | SPARQL | Parser | - | Syntax parsing only |
-| `sparql-parser-positive` | SPARQL | Parser | Positive | Valid syntax tests |
-| `sparql-parser-negative` | SPARQL | Parser | Negative | Invalid syntax tests |
-| `sparql-warnings` | SPARQL | Warnings | - | Warning generation tests |
-| `sparql-algebra` | SPARQL | Algebra | - | SPARQL algebra tests |
-| `laqrs-parser-positive` | LAQRS | Parser | Positive | Valid LAQRS syntax |
-| `laqrs-parser-negative` | LAQRS | Parser | Negative | Invalid LAQRS syntax |
-| `engine` | Engine | Core | - | Core engine functionality |
-| `engine-limit` | Engine | Limits | - | Engine boundary tests |
+| Suite Name               | Language | Test Type       | Mode     | Description                |
+|:-------------------------|:---------|:----------------|:---------|:---------------------------|
+| `sparql-query`           | SPARQL   | Query execution | -        | Full query execution tests |
+| `sparql-query-negative`  | SPARQL   | Query execution | Negative | Tests that should fail     |
+| `sparql-lexer`           | SPARQL   | Lexer           | -        | Lexical analysis only      |
+| `sparql-parser`          | SPARQL   | Parser          | -        | Syntax parsing only        |
+| `sparql-parser-positive` | SPARQL   | Parser          | Positive | Valid syntax tests         |
+| `sparql-parser-negative` | SPARQL   | Parser          | Negative | Invalid syntax tests       |
+| `sparql-warnings`        | SPARQL   | Warnings        | -        | Warning generation tests   |
+| `sparql-algebra`         | SPARQL   | Algebra         | -        | SPARQL algebra tests       |
+| `laqrs-parser-positive`  | LAQRS    | Parser          | Positive | Valid LAQRS syntax         |
+| `laqrs-parser-negative`  | LAQRS    | Parser          | Negative | Invalid LAQRS syntax       |
+| `engine`                 | Engine   | Core            | -        | Core engine functionality  |
+| `engine-limit`           | Engine   | Limits          | -        | Engine boundary tests      |
 
 ## Test Execution Modes
 
@@ -154,16 +155,13 @@ The framework uses a mapping-based system to determine test behavior:
 
 Each test suite has a configuration that defines:
 
-- **Execution Mode**: How the tests are run (lexer-only, parser-only,
-    full execution)
-- **Test ID Predicate**: Which RDF predicate to use for extracting
-    test IDs
-- **Support for Negative Tests**: Whether the suite supports tests
-    that should fail
-- **Support for Execution**: Whether the suite supports full query
-    execution
-- **Test Type**: Standard W3C test types or custom types (e.g.,
-    `t:WarningTest`)
+- **Execution Mode**: How the tests are run (lexer-only, parser-only, full
+  execution)
+- **Test ID Predicate**: Which RDF predicate to use for extracting test IDs
+- **Support for Negative Tests**: Whether the suite supports tests that should
+  fail
+- **Support for Execution**: Whether the suite supports full query execution
+- **Test Type**: Standard W3C test types or custom types (e.g., `t:WarningTest`)
 
 ### Configuration Examples
 
@@ -218,37 +216,34 @@ KNOWN_TEST_SUITES = {
 
 ### Warning Test Suite (`sparql-warnings`)
 
-The `sparql-warnings` test suite is a specialized test type that
-validates warning generation rather than query execution results.
+The `sparql-warnings` test suite is a specialized test type that validates
+warning generation rather than query execution results.
 
 **Key Characteristics:**
 
-- **Test Type**: Uses custom `t:WarningTest` type (not standard W3C
-    test types)
-- **Exit Code Handling**: Treats roqet exit code 2 (warning) as
-    success
-- **Result Comparison**: Skips result comparison since tests focus on
-    warning generation
+- **Test Type**: Uses custom `t:WarningTest` type (not standard W3C test types)
+- **Exit Code Handling**: Treats roqet exit code 2 (warning) as success
+- **Result Comparison**: Skips result comparison since tests focus on warning
+  generation
 - **Execution Mode**: Full execution with warning detection
 
 **Implementation Details:**
 
 - **Framework Support**: Requires custom test type in
-    `sparql_test_framework/types.py`
-- **Exit Code Semantics**: roqet returns exit code 2 for warnings
-    (vs. 0=success, 1=error)
-- **Test Behavior**: Validates that queries generate expected
-    warnings without failing
-- **Manifest Format**: Uses `t:WarningTest` type with `qt:query`
-    actions
+  `sparql_test_framework/types.py`
+- **Exit Code Semantics**: roqet returns exit code 2 for warnings (vs.
+  0=success, 1=error)
+- **Test Behavior**: Validates that queries generate expected warnings without
+  failing
+- **Manifest Format**: Uses `t:WarningTest` type with `qt:query` actions
 
 **Usage:**
 
 - **Location**: `tests/sparql/warnings/`
-- **Test Files**: 3 warning test cases (`warning-1.rq`,
-    `warning-2.rq`, `warning-3.rq`)
-- **Expected Results**: Empty result files (focus on warning
-    generation, not results)
+- **Test Files**: 3 warning test cases (`warning-1.rq`, `warning-2.rq`,
+  `warning-3.rq`)
+- **Expected Results**: Empty result files (focus on warning generation, not
+  results)
 - **Makefile Integration**: Uses `get-testsuite-sparql-warnings` rule
 
 ## Test Execution Workflow
@@ -256,15 +251,14 @@ validates warning generation rather than query execution results.
 ### 1. Test Discovery
 
 - **Manifest Parsing**: RDF/Turtle manifest files define test metadata
-- **Test ID Extraction**: Uses configured predicate to extract test
-    identifiers
+- **Test ID Extraction**: Uses configured predicate to extract test identifiers
 - **Test Type Resolution**: Determines test behavior based on type
 
 ### 2. Test Configuration
 
 - **Suite Configuration**: Loads execution mode and settings
-- **Test Configuration**: Builds individual test configuration from
-    manifest data
+- **Test Configuration**: Builds individual test configuration from manifest
+  data
 - **Path Resolution**: Resolves relative paths for test files
 
 ### 3. Test Execution
@@ -277,8 +271,7 @@ validates warning generation rather than query execution results.
 ### 4. Result Processing
 
 - **Output Capture**: Captures stdout/stderr from execution
-- **Result Comparison**: Compares actual vs expected results (if
-    applicable)
+- **Result Comparison**: Compares actual vs expected results (if applicable)
 - **Format Validation**: Validates output format compliance
 - **Report Generation**: Creates test reports (EARL, JUnit)
 
@@ -323,9 +316,8 @@ check: get-testsuites-list
 
 ### Co-located Test Structure
 
-The SPARQL Test Framework includes comprehensive unit tests
-co-located with the code they test for better maintainability and
-discoverability:
+The SPARQL Test Framework includes comprehensive unit tests co-located with the
+code they test for better maintainability and discoverability:
 
 **Key Benefits:**
 
@@ -403,10 +395,10 @@ make check-unit
 
 #### Core Module Tests
 
-- **config.py tests**: Test configuration classes, suite management,
-    skip conditions
-- **manifest.py tests**: Test RDF manifest parsing, test discovery,
-    nested manifests
+- **config.py tests**: Test configuration classes, suite management, skip
+  conditions
+- **manifest.py tests**: Test RDF manifest parsing, test discovery, nested
+  manifests
 - **types.py tests**: Test namespace handling, type resolution, result display
 - **execution.py tests**: Test execution orchestration, roqet integration
 - **utils.py tests**: Test path resolution, logging, command execution
@@ -425,8 +417,7 @@ make check-unit
 
 #### Integration Tests
 
-- **Cross-module functionality**: Test interactions between framework
-    components
+- **Cross-module functionality**: Test interactions between framework components
 - **Backward compatibility**: Test compatibility layer functionality
 - **End-to-end workflows**: Test complete framework workflows
 
@@ -441,8 +432,8 @@ make check-unit
 
 #### Test Quality
 
-- **Comprehensive coverage**: Tests cover normal cases, edge cases,
-    and error conditions
+- **Comprehensive coverage**: Tests cover normal cases, edge cases, and error
+  conditions
 - **Mock dependencies**: External dependencies are mocked for isolation
 - **Fast execution**: Unit tests run quickly for rapid feedback
 - **Clear assertions**: Tests have descriptive names and clear failure messages
@@ -455,10 +446,9 @@ Most SPARQL test directories use: `sparql-lexer sparql-parser sparql-query`
 
 ### Specialized Patterns
 
-- **ValueTesting, ExprEquals**: Include negative tests
-    (`sparql-query-negative`)
-- **update, aggregate**: Use parser-positive/parser-negative instead
-    of lexer/parser
+- **ValueTesting, ExprEquals**: Include negative tests (`sparql-query-negative`)
+- **update, aggregate**: Use parser-positive/parser-negative instead of
+  lexer/parser
 - **sparql11, federated**: Only use `sparql-parser-positive`
 - **bugs**: Only use `sparql-query`
 - **warnings**: Only use `sparql-warnings`
@@ -491,27 +481,25 @@ Most SPARQL test directories use: `sparql-lexer sparql-parser sparql-query`
 
 ### Environment Variables
 
-The framework supports the following environment variables for
-configuring test execution behavior:
+The framework supports the following environment variables for configuring test
+execution behavior:
 
 - **`RASQAL_COMPARE_ENABLE=yes`**: Automatically enables the
-  `--use-rasqal-compare` flag for all test executions. When set to
-  `"yes"` (case-insensitive), the framework will automatically use the
-  `rasqal-compare` utility for result comparison instead of the default
-  textual comparison method. This is particularly useful for graph result
-  comparison, as `rasqal-compare` provides more robust RDF graph
-  isomorphism checking. The environment variable is checked by:
+  `--use-rasqal-compare` flag for all test executions. When set to `"yes"`
+  (case-insensitive), the framework will automatically use the `rasqal-compare`
+  utility for result comparison instead of the default textual comparison
+  method. This is particularly useful for graph result comparison, as
+  `rasqal-compare` provides more robust RDF graph isomorphism checking. The
+  environment variable is checked by:
   - `run-test-suites` (test orchestrator)
   - `create-test-plan` (test plan generator)
-  Setting this variable is equivalent to passing
-  `--use-rasqal-compare` to all test runner invocations. If the flag is
-  explicitly provided via command-line arguments, the environment
-  variable will not override it. This environment variable is
-  particularly useful when invoked before `make check`, either at the
-  top level (which recursively runs `make check` in all test
-  directories) or in a single test directory, as it enables the flag
-  for all test executions without needing to modify individual test
-  configurations.
+  Setting this variable is equivalent to passing `--use-rasqal-compare` to all
+  test runner invocations. If the flag is explicitly provided via command-line
+  arguments, the environment variable will not override it. This environment
+  variable is particularly useful when invoked before `make check`, either at
+  the top level (which recursively runs `make check` in all test directories) or
+  in a single test directory, as it enables the flag for all test executions
+  without needing to modify individual test configurations.
 
 ## Test Data and Formats
 
@@ -579,58 +567,54 @@ configuring test execution behavior:
 
 #### **Namespace Management**
 
-- **Data-driven Configuration**: Use configuration dictionaries
-    instead of hardcoded if/elif chains
-- **Centralized Namespace Mapping**: All URI-to-prefix mappings in
-    one location
-- **Comprehensive Coverage**: Include all namespace prefixes used in
-    the framework
+- **Data-driven Configuration**: Use configuration dictionaries instead of
+  hardcoded if/elif chains
+- **Centralized Namespace Mapping**: All URI-to-prefix mappings in one location
+- **Comprehensive Coverage**: Include all namespace prefixes used in the
+  framework
 - **Fallback Handling**: Graceful degradation for unknown namespaces
 
 #### **Exit Code Semantics**
 
-- **Tool-Specific Codes**: Different tools use different exit codes
-    (roqet: 0=success, 1=error, 2=warning)
-- **Test Type Extensibility**: Framework supports custom test types
-    through namespace mapping
-- **Result Comparison Logic**: Some test types need to skip result
-    comparison and focus on execution behavior
+- **Tool-Specific Codes**: Different tools use different exit codes (roqet:
+  0=success, 1=error, 2=warning)
+- **Test Type Extensibility**: Framework supports custom test types through
+  namespace mapping
+- **Result Comparison Logic**: Some test types need to skip result comparison
+  and focus on execution behavior
 
 #### **Template System Design**
 
-- **Shell Variable Expansion**: `$(srcdir)` expansion can introduce
-    newlines in unexpected places
-- **Template Variable Normalization**: Template variables must be
-    normalized before use
-- **Action Template Validation**: Script references must be updated
-    to use new CLI entry points
+- **Shell Variable Expansion**: `$(srcdir)` expansion can introduce newlines in
+  unexpected places
+- **Template Variable Normalization**: Template variables must be normalized
+  before use
+- **Action Template Validation**: Script references must be updated to use new
+  CLI entry points
 
 ### Debugging and Problem Resolution
 
 #### **Infrastructure Issues**
 
-- **Plan File Parsing**: Robust regex patterns required for parsing
-    multi-line Turtle literals
-- **Format Detection**: Intelligent format detection needed for
-    SPARQL result files
-- **Global Variable Management**: Stateful operations need careful
-    handling
-- **Tool Dependencies**: External tools have specific requirements
-    and flags
+- **Plan File Parsing**: Robust regex patterns required for parsing multi-line
+  Turtle literals
+- **Format Detection**: Intelligent format detection needed for SPARQL result
+  files
+- **Global Variable Management**: Stateful operations need careful handling
+- **Tool Dependencies**: External tools have specific requirements and flags
 
 #### **Testing and Validation**
 
-- **Real-world Validation**: Unit tests alone insufficient;
-    integration testing crucial
-- **Error Investigation**: Preserving intermediate files is essential
-    for debugging. Use the `--preserve` flag with the main test runners
-    (`run-test-suites`, `run-sparql-tests`, `test-algebra`) to save
-    temporary output and log files in the test's working directory instead
-    of deleting them.
-- **Systematic Approach**: Methodical comparison of old vs new
-    implementations reveals missing functionality
-- **Cross-Platform Compatibility**: Test fixes work across different
-    build environments
+- **Real-world Validation**: Unit tests alone insufficient; integration testing
+  crucial
+- **Error Investigation**: Preserving intermediate files is essential for
+  debugging. Use the `--preserve` flag with the main test runners
+  (`run-test-suites`, `run-sparql-tests`, `test-algebra`) to save temporary
+  output and log files in the test's working directory instead of deleting them.
+- **Systematic Approach**: Methodical comparison of old vs new implementations
+  reveals missing functionality
+- **Cross-Platform Compatibility**: Test fixes work across different build
+  environments
 
 ## Troubleshooting
 
@@ -645,8 +629,8 @@ configuring test execution behavior:
 
 - **Verbose Logging**: Use `--verbose` flags for detailed output
 - **Dry Run**: Use `--dry-run` to see commands without execution
-- **Preserve Files**: Use `--preserve` to keep temporary log and output
-    files for inspection.
+- **Preserve Files**: Use `--preserve` to keep temporary log and output files
+  for inspection.
 - **Single Test**: Run individual tests for isolation
 - **Manual Execution**: Run roqet commands manually for verification
 
@@ -654,7 +638,8 @@ configuring test execution behavior:
 
 ### Documentation
 
-- **W3C Test Suite Standards**: [SPARQL 1.1 Test Suite](https://www.w3.org/2009/sparql/docs/tests/)
+- **W3C Test Suite Standards**: [SPARQL 1.1 Test
+  Suite](https://www.w3.org/2009/sparql/docs/tests/)
 - **Rasqal Framework**: `tests/sparql_test_framework/` package
 - **Build System**: Makefile.am files in test directories
 
