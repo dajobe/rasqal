@@ -73,23 +73,20 @@ typedef struct
 
 
 static void
-rasqal_union_rowsource_clear_variables(rasqal_query* query,
-                                       rasqal_union_rowsource_context* con)
+rasqal_union_rowsource_clear_variables(rasqal_rowsource* rowsource)
 {
+  rasqal_row* outer = rowsource->query->exists_bindings;
   int i;
-  int num_variables;
 
-  num_variables = rasqal_variables_table_get_total_variables_count(query->vars_table);
-  if(num_variables <= 0)
-    return;
-
-  /* Discard branch-local assignments, retaining the enclosing solution
-   * for nested EXISTS expressions in the next branch. */
-  for(i = 0; i < num_variables; i++) {
-    rasqal_variable* var = rasqal_query_get_variable_by_offset(query, i);
+  /* Only reset UNION variables.  Enclosing rowsources such as GRAPH
+   * still need their bindings while the right branch runs. */
+  for(i = 0; i < rowsource->size; i++) {
+    rasqal_variable* var = rasqal_rowsource_get_variable_by_offset(rowsource, i);
     if(var) {
-      rasqal_row* outer = query->exists_bindings;
-      rasqal_literal* value = outer && i < outer->size ? outer->values[i] : NULL;
+      int offset = var->offset;
+      rasqal_literal* value = NULL;
+      if(outer && offset >= 0 && offset < outer->size)
+        value = outer->values[offset];
       rasqal_variable_set_value(var, value ? rasqal_new_literal_from_literal(value) : NULL);
     }
   }
@@ -238,7 +235,7 @@ rasqal_union_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 
     if(!row) {
       /* Transition from left to right branch - clear variables for isolation */
-      rasqal_union_rowsource_clear_variables(rowsource->query, con);
+      rasqal_union_rowsource_clear_variables(rowsource);
       con->state = 1;
     }
     else {
