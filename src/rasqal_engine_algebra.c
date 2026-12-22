@@ -333,7 +333,7 @@ eval(D(G), Graph(IRI,P)) = the empty multiset
       rasqal_free_algebra_node(node->node1);
       node->node1 = NULL;
       
-      rs = rasqal_new_empty_rowsource(query->world, query);
+      rs = rasqal_new_no_solutions_rowsource(query->world, query);
     }
 
     if((error_p && *error_p) && rs) {

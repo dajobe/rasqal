@@ -46,6 +46,7 @@
 typedef struct 
 {
   int count;
+  int no_solutions;
 } rasqal_empty_rowsource_context;
 
 
@@ -76,7 +77,7 @@ rasqal_empty_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
   
   con = (rasqal_empty_rowsource_context*)user_data;
 
-  if(!con->count++)
+  if(!con->no_solutions && !con->count++)
     row = rasqal_new_row(rowsource);
     
   return row;
@@ -91,6 +92,8 @@ rasqal_empty_rowsource_read_all_rows(rasqal_rowsource* rowsource,
 
   con = (rasqal_empty_rowsource_context*)user_data;
 
+  if(con->no_solutions)
+    return raptor_new_sequence(NULL, NULL);
   if(!con->count++) {
     seq = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
                               (raptor_data_print_handler)rasqal_row_print);
@@ -140,7 +143,7 @@ static const rasqal_rowsource_handler rasqal_empty_rowsource_handler = {
  * @world: world object
  * @query: query object
  *
- * INTERNAL - create a new EMPTY rowsource that always returns zero rows
+ * INTERNAL - create the single empty mapping for an empty graph pattern
  *
  * Return value: new rowsource or NULL on failure
  */
@@ -162,6 +165,20 @@ rasqal_new_empty_rowsource(rasqal_world *world, rasqal_query* query)
                                            &rasqal_empty_rowsource_handler,
                                            query->vars_table,
                                            flags);
+}
+
+
+/* A missing graph has no solutions, even after a rowsource reset. */
+rasqal_rowsource*
+rasqal_new_no_solutions_rowsource(rasqal_world* world, rasqal_query* query)
+{
+  rasqal_rowsource* rs = rasqal_new_empty_rowsource(world, query);
+  if(rs) {
+    rasqal_empty_rowsource_context* con;
+    con = (rasqal_empty_rowsource_context*)rs->user_data;
+    con->no_solutions = 1;
+  }
+  return rs;
 }
 
 

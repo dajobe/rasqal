@@ -964,6 +964,7 @@ rasqal_rowsource* rasqal_new_aggregation_rowsource(rasqal_world *world, rasqal_q
 
 /* rasqal_rowsource_empty.c */
 rasqal_rowsource* rasqal_new_empty_rowsource(rasqal_world *world, rasqal_query* query);
+rasqal_rowsource* rasqal_new_no_solutions_rowsource(rasqal_world* world, rasqal_query* query);
 
 /* rasqal_rowsource_exists.c */
 rasqal_rowsource* rasqal_new_exists_rowsource(rasqal_world *world, rasqal_query* query, rasqal_triples_source* triples_source, rasqal_graph_pattern* exists_pattern, rasqal_row* outer_row, rasqal_literal* graph_origin, int is_negated);
