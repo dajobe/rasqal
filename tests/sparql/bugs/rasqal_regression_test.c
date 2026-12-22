@@ -73,6 +73,11 @@ static const struct {
   { "71", tests_71, 0 },
   { "73", tests_73, 0 },
   { "74", tests_74, 0 },
+  { "89", tests_89, 0 },
+  { "90", tests_90, 0 },
+  { "91", tests_91, 0 },
+  { "92", tests_92, 0 },
+  { "93", tests_93, 0 },
   { NULL, NULL, 0 }
 };
 
@@ -185,6 +190,9 @@ run_test(rasqal_world* world, const char* issue, const regression_test* test)
                 test->kind == TWO_NAMED_GRAPHS_QUERY;
     if(add_graph(world, query, test->data,
                  named ? "http://example.org/graph" : NULL))
+      goto tidy;
+    if(test->kind == DEFAULT_AND_NAMED_QUERY &&
+       add_graph(world, query, "graph-a.ttl", "http://example.org/graph"))
       goto tidy;
     if(test->kind == TWO_NAMED_GRAPHS_QUERY &&
        add_graph(world, query, test->data, "http://example.org/other"))

@@ -31,6 +31,7 @@ typedef enum {
   NAMED_GRAPH_QUERY,
   TWO_NAMED_GRAPHS_QUERY,
   GRAPH_PAIR_QUERY, /* graph-a.ttl as :graph, graph-b.ttl as :other */
+  DEFAULT_AND_NAMED_QUERY, /* test data plus graph-a.ttl as :graph */
   FILE_QUERY
 } regression_kind;
 
@@ -82,5 +83,10 @@ extern const regression_test tests_70[];
 extern const regression_test tests_71[];
 extern const regression_test tests_73[];
 extern const regression_test tests_74[];
+extern const regression_test tests_89[];
+extern const regression_test tests_90[];
+extern const regression_test tests_91[];
+extern const regression_test tests_92[];
+extern const regression_test tests_93[];
 
 #endif
