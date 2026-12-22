@@ -73,6 +73,7 @@ static const struct {
   { "71", tests_71, 0 },
   { "73", tests_73, 0 },
   { "74", tests_74, 0 },
+  { "75", tests_75, 0 },
   { "89", tests_89, 0 },
   { "90", tests_90, 0 },
   { "91", tests_91, 0 },

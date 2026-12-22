@@ -154,15 +154,11 @@ typedef struct {
 
 
 static int
-rasqal_rowsource_check_expression_variable(void* data, rasqal_expression* expr)
+rasqal_rowsource_prepare_variable(rasqal_expression_input* input,
+                                 rasqal_variable* v)
 {
-  rasqal_expression_input* input = (rasqal_expression_input*)data;
   rasqal_saved_variable* saved;
-  rasqal_variable* v;
 
-  if(expr->op != RASQAL_EXPR_LITERAL)
-    return 0;
-  v = rasqal_literal_as_variable(expr->literal);
   if(!v || rasqal_rowsource_get_variable_offset(input->input, v->type,
                                                 v->name) >= 0)
     return 0;
@@ -180,6 +176,32 @@ rasqal_rowsource_check_expression_variable(void* data, rasqal_expression* expr)
         input->rowsource->query->initial_bindings, v->type, v->name);
   saved->next = input->rowsource->saved_variables;
   input->rowsource->saved_variables = saved;
+  return 0;
+}
+
+
+static int
+rasqal_rowsource_check_expression_variable(void* data, rasqal_expression* expr)
+{
+  rasqal_expression_input* input = (rasqal_expression_input*)data;
+  rasqal_query* query = input->rowsource->query;
+
+  if(expr->op == RASQAL_EXPR_LITERAL)
+    return rasqal_rowsource_prepare_variable(input,
+                                            rasqal_literal_as_variable(expr->literal));
+
+  /* The expression visitor skips graph patterns.  Both EXISTS evaluators
+   * snapshot every named variable, including values left by a sibling
+   * MINUS.  Apply the same input scope to that snapshot as to literals. */
+  if(query && (expr->op == RASQAL_EXPR_EXISTS ||
+               expr->op == RASQAL_EXPR_NOT_EXISTS)) {
+    int i;
+    int count = rasqal_variables_table_get_named_variables_count(query->vars_table);
+    for(i = 0; i < count; i++)
+      if(rasqal_rowsource_prepare_variable(input,
+                                          rasqal_query_get_variable_by_offset(query, i)))
+        return 1;
+  }
   return 0;
 }
 
