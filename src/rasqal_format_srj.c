@@ -232,7 +232,7 @@ rasqal_srj_recognise_syntax(rasqal_query_results_format_factory* factory,
       score = 6;
   }
 
-  if(buffer && len > 10) {
+  if(!score && buffer && len > 10) {
     /* Look for SRJ-specific JSON structure */
     if(strstr((const char*)buffer, "\"head\"") &&
        (strstr((const char*)buffer, "\"vars\"") ||

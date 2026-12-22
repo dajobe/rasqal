@@ -2322,10 +2322,23 @@ test_srj_results(rasqal_world* world)
 {
   const char* uri = "http://example.org/test.srj";
   const char* empty = "{\"head\":{\"vars\":[\"v\"]},\"results\":{\"bindings\":[]}}";
-  const char* full =
+  const char* full[] = {
     "{\"results\":{\"bindings\":[{},"
-    "{\"v\":{\"value\":\"a\",\"type\":\"literal\"}}]},"
-    "\"head\":{\"vars\":[\"v\"]}}";
+    "{\"v\":{\"value\":\"a\",\"type\":\"literal\"}},{}]},"
+    "\"head\":{\"vars\":[\"u\",\"v\"]}}",
+    "{\"head\":{\"vars\":[\"u\",\"v\"]},\"results\":{\"bindings\":[{},"
+    "{\"v\":{\"value\":\"a\",\"type\":\"literal\"}},{}]}}"
+  };
+  const char* invalid[] = {
+    "{\"head\":{\"vars\":[\"v\"]},\"results\":{\"bindings\":["
+    "{\"v\":{\"type\":\"literal\",\"value\":\"a\"}}]}} trailing",
+    "{\"results\":{\"bindings\":[{}]},\"head\":{\"vars\":[]}}{}",
+    "{\"head\":{\"vars\":[]},\"results\":{\"bindings\":["
+    "{\"v\":{\"type\":\"literal\",\"value\":\"a\"}}]}}",
+    "{\"head\":{\"vars\":[\"v\"]},\"results\":{\"bindings\":["
+    "{\"v\":{\"type\":\"literal\",\"value\":\"a\"},"
+    "\"v\":{\"type\":\"literal\",\"value\":\"b\"}}]}}"
+  };
   const char* boolean[] = {
     "{\"head\":{},\"boolean\":false}",
     "{\"boolean\":true,\"head\":{}}",
@@ -2341,21 +2354,36 @@ test_srj_results(rasqal_world* world)
   if(!base)
     return 1;
   failed = test_empty_bindings(world, uri, empty);
-  results = rasqal_new_query_results_from_string(world,
-      RASQAL_QUERY_RESULTS_BINDINGS, base, full, 0);
-  if(!results || rasqal_query_results_finished(results) ||
-     rasqal_query_results_get_binding_value(results, 0) ||
-     rasqal_query_results_next(results))
-    failed = 1;
-  else {
-    value = rasqal_query_results_get_binding_value(results, 0);
-    if(!value || strcmp((const char*)rasqal_literal_as_string(value), "a") ||
-       !rasqal_query_results_next(results) ||
-       rasqal_query_results_get_count(results) != 2)
+  for(i = 0; i < 2; i++) {
+    results = rasqal_new_query_results_from_string(world,
+        RASQAL_QUERY_RESULTS_BINDINGS, base, full[i], 0);
+    if(!results || rasqal_query_results_finished(results) ||
+       rasqal_query_results_get_binding_value(results, 0) ||
+       rasqal_query_results_get_binding_value(results, 1) ||
+       rasqal_query_results_next(results))
       failed = 1;
+    else {
+      value = rasqal_query_results_get_binding_value(results, 1);
+      if(!value || strcmp((const char*)rasqal_literal_as_string(value), "a") ||
+         rasqal_query_results_get_binding_value(results, 0) ||
+         rasqal_query_results_next(results) ||
+         rasqal_query_results_get_binding_value(results, 0) ||
+         rasqal_query_results_get_binding_value(results, 1) ||
+         !rasqal_query_results_next(results) ||
+         rasqal_query_results_get_count(results) != 3)
+        failed = 1;
+    }
+    if(results)
+      rasqal_free_query_results(results);
   }
-  if(results)
-    rasqal_free_query_results(results);
+  for(i = 0; i < 4; i++) {
+    results = rasqal_new_query_results_from_string(world,
+        RASQAL_QUERY_RESULTS_BINDINGS, base, invalid[i], 0);
+    if(results) {
+      failed = 1;
+      rasqal_free_query_results(results);
+    }
+  }
   for(i = 0; i < 3; i++) {
     results = rasqal_new_query_results_from_string(world,
         RASQAL_QUERY_RESULTS_BOOLEAN, base, boolean[i], 0);
