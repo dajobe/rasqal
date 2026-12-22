@@ -78,7 +78,7 @@ EXTRA_DIST = \
 
 # Unit test target
 check-unit:
-	cd tests && python3 -m unittest discover -v
+	$(MAKE) -C tests check-framework-unit
 
 # Clean target for unit tests
 clean-unit:
