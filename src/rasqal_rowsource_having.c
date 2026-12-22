@@ -121,6 +121,12 @@ rasqal_having_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
     if(!row)
       break;
 
+    /* Aggregation may have read ahead into the next group. */
+    if(rasqal_row_bind_variables(row, rowsource->query->vars_table)) {
+      rasqal_free_row(row);
+      rowsource->failed = 1;
+      return NULL;
+    }
     rasqal_row_evaluation_init(&evaluation, rowsource, row);
     literal_seq = rasqal_expression_sequence_evaluate(&evaluation.context,
                                                        con->exprs_seq,
