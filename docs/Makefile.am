@@ -102,6 +102,7 @@ include $(top_srcdir)/gtk-doc.make
 man_MANS = librasqal.3
 
 EXTRA_DIST+= README.html README \
+query-model.c \
 $(man_MANS) \
 version.xml.in \
 rasqal-changes.tsv \

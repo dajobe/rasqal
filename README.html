@@ -75,13 +75,62 @@ Additionally, the <a href="utils/rasqal-compare.html">rasqal-compare</a>
 utility can be used to compare SPARQL query results for equality testing.
 </p>
 
-<p>Rasqal is used inside Redland to provide support for query
-languages, a query API and a result bindings API over graphs stored
-in indexed Redland triple stores.  Since this can index the triples
-it will be faster than the default rasqal triple store of reading
-the triples from Raptor into memory when the queries are complex.
+<h3>Running many queries on one Turtle file</h3>
+
+<p>Rasqal's default Raptor triples source reads and parses a file-backed
+data graph for each query execution. Copying a graph with
+<code>rasqal_new_data_graph_from_data_graph()</code> shares the source
+description. Each execution still has to build its own triples.
+Create a fresh query for each different SPARQL string.
 </p>
 
+<p>To parse once, use Rasqal through Redland's query API.
+The <a href="docs/query-model.c">query-model example</a> loads Turtle
+into an indexed in-memory model with <code>librdf_model_load()</code>.
+It runs each SELECT against that model, consumes the bindings and frees
+the results and query before starting the next query. The model and
+storage stay alive for the batch. Allow memory for the triples and
+indexes. To see changes to the file, load a fresh model.
+</p>
+
+<p>With Redland development files and its Rasqal query backend installed,
+run these commands from the Rasqal source directory. Redland is optional
+and the example is built separately.</p>
+
+<pre>
+cc -O2 docs/query-model.c -o query-model $(pkg-config --cflags --libs redland)
+printf '%s\n' '&lt;urn:s&gt; &lt;urn:p&gt; &lt;urn:o&gt; .' &gt; sample.ttl
+./query-model sample.ttl 'SELECT ?o WHERE { &lt;urn:s&gt; &lt;urn:p&gt; ?o }' \
+  'SELECT ?s WHERE { ?s &lt;urn:p&gt; &lt;urn:o&gt; }'
+</pre>
+
+<p>The first query prints <code>&lt;urn:o&gt;</code> and the second prints
+<code>&lt;urn:s&gt;</code>. Use SELECT queries over the supplied default
+graph without FROM clauses. The output is for inspection.</p>
+
+<p>To measure the cost of rebuilding the same model, pass
+<code>--reload</code> before the filename. This Python 3 example checks
+all 350 answers in each mode and reports median wall time in seconds,
+including startup, loading, query execution and output.
+</p>
+
+<pre>
+import statistics, subprocess, time
+from pathlib import Path
+
+Path("batch.ttl").write_text("".join(
+    f"&lt;urn:s{i}&gt; &lt;urn:p&gt; &lt;urn:o{i}&gt; .\n" for i in range(1000)))
+queries = [f"SELECT ?o WHERE {{ &lt;urn:s{i}&gt; &lt;urn:p&gt; ?o }}" for i in range(350)]
+expected = "".join(f"Query {i+1}\n&lt;urn:o{i}&gt;\n" for i in range(350)).encode()
+for options in (["--reload"], []):
+    times = []
+    for _ in range(5):
+        start = time.perf_counter()
+        output = subprocess.check_output(["./query-model", *options, "batch.ttl", *queries])
+        times.append(time.perf_counter() - start)
+        assert output == expected
+    print("reload" if options else "reuse", statistics.median(times))
+</pre>
 
 <h2>Supported Query Languages</h2>
 
