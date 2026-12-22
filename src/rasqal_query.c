@@ -591,7 +591,8 @@ rasqal_query_set_offset(rasqal_query* query, int offset)
  * @query: #rasqal_query query object
  * @data_graph: data graph
  *
- * Add a data graph to the query.
+ * Add a data graph to the query. The query takes ownership of @data_graph.
+ * See rasqal_query_execute() for replacing the dataset between executions.
  *
  * Return value: non-0 on failure
  **/
@@ -614,7 +615,7 @@ rasqal_query_add_data_graph(rasqal_query* query, rasqal_data_graph* data_graph)
  *
  * Add a set of data graphs to the query.
  *
- * The objects in the passed-in @data_graphs sequence becomes owne by the query.
+ * The query takes ownership of the graphs in @data_graphs.
  * The @data_graphs sequence itself is freed and must not be used after this call.
  *
  * Return value: non-0 on failure
@@ -639,9 +640,11 @@ rasqal_query_add_data_graphs(rasqal_query* query,
  * rasqal_query_get_data_graph_sequence:
  * @query: #rasqal_query query object
  *
- * Get the sequence of data_graph URIs.
+ * Get the query's live sequence of data graphs. The query owns the
+ * sequence. Removing a graph with raptor_sequence_pop() transfers that
+ * graph to the caller. See rasqal_query_execute() for an example.
  *
- * Return value: a #raptor_sequence of #raptor_uri pointers.
+ * Return value: a borrowed #raptor_sequence of #rasqal_data_graph pointers.
  **/
 raptor_sequence*
 rasqal_query_get_data_graph_sequence(rasqal_query* query)
@@ -1408,7 +1411,28 @@ rasqal_query_execute_with_engine(rasqal_query* query,
  * rasqal_query_execute:
  * @query: the #rasqal_query object
  *
- * Excute a query - run and return results.
+ * Execute a prepared query and return its results.
+ *
+ * To run the same SELECT against successive datasets, call
+ * rasqal_query_prepare() once. Free the previous results with
+ * rasqal_free_query_results() before changing graphs or executing again,
+ * even if you stopped reading rows early. The following removes the entire
+ * dataset, including any graphs supplied by FROM and FROM NAMED.
+ *
+ * |[<!-- language="C" -->
+ * raptor_sequence *graphs = rasqal_query_get_data_graph_sequence(query);
+ * rasqal_data_graph *graph;
+ * while((graph = (rasqal_data_graph*)raptor_sequence_pop(graphs)))
+ *   rasqal_free_data_graph(graph);
+ * ]|
+ *
+ * Add the next dataset with rasqal_query_add_data_graph() or
+ * rasqal_query_add_data_graphs(), checking for errors, then call
+ * rasqal_query_execute() again. Use %RASQAL_DATA_GRAPH_BACKGROUND for
+ * default graph sources and %RASQAL_DATA_GRAPH_NAMED with a name URI for
+ * named graphs. The built-in triples source reads the data on each run.
+ * For stream inputs, keep the caller-owned streams alive through result
+ * and graph cleanup and supply fresh streams for the next run.
  *
  * return value: a #rasqal_query_results structure or NULL on failure.
  **/
