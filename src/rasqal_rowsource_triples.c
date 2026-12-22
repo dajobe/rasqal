@@ -831,16 +831,6 @@ rasqal_triples_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 }
 
 
-static raptor_sequence*
-rasqal_triples_rowsource_read_all_rows(rasqal_rowsource* rowsource,
-                                       void *user_data)
-{
-  raptor_sequence *seq = NULL;
-
-  return seq;
-}
-
-
 static int
 rasqal_triples_rowsource_reset(rasqal_rowsource* rowsource, void *user_data)
 {
@@ -895,7 +885,7 @@ static const rasqal_rowsource_handler rasqal_triples_rowsource_handler = {
   /* .finish = */ rasqal_triples_rowsource_finish,
   /* .ensure_variables = */ rasqal_triples_rowsource_ensure_variables,
   /* .read_row = */ rasqal_triples_rowsource_read_row,
-  /* .read_all_rows = */ rasqal_triples_rowsource_read_all_rows,
+  /* .read_all_rows = */ NULL,
   /* .reset = */ rasqal_triples_rowsource_reset,
   /* .get_inner_rowsource = */ NULL,
   /* .set_origin = */ rasqal_triples_rowsource_set_origin

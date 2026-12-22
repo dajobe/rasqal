@@ -43,6 +43,31 @@
 #define DATA_FILE_NAME (const unsigned char*)"triples.ttl"
 
 #ifdef RASQAL_QUERY_SPARQL
+static int
+test_stored_ask(rasqal_world *world, raptor_uri *base_uri,
+                const char *text, int expected)
+{
+  rasqal_query *query = rasqal_new_query(world, "sparql", NULL);
+  rasqal_query_results *results = NULL;
+  int failed = 1;
+
+  if(query && !rasqal_query_prepare(query, (const unsigned char*)text,
+                                    base_uri)) {
+    rasqal_query_set_store_results(query, 1);
+    results = rasqal_query_execute(query);
+    if(results)
+      failed = rasqal_query_results_get_boolean(results) != expected;
+  }
+  if(failed)
+    fprintf(stderr, "Stored ASK failed for %s\n", text);
+  if(results)
+    rasqal_free_query_results(results);
+  if(query)
+    rasqal_free_query(query);
+  return failed;
+}
+
+
 /*
 DAWG basic/list-4.rql test flattened to show triple patterns not
 just collections but triples, bnode renamed to be more readable.
@@ -184,6 +209,16 @@ main(int argc, char **argv) {
     rc = 1;
     goto tidy;
   }
+
+#ifdef RASQAL_QUERY_SPARQL
+  rc |= test_stored_ask(world, data_file_uri,
+      "ASK FROM <> WHERE { ?s <http://example.org/ns#list1> ?o }", 1);
+  rc |= test_stored_ask(world, data_file_uri,
+      "ASK FROM <> WHERE { ?s <urn:missing> ?o }", 0);
+  rc |= test_stored_ask(world, data_file_uri,
+      "ASK FROM <> WHERE { { ?s <urn:missing> ?o } UNION "
+      "{ ?s <http://example.org/ns#list1> ?o } }", 1);
+#endif
 
   dg = rasqal_new_data_graph_from_uri(world,
                                       /* source URI */ data_file_uri,
