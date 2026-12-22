@@ -124,6 +124,8 @@ class QueryExecutor:
             # Add data files for regular tests
             for data_file in config.data_files:
                 args.extend(["-D", str(data_file)])
+            for graph_file in config.named_data_files:
+                args.extend(["-G", str(graph_file)])
 
             # Add result format - use provided format or default based on query type
             if result_format:
