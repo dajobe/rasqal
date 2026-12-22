@@ -155,10 +155,13 @@ roqet_log_handler(void *data, raptor_log_message *message)
       break;
 
     case RAPTOR_LOG_LEVEL_WARN:
-      if(warning_level > 0) {
+      if(warning_level != 0) {
         fprintf(stderr, "%s: Warning - ", program);
-        raptor_locator_print(message->locator, stderr);
-        fprintf(stderr, " - %s\n", message->text);
+        if(message->locator) {
+          raptor_locator_print(message->locator, stderr);
+          fputs(" - ", stderr);
+        }
+        fprintf(stderr, "%s\n", message->text);
       }
 
       warning_count++;
@@ -1175,12 +1178,14 @@ main(int argc, char *argv[])
         break;
 
       case 'W':
-        if(optarg)
-          warning_level = atoi(optarg);
-        else
-          warning_level = 0;
-        if(warning_level >= 0)
-          rasqal_world_set_warning_level(world, RASQAL_GOOD_CAST(unsigned int, warning_level));
+        warning_level = rasqal_cmdline_parse_warning_level(optarg);
+        if(warning_level < 0) {
+          fprintf(stderr, "%s: Expected a warning level from 0 to 100\n",
+                  program);
+          usage = 1;
+          break;
+        }
+        rasqal_world_set_warning_level(world, (unsigned int)warning_level);
         break;
 
       case 'E':

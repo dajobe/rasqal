@@ -59,6 +59,32 @@ class CommandLineTest(unittest.TestCase):
             )
 
 
+class TestRoqetWarnings(CommandLineTest):
+    tool_name = "roqet"
+
+    def test_invalid_warning_level(self):
+        for option in ("-W", "--warnings"):
+            for level in ("", "-1", "101", "bad", "5x", " 7", "+7", "9" * 50):
+                with self.subTest(option=option, level=level):
+                    result = subprocess.run(
+                        [self.tool, option, level, "-e", "ASK { VALUES ?v { 1 } }"],
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertIn("warning level", result.stderr)
+
+    def test_warning_status(self):
+        query = "SELECT ?v ?unused WHERE { VALUES ?v { 1 } }"
+        for options, status in (([], 2), (["-W", "0"], 0), (["-W", "50"], 2)):
+            with self.subTest(options=options):
+                result = subprocess.run(
+                    [self.tool, *options, "-e", query], capture_output=True, text=True
+                )
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual("Warning - " in result.stderr, status == 2, result.stderr)
+
+
 class TestCompareQuery(CommandLineTest):
     tool_name = "rasqal-compare"
 
