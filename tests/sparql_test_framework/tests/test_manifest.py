@@ -23,6 +23,7 @@ the licenses in COPYING.LIB, COPYING and LICENSE-2.0.txt respectively.
 """
 
 import unittest
+from tempfile import TemporaryDirectory
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
@@ -48,6 +49,30 @@ class TestManifestParser(SparqlTestFrameworkTestBase):
 
         # Mock the triples_by_subject to avoid actual parsing
         self.parser.triples_by_subject = {}
+
+    def test_relative_builddir_with_separate_sources(self):
+        with TemporaryDirectory() as tmp:
+            srcdir = Path(tmp) / "src"
+            srcdir.mkdir()
+            manifest = srcdir / "manifest.ttl"
+            manifest.touch()
+            tool = Path(tmp) / "build" / "utils" / "to-ntriples"
+            tool.parent.mkdir(parents=True)
+            tool.touch(mode=0o755)
+            workdir = tool.parent.parent / "tests" / "engine"
+            workdir.mkdir(parents=True)
+            original_cwd = Path.cwd()
+            os.chdir(workdir)
+            try:
+                with patch.dict(os.environ, TO_NTRIPLES=""), patch.object(
+                    ManifestParser, "_parse"
+                ):
+                    parser = ManifestParser.from_manifest_file(
+                        manifest, srcdir, MagicMock(), Path("../..")
+                    )
+            finally:
+                os.chdir(original_cwd)
+            self.assertEqual(parser.to_ntriples_cmd, str(tool.resolve()))
 
     def test_parser_initialization(self):
         """Test that ManifestParser initializes correctly."""

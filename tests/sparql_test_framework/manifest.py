@@ -128,9 +128,12 @@ class ManifestParser:
             raise FileNotFoundError(f"Manifest file not found at {manifest_file}")
 
         try:
-            # Change to source directory before parsing manifest to ensure relative URIs are resolved correctly
+            # Resolve top_builddir relative to the caller before changing directories.
+            if builddir is not None:
+                builddir = builddir.resolve()
             original_cwd = os.getcwd()
             try:
+                # Resolve relative manifest URIs in the source directory.
                 os.chdir(srcdir)
                 # Use just the filename for the manifest file when in source directory
                 manifest_filename = Path(os.path.basename(manifest_file))
