@@ -2501,15 +2501,22 @@ rasqal_algebra_extract_aggregate_expressions(rasqal_query* query,
 rasqal_algebra_node*
 rasqal_algebra_query_to_algebra(rasqal_query* query)
 {
-  rasqal_graph_pattern* query_gp;
+  return rasqal_algebra_pattern_to_algebra(query,
+      rasqal_query_get_query_graph_pattern(query));
+}
+
+
+/* Apply the same join simplification to a query or an EXISTS body. */
+rasqal_algebra_node*
+rasqal_algebra_pattern_to_algebra(rasqal_query* query, rasqal_graph_pattern* gp)
+{
   rasqal_algebra_node* node;
   int modified = 0;
-  
-  query_gp = rasqal_query_get_query_graph_pattern(query);
-  if(!query_gp)
+
+  if(!gp)
     return NULL;
-  
-  node = rasqal_algebra_graph_pattern_to_algebra(query, query_gp);
+
+  node = rasqal_algebra_graph_pattern_to_algebra(query, gp);
   if(!node)
     return NULL;
 

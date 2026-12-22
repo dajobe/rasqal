@@ -575,6 +575,27 @@ rasqal_algebra_node_to_rowsource(rasqal_engine_algebra_data* execution_data,
 
 
 
+/* Build only the inner pattern, without query-level solution modifiers. */
+rasqal_rowsource*
+rasqal_algebra_pattern_rowsource(rasqal_query* query,
+                                 rasqal_triples_source* source,
+                                 rasqal_algebra_node* node)
+{
+  rasqal_engine_algebra_data data = { 0 };
+  rasqal_engine_error error = RASQAL_ENGINE_OK;
+  rasqal_rowsource* rs;
+
+  data.query = query;
+  data.triples_source = source;
+  rs = rasqal_algebra_node_to_rowsource(&data, node, &error);
+  if(error && rs) {
+    rasqal_free_rowsource(rs);
+    rs = NULL;
+  }
+  return rs;
+}
+
+
 static int
 rasqal_query_engine_algebra_execute_init(void* ex_data,
                                          rasqal_query* query,

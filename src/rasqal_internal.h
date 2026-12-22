@@ -2166,6 +2166,8 @@ int rasqal_algebra_algebra_node_write(rasqal_algebra_node *node, raptor_iostream
 int rasqal_algebra_node_print(rasqal_algebra_node* node, FILE* fh);
 int rasqal_algebra_node_visit(rasqal_query *query, rasqal_algebra_node* node, rasqal_algebra_node_visit_fn fn, void *user_data);
 rasqal_algebra_node* rasqal_algebra_query_to_algebra(rasqal_query* query);
+rasqal_algebra_node* rasqal_algebra_pattern_to_algebra(rasqal_query* query, rasqal_graph_pattern* gp);
+rasqal_rowsource* rasqal_algebra_pattern_rowsource(rasqal_query* query, rasqal_triples_source* source, rasqal_algebra_node* node);
 rasqal_algebra_node* rasqal_algebra_query_add_group_by(rasqal_query* query, rasqal_algebra_node* node, rasqal_solution_modifier* modifier);
 rasqal_algebra_node* rasqal_algebra_query_add_orderby(rasqal_query* query, rasqal_algebra_node* node, rasqal_projection* projection, rasqal_solution_modifier* modifier);
 rasqal_algebra_node* rasqal_algebra_query_add_slice(rasqal_query* query, rasqal_algebra_node* node, rasqal_solution_modifier* modifier);
