@@ -260,6 +260,64 @@ test_failed_read(rasqal_world* world, int ask, int successful_rows,
 
 
 static int
+test_comparison_read_failure(rasqal_world* world, const char* text,
+                             int failing_input, int successful_rows)
+{
+  rasqal_query_execution_factory engine = rasqal_query_engine_algebra;
+  rasqal_query* queries[2] = { NULL, NULL };
+  rasqal_query_results* rows[2] = { NULL, NULL };
+  rasqal_query_results_compare* compare = NULL;
+  rasqal_query_results_compare_result* result = NULL;
+  int ok = 0;
+  int i;
+
+  engine.get_row = read_until_failure;
+  rows_before_failure = successful_rows;
+  for(i = 0; i < 2; i++) {
+    queries[i] = rasqal_new_query(world, "sparql", NULL);
+    if(!queries[i] ||
+       rasqal_query_prepare(queries[i], (const unsigned char*)text, NULL))
+      goto cleanup;
+    if(i == failing_input)
+      rows[i] = rasqal_query_execute_with_engine(queries[i], &engine);
+    else
+      rows[i] = rasqal_query_execute(queries[i]);
+    if(!rows[i])
+      goto cleanup;
+  }
+
+  compare = rasqal_new_query_results_compare(world, rows[0], rows[1]);
+  /* Only comparison itself should trigger the injected read failure. */
+  if(!compare || rows_before_failure != successful_rows)
+    goto cleanup;
+  result = rasqal_query_results_compare_execute(compare);
+  if(result || rows_before_failure != -1)
+    goto cleanup;
+  for(i = 0; i < 2; i++) {
+    int value = rasqal_query_results_is_boolean(rows[i]) ?
+                rasqal_query_results_get_boolean(rows[i]) :
+                rasqal_query_results_get_count(rows[i]);
+    if((value < 0) != (i == failing_input))
+      goto cleanup;
+  }
+  ok = 1;
+
+  cleanup:
+  if(result)
+    rasqal_free_query_results_compare_result(result);
+  if(compare)
+    rasqal_free_query_results_compare(compare);
+  for(i = 0; i < 2; i++) {
+    if(rows[i])
+      rasqal_free_query_results(rows[i]);
+    if(queries[i])
+      rasqal_free_query(queries[i]);
+  }
+  return ok;
+}
+
+
+static int
 test_bindings_comparison_simple(rasqal_world* world)
 {
   rasqal_query_results* results1 = NULL;
@@ -928,6 +986,30 @@ main(int argc, char *argv[])
            test_failed_read(world, 0, 1, NULL);
   failures += !result;
   print_test_result("Failed query reads", result);
+
+  {
+    const char* select_query = "SELECT ?v WHERE { VALUES ?v { 1 2 } }";
+    const char* ask_query = "ASK { VALUES ?v { 1 } }";
+    int side;
+
+    for(side = 0; side < 2; side++) {
+      result = test_comparison_read_failure(world, select_query, side, 0);
+      failures += !result;
+      print_test_result(side ? "Second SELECT input failed on first read" :
+                               "First SELECT input failed on first read", result);
+
+      result = test_comparison_read_failure(world, ask_query, side, 0);
+      failures += !result;
+      print_test_result(side ? "Second ASK input failed on first read" :
+                               "First ASK input failed on first read", result);
+
+      result = test_comparison_read_failure(world, select_query, side, 1);
+      failures += !result;
+      print_test_result(side ? "Second SELECT input failed during collection" :
+                               "First SELECT input failed during collection",
+                        result);
+    }
+  }
 
   result = test_failed_read(world, 0, 0, "table") &&
            test_failed_read(world, 1, 0, "xml") &&
