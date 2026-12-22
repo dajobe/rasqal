@@ -186,7 +186,13 @@ rasqal_triples_rowsource_init(rasqal_rowsource* rowsource, void *user_data)
     v = rasqal_variables_table_get(rowsource->vars_table, i);
 
     for(column = con->start_column; column <= con->end_column; column++) {
-      if(rasqal_query_variable_bound_in_triple(query, v, column)) {
+      /* Instantiated EXISTS patterns have their own triple sequence. */
+      rasqal_triple* t = (rasqal_triple*)raptor_sequence_get_at(con->triples,
+                                                                column);
+      if(rasqal_literal_as_variable(t->subject) == v ||
+         rasqal_literal_as_variable(t->predicate) == v ||
+         rasqal_literal_as_variable(t->object) == v ||
+         (t->origin && rasqal_literal_as_variable(t->origin) == v)) {
           v = rasqal_new_variable_from_variable(v);
           if(raptor_sequence_push(rowsource->variables_sequence, v))
             return -1;
@@ -211,20 +217,17 @@ rasqal_triples_rowsource_init(rasqal_rowsource* rowsource, void *user_data)
 
     /* For constraint-based joining: only bind variables that are NOT already bound by earlier columns */
     if((v = rasqal_literal_as_variable(t->subject))) {
-      if(!rasqal_triples_rowsource_is_variable_already_bound_earlier(v, con, column) &&
-         rasqal_query_variable_bound_in_triple(query, v, column) & RASQAL_TRIPLE_SUBJECT)
+      if(!rasqal_triples_rowsource_is_variable_already_bound_earlier(v, con, column))
         m->parts = (rasqal_triple_parts)(m->parts | RASQAL_TRIPLE_SUBJECT);
     }
 
     if((v = rasqal_literal_as_variable(t->predicate))) {
-      if(!rasqal_triples_rowsource_is_variable_already_bound_earlier(v, con, column) &&
-         rasqal_query_variable_bound_in_triple(query, v, column) & RASQAL_TRIPLE_PREDICATE)
+      if(!rasqal_triples_rowsource_is_variable_already_bound_earlier(v, con, column))
         m->parts = (rasqal_triple_parts)(m->parts | RASQAL_TRIPLE_PREDICATE);
     }
 
     if((v = rasqal_literal_as_variable(t->object))) {
-      if(!rasqal_triples_rowsource_is_variable_already_bound_earlier(v, con, column) &&
-         rasqal_query_variable_bound_in_triple(query, v, column) & RASQAL_TRIPLE_OBJECT)
+      if(!rasqal_triples_rowsource_is_variable_already_bound_earlier(v, con, column))
         m->parts = (rasqal_triple_parts)(m->parts | RASQAL_TRIPLE_OBJECT);
     }
 

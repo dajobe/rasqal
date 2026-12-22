@@ -1764,7 +1764,6 @@ int rasqal_query_variable_is_bound(rasqal_query* query, rasqal_variable* v);
 int rasqal_query_variable_is_bound_in_scope(rasqal_query* query, rasqal_variable* v, rasqal_query_scope* scope);
 int rasqal_query_variable_bound_at_root_level(rasqal_query* query, rasqal_variable* v);
 rasqal_variable* rasqal_query_get_variable_in_graph_pattern(rasqal_query* query, const char* name, rasqal_graph_pattern* gp);
-rasqal_triple_parts rasqal_query_variable_bound_in_triple(rasqal_query* query, rasqal_variable* v, int column);
 int rasqal_query_store_select_query(rasqal_query* query, rasqal_projection* projection, raptor_sequence* data_graphs, rasqal_graph_pattern* where_gp, rasqal_solution_modifier* modifier);
 int rasqal_query_reset_select_query(rasqal_query* query);
 rasqal_projection* rasqal_query_get_projection(rasqal_query* query);
