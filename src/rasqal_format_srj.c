@@ -80,12 +80,13 @@ typedef enum {
   STATE_COMPLETE
 } rasqal_srj_context_state;
 
-/* JSON object members can arrive in either order. Keep bindings by name
- * until the header has supplied the column order. Empty objects still
+/* JSON object members can arrive in either order. Keep names only for
+ * bindings that precede the header. Empty objects still
  * contribute a row, even when there are no bound values. */
 typedef struct rasqal_srj_binding_s {
   struct rasqal_srj_binding_s* next;
   int row;
+  int offset;
   char* name;
   rasqal_literal* value;
 } rasqal_srj_binding;
@@ -299,7 +300,8 @@ rasqal_srj_pop_binding(rasqal_srj_context* context)
     context->last = NULL;
   if(binding->value)
     rasqal_free_literal(binding->value);
-  RASQAL_FREE(char*, binding->name);
+  if(binding->name)
+    RASQAL_FREE(char*, binding->name);
   RASQAL_FREE(rasqal_srj_binding*, binding);
 }
 
@@ -573,7 +575,12 @@ rasqal_srj_end_map_handler(void* ctx)
         RASQAL_FREE(rasqal_srj_binding*, binding);
         return 0;
       }
-      binding->name = context->variable_name;
+      if(context->vars_seen) {
+        binding->offset = rasqal_rowsource_get_variable_offset_by_name(
+            context->rowsource, (const unsigned char*)context->variable_name);
+        RASQAL_FREE(char*, context->variable_name);
+      } else
+        binding->name = context->variable_name;
       context->variable_name = NULL;
       binding->row = context->rows_count;
       if(context->last)
@@ -698,7 +705,9 @@ rasqal_srj_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
     goto failed;
   while(context->first && context->first->row == context->current_row_index) {
     rasqal_srj_binding* binding = context->first;
-    int offset = rasqal_rowsource_get_variable_offset_by_name(rowsource,
+    int offset = binding->offset;
+    if(binding->name)
+      offset = rasqal_rowsource_get_variable_offset_by_name(rowsource,
                                         (const unsigned char*)binding->name);
     if(offset < 0 || row->values[offset])
       goto failed;
