@@ -1,0 +1,4 @@
+SELECT ?x WHERE {
+  { ?a <urn:i> ?v }
+  { BIND(?v AS ?x) }
+}

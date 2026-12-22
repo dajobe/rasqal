@@ -205,5 +205,41 @@
         mf:result  <60-result.ttl>
      ]
 
+     [  mf:name    "88" ;
+        rdfs:comment
+            "Joined a compatible integer binding" ;
+        mf:action
+            [ qt:query  <88.rq> ;
+              qt:data   <88.ttl> ] ;
+        mf:result  <88-result.ttl>
+     ]
+
+     [  mf:name    "88-uri" ;
+        rdfs:comment
+            "Joined a compatible URI binding" ;
+        mf:action
+            [ qt:query  <88-uri.rq> ;
+              qt:data   <88.ttl> ] ;
+        mf:result  <88-uri-result.ttl>
+     ]
+
+     [  mf:name    "88-conflict" ;
+        rdfs:comment
+            "Rejected an incompatible binding" ;
+        mf:action
+            [ qt:query  <88-conflict.rq> ;
+              qt:data   <88.ttl> ] ;
+        mf:result  <88-conflict-result.ttl>
+     ]
+
+     [  mf:name    "88-scope" ;
+        rdfs:comment
+            "Evaluated BIND without sibling group variables" ;
+        mf:action
+            [ qt:query  <88-scope.rq> ;
+              qt:data   <88.ttl> ] ;
+        mf:result  <88-scope-result.ttl>
+     ]
+
     # End of tests
    ).

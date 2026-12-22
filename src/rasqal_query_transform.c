@@ -722,7 +722,7 @@ rasqal_query_remove_empty_group_graph_patterns(rasqal_query* query,
  * INTERNAL - Merge graph patterns where possible
  *
  * When size = 1 (never for UNION)
- * GROUP { A } -> A
+ * GROUP { A } -> A unless A is FILTER, BIND or OPTIONAL
  * OPTIONAL { A } -> OPTIONAL { A }
  *
  * When size > 1
@@ -815,10 +815,11 @@ rasqal_query_merge_graph_patterns(rasqal_query* query,
   }
 
   if(size == 1) {
-    /* Keep the group for FILTER scope and for the empty left operand
-     * of a lone OPTIONAL's left join.
+    /* Preserve FILTER scope, the independent input of a standalone
+     * BIND and the empty left operand of a lone OPTIONAL's left join.
      */
     merge_gp_ok = (op != RASQAL_GRAPH_PATTERN_OPERATOR_FILTER &&
+                   op != RASQAL_GRAPH_PATTERN_OPERATOR_BIND &&
                    op != RASQAL_GRAPH_PATTERN_OPERATOR_OPTIONAL);
     goto merge_check_done;
   }
