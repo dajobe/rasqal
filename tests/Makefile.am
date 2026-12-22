@@ -20,7 +20,7 @@
 # the licenses in COPYING.LIB, COPYING and LICENSE-2.0.txt respectively.
 # 
 
-SUBDIRS= algebra engine sparql_test_framework
+SUBDIRS= algebra engine performance sparql_test_framework
 if RASQAL_QUERY_SPARQL
 SUBDIRS += sparql
 endif

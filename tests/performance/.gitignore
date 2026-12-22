@@ -1,0 +1,4 @@
+.deps
+*.o
+srj_benchmark
+srj_benchmark.exe

@@ -1561,6 +1561,7 @@ src/win32_rasqal_config.h
 tests/Makefile
 tests/algebra/Makefile
 tests/engine/Makefile
+tests/performance/Makefile
 tests/sparql/Expr1/Makefile
 tests/sparql/Expr2/Makefile
 tests/sparql/ExprBuiltins/Makefile

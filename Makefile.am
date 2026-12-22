@@ -95,3 +95,7 @@ endif
 
 # Some people need a little help ;-)
 test: check
+
+.PHONY: benchmarks
+benchmarks: all
+	$(MAKE) -C tests/performance benchmarks
