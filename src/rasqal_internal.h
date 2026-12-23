@@ -1209,8 +1209,8 @@ typedef enum {
  * RASQAL_ROWSOURCE_FLAGS_EXPLICIT_GROUPS: GROUP BY has grouping
  * expressions, so empty input produces no groups.
  *
- * RASQAL_ROWSOURCE_FLAGS_REPLAY_ON_RESET: prefer replay on a join
- * rewind but support rebuilding through the reset handler after an
+ * RASQAL_ROWSOURCE_FLAGS_REPLAY_ON_RESET: prefer replay within the
+ * same graph but support rebuilding through the reset handler after an
  * origin change.  Set by SORT and AGGREGATION independently of the
  * cache state.  See "Rowsource Reset and Replay" in the query engine
  * architecture chapter for the transitions.
@@ -1337,8 +1337,17 @@ void rasqal_rowsource_init_evaluation_context(rasqal_rowsource* rowsource, rasqa
 rasqal_literal* rasqal_rowsource_evaluate_expression(rasqal_rowsource* rowsource, rasqal_expression* expr, rasqal_variable_lookup_context* scope, rasqal_evaluation_context* context, int* error_p);
 void rasqal_rowsource_print_row_sequence(rasqal_rowsource* rowsource,raptor_sequence* seq, FILE* fh);
 int rasqal_rowsource_reset(rasqal_rowsource* rowsource);
+
 /* Requirement flags for rasqal_rowsource_set_requirements() */
-#define RASQAL_ROWSOURCE_REQUIRE_RESET (1 << 0)
+
+/* JOIN, MINUS and UNION rewind inputs without setting a new origin.
+ * A cached SORT or AGGREGATION result can satisfy this request. */
+#define RASQAL_ROWSOURCE_REQUIRE_SAME_GRAPH_RESET (1 << 0)
+
+/* GRAPH may select a different graph before rewinding. Pass the request
+ * through SORT and AGGREGATION so one-pass inputs can save their rows. */
+#define RASQAL_ROWSOURCE_REQUIRE_DIFFERENT_GRAPH_RESET (1 << 1)
+
 int rasqal_rowsource_set_requirements(rasqal_rowsource* rowsource, unsigned int flags);
 rasqal_rowsource* rasqal_rowsource_get_inner_rowsource(rasqal_rowsource* rowsource, int offset);
 int rasqal_rowsource_write(rasqal_rowsource *rowsource,  raptor_iostream *iostr);

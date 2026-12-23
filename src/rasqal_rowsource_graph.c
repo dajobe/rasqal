@@ -164,6 +164,11 @@ rasqal_graph_rowsource_init(rasqal_rowsource* rowsource, void *user_data)
     return 1;
 
   con->dg_size = raptor_sequence_size(seq);
+
+  /* Save one-pass inputs before the first graph consumes any rows. */
+  if(rasqal_rowsource_set_requirements(con->rowsource,
+                                      RASQAL_ROWSOURCE_REQUIRE_DIFFERENT_GRAPH_RESET))
+    return 1;
   
   con->finished = 0;
   con->dg_offset = -1;

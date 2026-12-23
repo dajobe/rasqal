@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<sparql xmlns="http://www.w3.org/2005/sparql-results#">
+  <head><variable name="v"/></head>
+  <results>
+    <result><binding name="v"><literal>one</literal></binding></result>
+    <result><binding name="v"><literal>two</literal></binding></result>
+  </results>
+</sparql>

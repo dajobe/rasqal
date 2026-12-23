@@ -287,15 +287,24 @@
       <section id="rowsource-reset-policy">
         <title>Choosing where to save rows</title>
 
-        <para>Before reading, a consumer that needs to rewind requests
-        <literal>RASQAL_ROWSOURCE_REQUIRE_RESET</literal> through
-        <function>rasqal_rowsource_set_requirements</function>.
+        <para>JOIN, MINUS and UNION request
+        <literal>RASQAL_ROWSOURCE_REQUIRE_SAME_GRAPH_RESET</literal> through
+        <function>rasqal_rowsource_set_requirements</function> before
+        reading inputs they may rewind within the same active graph.
         The requirements visitor follows each operator's
         <structfield>get_inner_rowsource</structfield> links. Operators
         expose their inputs and leave recursion to the visitor, so a
         single request reaches each input once unless a cache satisfies
         the request earlier. Flag names below
         omit the <literal>RASQAL_ROWSOURCE_FLAGS_</literal> prefix.</para>
+
+        <para>Variable GRAPH requests
+        <literal>RASQAL_ROWSOURCE_REQUIRE_DIFFERENT_GRAPH_RESET</literal> before
+        reading its first graph. This request passes through SORT and
+        AGGREGATION because a change of graph invalidates their results.
+        It reaches one-pass inputs such as SERVICE, whose response is
+        independent of the local graph. Each graph can then reuse the
+        same response while evaluating its own local triples.</para>
 
         <variablelist>
           <varlistentry>
@@ -307,7 +316,7 @@
           <varlistentry>
             <term>Reset handler with <literal>REPLAY_ON_RESET</literal></term>
             <listitem><para>SORT and AGGREGATION set this policy at
-            construction. A rewind request enables caching here
+            construction. A same-graph rewind request enables caching here
             and skips the children.
             A sort above an aggregate can then serve the whole join
             from the sorted result. The reset handler can still rebuild

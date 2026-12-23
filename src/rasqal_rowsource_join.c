@@ -183,9 +183,9 @@ rasqal_join_rowsource_init(rasqal_rowsource* rowsource, void *user_data)
   }
 
   if(rasqal_rowsource_set_requirements(con->left,
-                                       RASQAL_ROWSOURCE_REQUIRE_RESET) ||
+                                       RASQAL_ROWSOURCE_REQUIRE_SAME_GRAPH_RESET) ||
      rasqal_rowsource_set_requirements(con->right,
-                                       RASQAL_ROWSOURCE_REQUIRE_RESET))
+                                       RASQAL_ROWSOURCE_REQUIRE_SAME_GRAPH_RESET))
     return 1;
   
   vars_table = con->left->vars_table;

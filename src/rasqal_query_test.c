@@ -94,7 +94,7 @@ test_empty_row_cache(rasqal_world* world)
   rs = rasqal_new_rowsource_from_handler(world, NULL, NULL, &handler, NULL, 0);
   if(!rs)
     return 1;
-  if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_RESET))
+  if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_SAME_GRAPH_RESET))
     goto tidy;
   rows = rasqal_rowsource_read_all_rows(rs);
   if(!rows || raptor_sequence_size(rows) || !rs->rows_sequence ||
@@ -147,7 +147,7 @@ test_cached_row_lifetime(rasqal_world* world)
                                          NULL, 0);
   if(!rs)
     return 1;
-  if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_RESET))
+  if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_SAME_GRAPH_RESET))
     goto tidy;
   rows = rasqal_rowsource_read_all_rows(rs);
   if(!rows || raptor_sequence_size(rows) != 1)
@@ -214,7 +214,7 @@ test_cache_copy_failure(rasqal_world* world, int with_query)
   rs = rasqal_new_rowsource_from_handler(world, query, NULL, &handler, NULL, 0);
   if(!rs)
     goto tidy;
-  if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_RESET))
+  if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_SAME_GRAPH_RESET))
     goto tidy;
   rows = rasqal_rowsource_read_all_rows(rs);
   if(rows || !rs->failed || (query && !query->failed) || rs->rows_sequence ||
@@ -311,7 +311,7 @@ test_partial_row_cache(rasqal_world* world, int cache, int fail_second)
   rs = rasqal_new_rowsource_from_handler(world, query, &input, &handler, NULL, 0);
   if(!rs)
     goto tidy;
-  if(cache && rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_RESET))
+  if(cache && rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_SAME_GRAPH_RESET))
     goto tidy;
 
   /* JOIN resets its right input before reading even the first row. */
@@ -372,12 +372,13 @@ test_rowsource_cache_state(rasqal_world* world)
   if(!rs)
     goto tidy;
 
-  /* The replay policy alone does not enable caching. */
+  /* Neither the replay policy nor a graph rewind requires a sort cache. */
   if(rs->cache_state != RASQAL_ROWSOURCE_CACHE_DISABLED ||
+     rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_DIFFERENT_GRAPH_RESET) ||
      rasqal_rowsource_set_origin(rs, NULL) ||
      rs->cache_state != RASQAL_ROWSOURCE_CACHE_DISABLED)
     goto tidy;
-  if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_RESET) ||
+  if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_SAME_GRAPH_RESET) ||
      rs->cache_state != RASQAL_ROWSOURCE_CACHE_COLLECTING)
     goto tidy;
 
@@ -387,7 +388,8 @@ test_rowsource_cache_state(rasqal_world* world)
     goto tidy;
 
   /* Repeated requests and rewinds preserve a complete result. */
-  if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_RESET) ||
+  if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_SAME_GRAPH_RESET) ||
+     rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_DIFFERENT_GRAPH_RESET) ||
      rasqal_rowsource_reset(rs) ||
      rs->cache_state != RASQAL_ROWSOURCE_CACHE_COMPLETE)
     goto tidy;
@@ -783,7 +785,7 @@ test_rowsource_visit_skips(rasqal_world* world)
 
   /* SORT caches its input. Only the sibling needs the reset request. */
   inputs[0].calls = inputs[1].calls = 0;
-  if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_RESET) ||
+  if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_SAME_GRAPH_RESET) ||
      inputs[0].calls || inputs[1].calls != 1)
     goto tidy;
 
@@ -832,7 +834,7 @@ test_reset_requirements(rasqal_world* world)
   if(!rs)
     goto tidy;
   inputs[0].calls = inputs[1].calls = inputs[2].calls = 0;
-  if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_RESET) ||
+  if(rasqal_rowsource_set_requirements(rs, RASQAL_ROWSOURCE_REQUIRE_SAME_GRAPH_RESET) ||
      inputs[0].calls != 1 || inputs[1].calls != 1 || inputs[2].calls != 1) {
     fprintf(stderr, "Nested MINUS reset visits: %d %d %d (expected 1 1 1)\n",
             inputs[0].calls, inputs[1].calls, inputs[2].calls);

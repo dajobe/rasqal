@@ -1125,11 +1125,15 @@ rasqal_rowsource_visitor_set_requirements(rasqal_rowsource* rowsource,
 {
   unsigned int flags = *(unsigned int*)user_data;
 
-  if(!(flags & RASQAL_ROWSOURCE_REQUIRE_RESET))
+  if(!(flags & (RASQAL_ROWSOURCE_REQUIRE_SAME_GRAPH_RESET |
+                RASQAL_ROWSOURCE_REQUIRE_DIFFERENT_GRAPH_RESET)))
     return RASQAL_ROWSOURCE_VISIT_CONTINUE;
 
+  /* SORT and AGGREGATION can replay within a graph, but must rebuild
+   * on an origin change. Reach one-pass inputs below them as well. */
   if(rowsource->handler->reset &&
-     !(rowsource->flags & RASQAL_ROWSOURCE_FLAGS_REPLAY_ON_RESET))
+     ((flags & RASQAL_ROWSOURCE_REQUIRE_DIFFERENT_GRAPH_RESET) ||
+      !(rowsource->flags & RASQAL_ROWSOURCE_FLAGS_REPLAY_ON_RESET)))
     return RASQAL_ROWSOURCE_VISIT_CONTINUE;
 
   /* Replaying this rowsource satisfies the request for its subtree. */
