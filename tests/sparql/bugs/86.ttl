@@ -1,0 +1,5 @@
+<urn:a> <urn:s> "abc" .
+<urn:b> <urn:t> "abc"^^<http://www.w3.org/2001/XMLSchema#string> .
+<urn:c> <urn:t> "abc"@en .
+<urn:d> <urn:t> "abc"^^<urn:custom> .
+<urn:e> <urn:t> "ABC" .

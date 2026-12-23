@@ -2299,28 +2299,37 @@ rasqal_literal_string_languages_compare(rasqal_literal* l1, rasqal_literal* l2)
 }
 
 
+/* Use the implicit xsd:string datatype for comparison without changing
+ * the literal's stored form.  The returned URI is borrowed. */
+static raptor_uri*
+rasqal_literal_comparison_datatype(rasqal_literal* l)
+{
+  if(l->type == RASQAL_LITERAL_STRING && !l->datatype && !l->language)
+    return rasqal_xsd_datatype_type_to_uri(l->world, RASQAL_LITERAL_XSD_STRING);
+  return l->datatype;
+}
+
+
 /*
  * rasqal_literal_string_datatypes_compare:
  * @l1: first string literal
- * @l2: first string literal
+ * @l2: second string literal
  *
  * INTERNAL - Compare the datatypes of two string RDF literals
  *
- * Return value: <1, 0, >0
+ * Return value: <0, 0, >0
  */
 int
 rasqal_literal_string_datatypes_compare(rasqal_literal* l1, rasqal_literal* l2)
 {
-  int rc = 0;
+  raptor_uri* dt1 = rasqal_literal_comparison_datatype(l1);
+  raptor_uri* dt2 = rasqal_literal_comparison_datatype(l2);
 
-  if(l1->datatype && l2->datatype) {
-    /* both have a datatype */
-    rc = raptor_uri_compare(l1->datatype, l2->datatype);
-  } else if(l1->datatype || l2->datatype)
-    /* only one has a datatype; the datatype-less one is earlier */
-    rc = (!l1->datatype ? -1 : 1);
-
-  return rc;
+  if(dt1 == dt2)
+    return 0;
+  if(!dt1 || !dt2)
+    return dt1 ? 1 : -1;
+  return raptor_uri_compare(dt1, dt2);
 }
 
 
@@ -2701,12 +2710,9 @@ static int
 rasqal_literal_string_equals_flags(rasqal_literal* l1, rasqal_literal* l2,
                                    int flags, int* error_p)
 {
-  int result = 1;
+  int result;
   raptor_uri* dt1;
-  int free_dt1 = 0;
   raptor_uri* dt2;
-  int free_dt2 = 0;
-  raptor_uri* xsd_string_uri;
 
   if(error_p)
     *error_p = 0;
@@ -2714,29 +2720,15 @@ rasqal_literal_string_equals_flags(rasqal_literal* l1, rasqal_literal* l2,
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(l1, rasqal_literal, 0);
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(l2, rasqal_literal, 0);
 
-  dt1 = l1->datatype;
-  dt2 = l2->datatype;
-
-  xsd_string_uri = rasqal_xsd_datatype_type_to_uri(l1->world,
-                                                   RASQAL_LITERAL_XSD_STRING);
-
   if(rasqal_literal_string_languages_compare(l1, l2))
     return 0;
 
-  /* For a value comparison, promote plain literal to typed
-   * literal "xx"^^xsd:string if the other literal is typed.
-   * RASQAL_COMPARE_XQUERY enables value comparison semantics.
-   */
-  if(flags & RASQAL_COMPARE_XQUERY) {
-    if(l1->type == RASQAL_LITERAL_STRING && 
-       l2->type == RASQAL_LITERAL_XSD_STRING) {
-      dt1 = raptor_uri_copy(xsd_string_uri);
-      free_dt1 = 1;
-    } else if(l1->type == RASQAL_LITERAL_XSD_STRING && 
-              l2->type == RASQAL_LITERAL_STRING) {
-      dt2 = raptor_uri_copy(xsd_string_uri);
-      free_dt2 = 1;
-    }
+  if(flags & (RASQAL_COMPARE_RDF | RASQAL_COMPARE_XQUERY)) {
+    dt1 = rasqal_literal_comparison_datatype(l1);
+    dt2 = rasqal_literal_comparison_datatype(l2);
+  } else {
+    dt1 = l1->datatype;
+    dt2 = l2->datatype;
   }
 
   /* Check for incompatible UDT types before other comparisons.
@@ -2751,16 +2743,14 @@ rasqal_literal_string_equals_flags(rasqal_literal* l1, rasqal_literal* l2,
         /* Different datatypes - type error */
         if(error_p)
           *error_p = 1;
-        result = 0;
-        goto done;
+        return 0;
       }
       /* Same datatype - can compare (fall through to string comparison) */
     } else {
       /* One UDT, one non-UDT - type error */
       if(error_p)
         *error_p = 1;
-      result = 0;
-      goto done;
+      return 0;
     }
   }
 
@@ -2777,8 +2767,7 @@ rasqal_literal_string_equals_flags(rasqal_literal* l1, rasqal_literal* l2,
       l2->type == RASQAL_LITERAL_INTEGER_SUBTYPE ||
       l2->type == RASQAL_LITERAL_BOOLEAN)) {
     /* Compare integer values directly for value equality */
-    result = (l1->value.integer == l2->value.integer);
-    goto done;
+    return (l1->value.integer == l2->value.integer);
   }
 
   if(dt1 || dt2) {
@@ -2786,15 +2775,13 @@ rasqal_literal_string_equals_flags(rasqal_literal* l1, rasqal_literal* l2,
     if(!dt1 || !dt2) {
       if(error_p)
         *error_p = 1;
-      result = 0;
-      goto done;
+      return 0;
     }
     /* if different - type error */
     if(!raptor_uri_equals(dt1, dt2)) {
       if(error_p)
         *error_p = 1;
-      result = 0;
-      goto done;
+      return 0;
     }
     /* at this point the datatypes (URIs) are the same */
   }
@@ -2803,26 +2790,22 @@ rasqal_literal_string_equals_flags(rasqal_literal* l1, rasqal_literal* l2,
      l1->type == RASQAL_LITERAL_DECIMAL &&
      l2->type == RASQAL_LITERAL_DECIMAL) {
     /* RDF term equality uses the lexical forms below. */
-    result = rasqal_xsd_decimal_equals(l1->value.decimal, l2->value.decimal);
-    goto done;
+    return rasqal_xsd_decimal_equals(l1->value.decimal, l2->value.decimal);
   }
 
   if(!(flags & RASQAL_COMPARE_RDF) &&
      (l1->type == RASQAL_LITERAL_DOUBLE || l1->type == RASQAL_LITERAL_FLOAT) &&
      (l2->type == RASQAL_LITERAL_DOUBLE || l2->type == RASQAL_LITERAL_FLOAT)) {
     /* Compare floating point values directly */
-    result = rasqal_double_approximately_equal(l1->value.floating,
+    return rasqal_double_approximately_equal(l1->value.floating,
                                                l2->value.floating);
-    goto done;
   }
 
   /* Finally check the lexical forms */
 
   /* not-equal if lengths are different - cheaper to try this first */
-  if(l1->string_len != l2->string_len) {
-    result = 0;
-    goto done;
-  }
+  if(l1->string_len != l2->string_len)
+    return 0;
 
   result = !strcmp(RASQAL_GOOD_CAST(const char*, l1->string),
                    RASQAL_GOOD_CAST(const char*, l2->string));
@@ -2835,12 +2818,6 @@ rasqal_literal_string_equals_flags(rasqal_literal* l1, rasqal_literal* l2,
     if(error_p)
       *error_p = 1;
   }
-
-  done:
-  if(dt1 && free_dt1)
-    raptor_free_uri(dt1);
-  if(dt2 && free_dt2)
-    raptor_free_uri(dt2);
 
   return result;
 }
@@ -4363,10 +4340,7 @@ rasqal_literal_same_term(rasqal_literal* l1, rasqal_literal* l2)
     return rasqal_literal_uri_equals(l1, l2);
 
   if(type1 == RASQAL_LITERAL_STRING)
-    /* Compare numeric lexical forms while keeping plain literals
-     * equivalent to explicitly typed xsd:string literals. */
-    return rasqal_literal_string_equals_flags(l1, l2,
-        RASQAL_COMPARE_RDF | RASQAL_COMPARE_XQUERY, NULL);
+    return rasqal_literal_string_equals_flags(l1, l2, RASQAL_COMPARE_RDF, NULL);
 
   if(type1 == RASQAL_LITERAL_BLANK)
     return rasqal_literal_blank_equals(l1, l2);
