@@ -10,6 +10,7 @@ From the root of a configured build tree, run
 
 ```sh
 make benchmarks
+tests/performance/reuse_benchmark 50000
 tests/performance/srj_benchmark 10000 16 1 head
 tests/performance/srj_benchmark 10000 16 8 results
 ```
@@ -17,6 +18,18 @@ tests/performance/srj_benchmark 10000 16 8 results
 `make benchmarks` builds Rasqal and the available benchmarks. Run each benchmark
 separately. The SRJ reader benchmark uses Linux memory accounting and requires
 Rasqal built with YAJL. The build skips it if YAJL is unavailable.
+
+## Prepared query reuse
+
+Pass a positive execution count per mode. The benchmark prepares a SELECT for
+every execution, then repeats the same workload with one prepared query. It
+reports CPU seconds for each mode after both runs pass their checks.
+
+Both modes cycle through the engine test's four in-memory datasets. Choose a
+multiple of four to visit them equally often. Timings include preparing the
+query, attaching and parsing fresh default and named graphs, checking each
+binding and releasing the results. The small datasets make preparation costs
+easier to see. Larger datasets may spend more time parsing triples.
 
 ## SRJ reader
 

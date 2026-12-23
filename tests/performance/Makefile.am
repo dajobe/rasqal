@@ -24,7 +24,11 @@ AM_CFLAGS = $(MEM)
 LIBS = @RASQAL_INTERNAL_LIBS@ $(MEM_LIBS)
 
 EXTRA_DIST = README.md SRJ-BENCHMARK.md
-EXTRA_PROGRAMS = srj_benchmark
+EXTRA_PROGRAMS = reuse_benchmark srj_benchmark
+
+reuse_benchmark_SOURCES = reuse_benchmark.c
+reuse_benchmark_LDADD = $(top_builddir)/src/librasqal.la
+reuse_benchmark_LDFLAGS = @RAPTOR2_LIBS@
 
 srj_benchmark_SOURCES = srj_benchmark.c
 srj_benchmark_LDADD = $(top_builddir)/src/librasqal.la
@@ -36,6 +40,6 @@ CLEANFILES = $(EXTRA_PROGRAMS)
 if RASQAL_RESULT_FORMAT_SRJ
 benchmarks: $(EXTRA_PROGRAMS)
 else
-benchmarks:
+benchmarks: reuse_benchmark$(EXEEXT)
 	@echo "Skipping srj_benchmark (requires YAJL)"
 endif

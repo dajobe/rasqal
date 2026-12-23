@@ -1,4 +1,6 @@
 .deps
 *.o
+reuse_benchmark
+reuse_benchmark.exe
 srj_benchmark
 srj_benchmark.exe
