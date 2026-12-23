@@ -319,6 +319,10 @@ typedef struct {
   /* Borrowed variables introduced by AS in this SELECT clause. */
   raptor_sequence* aliases;
 
+  /* Aggregate definitions extracted from this SELECT during planning. */
+  raptor_sequence* aggregate_expressions;
+  raptor_sequence* aggregate_variables;
+
   unsigned int wildcard:1;
 
   int distinct;

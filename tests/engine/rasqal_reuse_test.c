@@ -31,6 +31,12 @@
 
 #include "rasqal_reuse_fixture.h"
 
+static const reuse_case count_case = {
+  (const unsigned char*)"SELECT (COUNT(?s) AS ?n) WHERE { ?s <urn:p> <urn:o> }",
+  1,
+  { { "1" }, { "1" }, { "1" }, { "0" } }
+};
+
 int
 main(void)
 {
@@ -40,7 +46,8 @@ main(void)
   if(!world)
     return 1;
   if(!rasqal_world_open(world))
-    rc = run_queries(world, &graph_case, 8, 1, 1);
+    rc = run_queries(world, &graph_case, 8, 1, 1) ||
+         run_queries(world, &count_case, 8, 1, 1);
   rasqal_free_world(world);
   return rc;
 }

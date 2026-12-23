@@ -2564,6 +2564,9 @@ rasqal_algebra_query_prepare_aggregates(rasqal_query* query,
   if(!ae)
     return NULL;
 
+  if(projection && projection->aggregate_expressions)
+    goto copy_aggregates;
+
   if(rasqal_algebra_extract_aggregate_expressions(query, node, ae, projection,
                                                   modifier)) {
     RASQAL_DEBUG1("rasqal_algebra_extract_aggregate_expressions() failed\n");
@@ -2596,6 +2599,27 @@ rasqal_algebra_query_prepare_aggregates(rasqal_query* query,
   }
 #endif
 
+  if(!ae->counter)
+    return ae;
+
+  /* Extraction rewrites SELECT and HAVING in place. Keep the corresponding
+   * definitions with this projection for subsequent execution plans. */
+  projection->aggregate_expressions = ae->agg_exprs;
+  projection->aggregate_variables = ae->agg_vars_seq;
+
+  copy_aggregates:
+  ae->counter = raptor_sequence_size(projection->aggregate_expressions);
+  ae->agg_exprs = rasqal_expression_copy_expression_sequence(
+      projection->aggregate_expressions);
+  ae->agg_vars_seq = rasqal_variable_copy_variable_sequence(
+      projection->aggregate_variables);
+  if(!ae->agg_exprs || !ae->agg_vars_seq ||
+     raptor_sequence_size(ae->agg_exprs) != ae->counter ||
+     raptor_sequence_size(ae->agg_vars_seq) != ae->counter) {
+    rasqal_free_algebra_aggregate(ae);
+    rasqal_free_algebra_node(node);
+    return NULL;
+  }
   return ae;
 }
 
