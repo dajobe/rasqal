@@ -191,7 +191,9 @@ rasqal_groupby_rowsource_init(rasqal_rowsource* rowsource, void *user_data)
 
   con->group_id = -1;
 
-  con->compare_flags = RASQAL_COMPARE_URI;
+  /* Like DISTINCT aggregate keys, group keys distinguish RDF terms
+   * even when their numeric values compare equal. */
+  con->compare_flags = RASQAL_COMPARE_RDF | RASQAL_COMPARE_URI;
 
   con->offset = 0;
   return 0;
