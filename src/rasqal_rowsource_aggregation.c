@@ -549,10 +549,13 @@ rasqal_aggregation_rowsource_ensure_variables(rasqal_rowsource* rowsource,
 }
 
 
-/* COUNT(DISTINCT *) compares whole solution mappings. Keep unbound
- * positions so that values bound to different variables stay distinct. */
+/* Build the COUNT(DISTINCT *) key in input column order.  Blank node
+ * patterns use anonymous variables for matching, but their bindings are
+ * absent from the solution mapping.  If all columns are anonymous, every
+ * match therefore has the same empty key.  Keep unbound named positions
+ * so values bound to different variables remain distinguishable. */
 static raptor_sequence*
-rasqal_aggregation_row_key(rasqal_row* row)
+rasqal_aggregation_row_key(rasqal_rowsource* input, rasqal_row* row)
 {
   int i;
   raptor_sequence* seq;
@@ -563,7 +566,13 @@ rasqal_aggregation_row_key(rasqal_row* row)
     return NULL;
 
   for(i = 0; i < row->size; i++) {
-    rasqal_literal* value = rasqal_new_literal_from_literal(row->values[i]);
+    rasqal_variable* v = rasqal_rowsource_get_variable_by_offset(input, i);
+    rasqal_literal* value;
+
+    if(v && v->type == RASQAL_VARIABLE_TYPE_ANONYMOUS)
+      continue;
+
+    value = rasqal_new_literal_from_literal(row->values[i]);
     if(raptor_sequence_push(seq, value)) {
       raptor_free_sequence(seq);
       return NULL;
@@ -708,7 +717,7 @@ rasqal_aggregation_rowsource_read_row(rasqal_rowsource* rowsource,
         
         if(expr_data->map && expr_data->expr->op == RASQAL_EXPR_COUNT &&
            expr_data->expr->arg1->op == RASQAL_EXPR_VARSTAR) {
-          seq = rasqal_aggregation_row_key(row);
+          seq = rasqal_aggregation_row_key(con->rowsource, row);
           if(!seq) {
             error = 1;
             break;
