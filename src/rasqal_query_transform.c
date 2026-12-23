@@ -1219,6 +1219,24 @@ rasqal_query_projection_has_name(rasqal_projection* projection,
 }
 
 
+static int
+rasqal_query_conditions_mention_variable(raptor_sequence* conditions,
+                                         rasqal_variable* v)
+{
+  int i;
+  int size = conditions ? raptor_sequence_size(conditions) : 0;
+
+  for(i = 0; i < size; i++) {
+    rasqal_expression* expr;
+
+    expr = (rasqal_expression*)raptor_sequence_get_at(conditions, i);
+    if(expr && rasqal_expression_mentions_variable(expr, v))
+      return 1;
+  }
+  return 0;
+}
+
+
 /**
  * rasqal_query_build_variables_use:
  * @query: query
@@ -1279,20 +1297,11 @@ rasqal_query_build_variables_use(rasqal_query* query,
         used_elsewhere = rasqal_helper_gp_tree_uses_variable_excluding_basic(query->query_graph_pattern, v);
       }
 
-      /* Check if the variable is used in ORDER BY. */
-      if(!used_elsewhere) {
-        raptor_sequence* order_seq = rasqal_query_get_order_conditions_sequence(query);
-        if(order_seq) {
-          int j, size = raptor_sequence_size(order_seq);
-          for(j = 0; j < size; j++) {
-            rasqal_expression* expr = (rasqal_expression*)raptor_sequence_get_at(order_seq, j);
-            if(expr && rasqal_expression_mentions_variable(expr, v)) {
-              used_elsewhere = 1;
-              break;
-            }
-          }
-        }
-      }
+      if(!used_elsewhere && query->modifier)
+        used_elsewhere =
+          rasqal_query_conditions_mention_variable(query->modifier->order_conditions, v) ||
+          rasqal_query_conditions_mention_variable(query->modifier->group_conditions, v) ||
+          rasqal_query_conditions_mention_variable(query->modifier->having_conditions, v);
 
       /* Only warn if variable is truly unused */
       if(!used_elsewhere) {

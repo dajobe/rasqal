@@ -1378,6 +1378,40 @@ test_query_round_trip(rasqal_world* world, const char* language,
 }
 
 
+static void
+count_unused_warnings(void* user_data, raptor_log_message* message)
+{
+  int* counts = (int*)user_data;
+
+  if(message->level == RAPTOR_LOG_LEVEL_WARN) {
+    counts[0]++;
+    if(strstr(message->text, "Variable unused was bound but is unused"))
+      counts[1]++;
+  }
+}
+
+
+static int
+test_having_variable_usage(rasqal_world* world)
+{
+  static const unsigned char text[] =
+    "PREFIX : <http://example.org/> "
+    "SELECT ?w { ?z :q ?w ; :p ?unused ; :key ?key } "
+    "GROUP BY ?w ?key HAVING (COUNT(?z) = 1)";
+  rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+  int counts[2] = { 0, 0 };
+  int rc;
+
+  if(!query)
+    return 1;
+  rasqal_world_set_log_handler(world, counts, count_unused_warnings);
+  rc = rasqal_query_prepare(query, text, NULL);
+  rasqal_world_set_log_handler(world, NULL, NULL);
+  rasqal_free_query(query);
+  return rc || counts[0] != 1 || counts[1] != 1;
+}
+
+
 int
 main(int argc, char **argv) {
   static const unsigned char modify[] =
@@ -1410,6 +1444,12 @@ main(int argc, char **argv) {
   if(!world || rasqal_world_open(world)) {
     fprintf(stderr, "%s: rasqal_world init failed\n", program);
     return(1);
+  }
+
+  if(test_having_variable_usage(world)) {
+    fprintf(stderr, "%s: HAVING variable usage test failed\n", program);
+    rc = 1;
+    goto tidy;
   }
 
   if(test_query_round_trip(world, "sparql", booleans, check_boolean_terms)) {
