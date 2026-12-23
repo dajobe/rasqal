@@ -1657,11 +1657,18 @@ rasqal_expression_expand_qname(void *user_data, rasqal_expression *e)
 }
 
 
+/* Return non-zero if the expression can be evaluated as a scalar constant.
+ * Aggregates depend on the group even when their arguments are constant.
+ * Reject them here so recursive checks also reject enclosing expressions.
+ */
 int
 rasqal_expression_is_constant(rasqal_expression* e)
 {
   int i;
   int result = 0;
+
+  if(e->op == RASQAL_EXPR_FUNCTION && rasqal_expression_is_aggregate(e))
+    return 0;
   
   switch(e->op) {
     case RASQAL_EXPR_CURRENT_DATETIME:
@@ -1675,6 +1682,13 @@ rasqal_expression_is_constant(rasqal_expression* e)
       
     case RASQAL_EXPR_BNODE:
     case RASQAL_EXPR_RAND:
+    case RASQAL_EXPR_COUNT:
+    case RASQAL_EXPR_SUM:
+    case RASQAL_EXPR_AVG:
+    case RASQAL_EXPR_MIN:
+    case RASQAL_EXPR_MAX:
+    case RASQAL_EXPR_SAMPLE:
+    case RASQAL_EXPR_GROUP_CONCAT:
       /* Never a constant */
       result = 0;
       break;
@@ -1742,14 +1756,8 @@ rasqal_expression_is_constant(rasqal_expression* e)
     case RASQAL_EXPR_ORDER_COND_DESC:
     case RASQAL_EXPR_GROUP_COND_ASC:
     case RASQAL_EXPR_GROUP_COND_DESC:
-    case RASQAL_EXPR_COUNT:
-    case RASQAL_EXPR_SUM:
-    case RASQAL_EXPR_AVG:
-    case RASQAL_EXPR_MIN:
-    case RASQAL_EXPR_MAX:
     case RASQAL_EXPR_URI:
     case RASQAL_EXPR_IRI:
-    case RASQAL_EXPR_SAMPLE:
     case RASQAL_EXPR_ISNUMERIC:
     case RASQAL_EXPR_YEAR:
     case RASQAL_EXPR_MONTH:
@@ -1786,7 +1794,6 @@ rasqal_expression_is_constant(rasqal_expression* e)
 
     case RASQAL_EXPR_FUNCTION:
     case RASQAL_EXPR_COALESCE:
-    case RASQAL_EXPR_GROUP_CONCAT:
     case RASQAL_EXPR_CONCAT:
       result = 1;
       for(i = 0; i < raptor_sequence_size(e->args); i++) {

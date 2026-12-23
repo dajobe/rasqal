@@ -37,6 +37,19 @@ static const reuse_case count_case = {
   { { "1" }, { "1" }, { "1" }, { "0" } }
 };
 
+/* The least frequent key changes with the dataset.  Only ORDER BY
+ * references COUNT, so each execution needs its saved definition. */
+static const reuse_case order_case = {
+  (const unsigned char*)"SELECT ?key WHERE { ?s <urn:p> <urn:o> . "
+                       "VALUES (?s ?key) { "
+                       "(<urn:a> 1) (<urn:a> 1) (<urn:a> 2) "
+                       "(<urn:b> 1) (<urn:b> 2) (<urn:b> 2) "
+                       "(<urn:c> 1) (<urn:c> 1) (<urn:c> 2) } } "
+                       "GROUP BY ?key ORDER BY ASC(COUNT(?s)) LIMIT 1",
+  1,
+  { { "2" }, { "1" }, { "2" }, { NULL } }
+};
+
 int
 main(void)
 {
@@ -47,7 +60,8 @@ main(void)
     return 1;
   if(!rasqal_world_open(world))
     rc = run_queries(world, &graph_case, 8, 1, 1) ||
-         run_queries(world, &count_case, 8, 1, 1);
+         run_queries(world, &count_case, 8, 1, 1) ||
+         run_queries(world, &order_case, 8, 1, 1);
   rasqal_free_world(world);
   return rc;
 }

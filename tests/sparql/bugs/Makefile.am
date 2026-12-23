@@ -26,7 +26,7 @@ AM_CPPFLAGS = @RASQAL_INTERNAL_CPPFLAGS@ -I$(top_builddir)/src -I$(top_srcdir)/u
 rasqal_regression_test_SOURCES = rasqal_regression_test.c rasqal_regression_test.h \
   38.c 48.c 49.c 50.c 51.c 52.c 53.c 54.c 55.c 57.c 61.c 62.c \
   65.c 66.c 67.c 68.c 69.c 70.c 71.c 72.c 73.c 74.c 75.c \
-  89.c 90.c 91.c 92.c 93.c 94.c 95.c 96.c 97.c 99.c 104.c
+  89.c 90.c 91.c 92.c 93.c 94.c 95.c 96.c 97.c 99.c 100.c 104.c
 rasqal_regression_test_LDADD = $(top_builddir)/utils/librasqalcmdline.la \
   $(top_builddir)/src/librasqal.la @RASQAL_EXTERNAL_LIBS@
 

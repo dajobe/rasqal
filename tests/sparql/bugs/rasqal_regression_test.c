@@ -85,6 +85,9 @@ static const struct {
   { "96", tests_96, 0 },
   { "97", tests_97, 0 },
   { "99", tests_99, 0 },
+  { "100", tests_100, 100 },
+  /* Constant aggregates leave ?z unused and projected aliases warn. */
+  { "100", tests_100_style_warnings, 0 },
   { "104", tests_104, 0 },
   { NULL, NULL, 0 }
 };

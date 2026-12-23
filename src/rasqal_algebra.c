@@ -2322,7 +2322,7 @@ rasqal_aggregate_cannot_share(void* user_data, rasqal_expression* e)
 /**
  * rasqal_algebra_extract_aggregate_expression_visit:
  * @user_data: #rasqal_algebra_aggregate for the current SELECT
- * @e: expression node visited in SELECT or HAVING
+ * @e: expression node visited in SELECT, HAVING or ORDER BY
  *
  * INTERNAL - Replace an aggregate in place with its result variable.
  *
@@ -2384,18 +2384,49 @@ rasqal_algebra_extract_aggregate_expression_visit(void *user_data,
 
 
 /**
+ * rasqal_algebra_extract_condition_aggregates:
+ * @ae: aggregate state shared by the current SELECT and its modifiers
+ * @conditions: HAVING or ORDER BY expressions, or NULL
+ *
+ * INTERNAL - Replace aggregates in each condition with result variables.
+ *
+ * Return value: zero on success, non-zero on failure
+ */
+static int
+rasqal_algebra_extract_condition_aggregates(rasqal_algebra_aggregate* ae,
+                                            raptor_sequence* conditions)
+{
+  int i;
+  rasqal_expression* expr;
+
+  if(!conditions)
+    return 0;
+
+  for(i = 0;
+      (expr = (rasqal_expression*)raptor_sequence_get_at(conditions, i));
+      i++) {
+    if(rasqal_expression_visit(expr,
+                               rasqal_algebra_extract_aggregate_expression_visit,
+                               ae))
+      return 1;
+  }
+  return 0;
+}
+
+
+/**
  * rasqal_algebra_extract_aggregate_expressions:
  * @query: query supplying the variables table
  * @node: algebra node being prepared (unused)
  * @ae: aggregate state to initialise
  * @projection: SELECT projection
- * @modifier: solution modifier containing any HAVING conditions
+ * @modifier: solution modifier containing HAVING and ORDER BY conditions
  *
- * INTERNAL - Collect aggregates for one SELECT and its HAVING conditions.
+ * INTERNAL - Collect aggregates for one SELECT, HAVING and ORDER BY.
  *
- * Walk both clauses with the same map so HAVING can reuse a projected
- * aggregate or introduce one of its own, even when SELECT contains none.
- * Finish both walks before recalculating variable use in the caller.
+ * Walk all three clauses with the same map.  Aggregates used only for
+ * filtering or sorting get internal result variables without adding
+ * columns to the projection.
  *
  * Return value: zero on success, non-zero on failure
  */
@@ -2451,17 +2482,9 @@ rasqal_algebra_extract_aggregate_expressions(rasqal_query* query,
     }
   }
 
-  /* HAVING can introduce aggregates or reuse ones from SELECT. */
-  if(modifier && (seq = modifier->having_conditions)) {
-    for(i = 0;
-        (expr = (rasqal_expression*)raptor_sequence_get_at(seq, i));
-        i++) {
-      if(rasqal_expression_visit(expr,
-                                 rasqal_algebra_extract_aggregate_expression_visit,
-                                 ae))
-        return 1;
-    }
-  }
+  if(modifier)
+    return rasqal_algebra_extract_condition_aggregates(ae, modifier->having_conditions) ||
+           rasqal_algebra_extract_condition_aggregates(ae, modifier->order_conditions);
 
   return 0;
 }
@@ -2575,10 +2598,6 @@ rasqal_algebra_query_prepare_aggregates(rasqal_query* query,
     return NULL;
   }
 
-  /* Update variable use structures since agg variables were created */
-  if(ae->counter)
-    rasqal_query_build_variables_use(query, projection);
-  
 #ifdef RASQAL_DEBUG
   if(rasqal_get_debug_level() >= 2) {
     if(ae->counter) {
@@ -2594,7 +2613,7 @@ rasqal_algebra_query_prepare_aggregates(rasqal_query* query,
         fputs("\n", stderr);
       }
     } else {
-      RASQAL_DEBUG1("found no aggregate expressions in SELECT or HAVING\n");
+      RASQAL_DEBUG1("found no aggregate expressions in SELECT, HAVING or ORDER BY\n");
     }
   }
 #endif
@@ -2602,8 +2621,9 @@ rasqal_algebra_query_prepare_aggregates(rasqal_query* query,
   if(!ae->counter)
     return ae;
 
-  /* Extraction rewrites SELECT and HAVING in place. Keep the corresponding
-   * definitions with this projection for subsequent execution plans. */
+  /* Save the extracted definitions for subsequent execution plans.
+   * Preparation already diagnosed variable use in the original clauses.
+   * The new variables are internal and need no user-facing diagnostics. */
   projection->aggregate_expressions = ae->agg_exprs;
   projection->aggregate_variables = ae->agg_vars_seq;
 
@@ -3075,7 +3095,7 @@ rasqal_algebra_query_add_having(rasqal_query* query,
 
 int main(int argc, char *argv[]);
 
-/* Equal answers alone cannot show whether SELECT and HAVING share state. */
+/* Equal answers alone cannot show whether clauses share aggregate state. */
 static int
 check_aggregate_count(rasqal_world* world, const char* text, int expected)
 {
@@ -3142,7 +3162,10 @@ main(int argc, char *argv[]) {
 
   failures += check_aggregate_count(world,
     "SELECT (SUM(?x + 1) AS ?a) (SUM(?x + 1) AS ?b) WHERE { ?x ?p ?y } "
-    "HAVING (SUM(?x + 1) > 0)", 1);
+    "HAVING (SUM(?x + 1) > 0) ORDER BY DESC(SUM(?x + 1))", 1);
+  failures += check_aggregate_count(world,
+    "SELECT ?y WHERE { ?x ?p ?y } GROUP BY ?y "
+    "ORDER BY ASC(COUNT(?x)) DESC(COUNT(DISTINCT ?x))", 2);
   failures += check_aggregate_count(world,
     "SELECT (COUNT(?x) AS ?a) (COUNT(DISTINCT ?x) AS ?b) "
     "(COUNT(?y) AS ?c) (COUNT(1) AS ?d) WHERE { ?x ?p ?y } "
