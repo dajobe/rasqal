@@ -21,7 +21,7 @@
 
 local_tests=rasqal_order_test$(EXEEXT) rasqal_graph_test$(EXEEXT) \
 rasqal_construct_test$(EXEEXT) rasqal_limit_test$(EXEEXT) \
-rasqal_triples_test$(EXEEXT)
+rasqal_triples_test$(EXEEXT) rasqal_reuse_test$(EXEEXT)
 
 MANIFEST_FILE = manifest.ttl
 
@@ -50,6 +50,9 @@ rasqal_limit_test_LDADD = $(top_builddir)/src/librasqal.la
 
 rasqal_triples_test_SOURCES = rasqal_triples_test.c
 rasqal_triples_test_LDADD = $(top_builddir)/src/librasqal.la
+
+rasqal_reuse_test_SOURCES = rasqal_reuse_test.c rasqal_reuse_fixture.h
+rasqal_reuse_test_LDADD = $(top_builddir)/src/librasqal.la
 
 
 # These are compiled here and used elsewhere for running tests

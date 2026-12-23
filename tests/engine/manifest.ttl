@@ -6,6 +6,10 @@
    rdfs:comment "Query Engine Tests" ;
    mf:entries (
      [ a t:PositiveTest ;
+       mf:name "rasqal_reuse_test" ;
+       rdfs:comment "Execute a prepared query with different graph sets" ;
+       mf:action "./rasqal_reuse_test" ]
+     [ a t:PositiveTest ;
        mf:name "rasqal_order_test" ;
        rdfs:comment "rdql query rasqal_order_test" ;
        mf:action "./rasqal_order_test ../../data/" ]
@@ -21,4 +25,4 @@
        mf:name "rasqal_triples_test" ;
        rdfs:comment "rdql query rasqal_triples_test" ;
        mf:action "./rasqal_triples_test ../../data/" ]
-   ) . 
+   ) .
