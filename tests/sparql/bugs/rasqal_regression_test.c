@@ -85,6 +85,7 @@ static const struct {
   { "96", tests_96, 0 },
   { "97", tests_97, 0 },
   { "99", tests_99, 0 },
+  { "104", tests_104, 0 },
   { NULL, NULL, 0 }
 };
 
@@ -188,7 +189,11 @@ run_test(rasqal_world* world, const char* issue, const regression_test* test)
   }
   if(rasqal_query_prepare(query, text, NULL))
     goto tidy;
-  if(test->kind == GRAPH_PAIR_QUERY) {
+  if(test->kind == SELF_GRAPH_QUERY) {
+    if(add_graph(world, query, "g1.ttl", "http://example.org/g1.ttl") ||
+       add_graph(world, query, "g2.ttl", "http://example.org/g2.ttl"))
+      goto tidy;
+  } else if(test->kind == GRAPH_PAIR_QUERY) {
     if(add_graph(world, query, "graph-a.ttl", "http://example.org/graph") ||
        add_graph(world, query, "graph-b.ttl", "http://example.org/other"))
       goto tidy;

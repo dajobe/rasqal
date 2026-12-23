@@ -75,8 +75,10 @@ typedef struct
   /* inner rowsource */
   rasqal_rowsource *rowsource;
   
-  /* GRAPH literal constant URI or variable */
+  /* Inner evaluation can rebind var, so retain the active name separately. */
   rasqal_variable* var;
+  rasqal_literal* origin;
+  int graph_column;
 
   /* dataset graph offset */
   int dg_offset;
@@ -131,7 +133,9 @@ rasqal_graph_next_dg(rasqal_graph_rowsource_context *con)
       goto failed;
     }
 
-    /* this passes ownership of o to con->var */
+    if(con->origin)
+      rasqal_free_literal(con->origin);
+    con->origin = rasqal_new_literal_from_literal(o);
     rasqal_variable_set_value(con->var, o);
       
     break;
@@ -179,6 +183,8 @@ rasqal_graph_rowsource_finish(rasqal_rowsource* rowsource, void *user_data)
     rasqal_free_rowsource(con->rowsource);
   
   rasqal_variable_set_value(con->var, NULL);
+  if(con->origin)
+    rasqal_free_literal(con->origin);
 
   RASQAL_FREE(rasqal_graph_rowsource_context, con);
 
@@ -186,6 +192,8 @@ rasqal_graph_rowsource_finish(rasqal_rowsource* rowsource, void *user_data)
 }
 
 
+/* Record the inner column omitted by copy_variables when the graph
+ * variable already occurs in the pattern.  Other columns keep their order. */
 static int
 rasqal_graph_rowsource_ensure_variables(rasqal_rowsource* rowsource,
                                          void *user_data)
@@ -194,17 +202,22 @@ rasqal_graph_rowsource_ensure_variables(rasqal_rowsource* rowsource,
   
   con = (rasqal_graph_rowsource_context*)user_data; 
 
-  rasqal_rowsource_ensure_variables(con->rowsource);
+  if(rasqal_rowsource_ensure_variables(con->rowsource))
+    return 1;
+  con->graph_column = rasqal_rowsource_get_variable_offset(con->rowsource,
+                                          con->var->type, con->var->name);
 
   rowsource->size = 0;
   /* Put GRAPH variable first in result row */
-  rasqal_rowsource_add_variable(rowsource, con->var);
-  rasqal_rowsource_copy_variables(rowsource, con->rowsource);
-
-  return 0;
+  if(rasqal_rowsource_add_variable(rowsource, con->var) < 0)
+    return 1;
+  return rasqal_rowsource_copy_variables(rowsource, con->rowsource);
 }
 
 
+/* Join each inner solution with the active graph name.  An unbound
+ * graph column accepts the name, while a conflicting RDF term rejects
+ * only that solution.  Emit the shared variable once, in column zero. */
 static rasqal_row*
 rasqal_graph_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 {
@@ -218,8 +231,16 @@ rasqal_graph_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
   
   while(1) {
     row = rasqal_rowsource_read_row(con->rowsource);
-    if(row)
+    if(row) {
+      if(con->graph_column >= 0) {
+        rasqal_literal* value = row->values[con->graph_column];
+        if(value && !rasqal_literal_equals(value, con->origin)) {
+          rasqal_free_row(row);
+          continue;
+        }
+      }
       break;
+    }
     
     if(rasqal_graph_next_dg(con) || con->finished)
       break;
@@ -233,24 +254,21 @@ rasqal_graph_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
   /* If a row is returned, put the GRAPH variable value as first literal */
   if(row) {
     rasqal_row* nrow;
-    int i;
+    int i, dest = 1;
     
-    nrow = rasqal_new_row_for_size(rowsource->world, 1 + row->size);
+    nrow = rasqal_new_row(rowsource);
     if(!nrow) {
       /* Memory allocation failed - ensure proper cleanup */
       rasqal_free_row(row);
       row = NULL;
     } else {
-      rasqal_row_set_rowsource(nrow, rowsource);
       nrow->offset = row->offset;
       rasqal_row_share_bnodes(nrow, row);
-      
-      /* Put GRAPH variable value (or NULL) first in result row */
-      nrow->values[0] = rasqal_new_literal_from_literal(con->var->value);
-
-      /* Copy (size-1) remaining variables from input row */
-      for(i = 0; i < row->size; i++)
-        nrow->values[i + 1] = rasqal_new_literal_from_literal(row->values[i]);
+      nrow->values[0] = rasqal_new_literal_from_literal(con->origin);
+      for(i = 0; i < row->size; i++) {
+        if(i != con->graph_column)
+          nrow->values[dest++] = rasqal_new_literal_from_literal(row->values[i]);
+      }
       rasqal_free_row(row);
       row = nrow;
     }
