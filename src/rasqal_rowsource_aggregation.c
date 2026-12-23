@@ -254,12 +254,8 @@ rasqal_builtin_agg_expression_execute_step(void* user_data,
     return b->error;
   
   if(b->expr->op == RASQAL_EXPR_COUNT) {
-    /* COUNT(*) : counts every row (does not care about literals) */
-    if(b->expr->arg1->op == RASQAL_EXPR_VARSTAR)
-      b->count++;
-    /* COUNT(expr list) : counts rows with non-empty sequence of literals */
-    else if(raptor_sequence_size(literals) > 0)
-      b->count++;
+    /* The caller has already filtered missing arguments and duplicates. */
+    b->count++;
     
     return 0;
   }
@@ -725,6 +721,18 @@ rasqal_aggregation_rowsource_read_row(rasqal_rowsource* rowsource,
                                                     &error);
           if(error)
             continue;
+
+          /* COUNT(expr) has one argument.  An evaluation error leaves
+           * the sequence empty, while an unbound variable can leave a
+           * NULL slot.  Neither contributes a value to DISTINCT or COUNT.
+           * COUNT(*) counts the solution even without a bound value.
+           */
+          if(expr_data->expr->op == RASQAL_EXPR_COUNT &&
+             expr_data->expr->arg1->op != RASQAL_EXPR_VARSTAR &&
+             !raptor_sequence_get_at(seq, 0)) {
+            raptor_free_sequence(seq);
+            continue;
+          }
         }
 
         if(expr_data->map) {
