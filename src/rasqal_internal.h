@@ -1330,6 +1330,7 @@ int rasqal_rowsource_get_variable_offset_by_name(rasqal_rowsource *rowsource, co
 int rasqal_rowsource_get_variable_offset(rasqal_rowsource* rowsource, rasqal_variable_type type, const unsigned char* name);
 int rasqal_rowsource_copy_variables(rasqal_rowsource *dest_rowsource, rasqal_rowsource *src_rowsource);
 int rasqal_rowsource_prepare_expression(rasqal_rowsource* rowsource, rasqal_rowsource* input, rasqal_expression* expr);
+int rasqal_rowsource_prepare_expression_sequence(rasqal_rowsource* rowsource, rasqal_rowsource* input, raptor_sequence* expressions);
 void rasqal_rowsource_save_variables(rasqal_rowsource* rowsource);
 void rasqal_rowsource_restore_variables(rasqal_rowsource* rowsource);
 void rasqal_rowsource_init_evaluation_context(rasqal_rowsource* rowsource, rasqal_evaluation_context* context);

@@ -220,6 +220,25 @@ rasqal_rowsource_prepare_expression(rasqal_rowsource* rowsource,
 }
 
 
+int
+rasqal_rowsource_prepare_expression_sequence(rasqal_rowsource* rowsource,
+                                             rasqal_rowsource* input,
+                                             raptor_sequence* expressions)
+{
+  int i;
+  int size = raptor_sequence_size(expressions);
+
+  for(i = 0; i < size; i++) {
+    rasqal_expression* expr;
+
+    expr = (rasqal_expression*)raptor_sequence_get_at(expressions, i);
+    if(rasqal_rowsource_prepare_expression(rowsource, input, expr))
+      return 1;
+  }
+  return 0;
+}
+
+
 /* Expose the current outer solution or the caller's initial bindings.
  * Pair every call with rasqal_rowsource_restore_variables() on all exit
  * paths, including errors.  Each variable has only one saved value, so

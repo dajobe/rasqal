@@ -79,8 +79,9 @@ rasqal_having_rowsource_ensure_variables(rasqal_rowsource* rowsource,
   rowsource->size = 0;
   if(rasqal_rowsource_copy_variables(rowsource, con->rowsource))
     return 1;
-  
-  return 0;
+
+  return rasqal_rowsource_prepare_expression_sequence(rowsource, con->rowsource,
+                                                       con->exprs_seq);
 }
 
 
@@ -128,10 +129,12 @@ rasqal_having_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
       return NULL;
     }
     rasqal_row_evaluation_init(&evaluation, rowsource, row);
+    rasqal_rowsource_save_variables(rowsource);
     literal_seq = rasqal_expression_sequence_evaluate(&evaluation.context,
                                                        con->exprs_seq,
                                                        /* ignore_errors */ 0,
                                                        &error);
+    rasqal_rowsource_restore_variables(rowsource);
     rasqal_row_evaluation_finish(&evaluation);
     if(error) {
       if(literal_seq)

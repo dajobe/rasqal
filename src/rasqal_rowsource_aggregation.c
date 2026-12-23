@@ -540,6 +540,10 @@ rasqal_aggregation_rowsource_ensure_variables(rasqal_rowsource* rowsource,
   for(i = 0; i < con->expr_count; i++) {
     rasqal_agg_expr_data* expr_data = &con->expr_data[i];
 
+    if(rasqal_rowsource_prepare_expression_sequence(rowsource, con->rowsource,
+                                                    expr_data->exprs_seq))
+      return 1;
+
     offset = rasqal_rowsource_add_variable(rowsource, expr_data->variable);
     if(offset < 0)
       return 1;
@@ -710,7 +714,8 @@ rasqal_aggregation_rowsource_read_row(rasqal_rowsource* rowsource,
       }
 
       con->step_count++;
-      
+
+      rasqal_rowsource_save_variables(rowsource);
       for(i = 0; i < con->expr_count; i++) {
         rasqal_agg_expr_data* expr_data = &con->expr_data[i];
         raptor_sequence* seq;
@@ -776,6 +781,7 @@ rasqal_aggregation_rowsource_read_row(rasqal_rowsource* rowsource,
           error = 0;
         }
       }
+      rasqal_rowsource_restore_variables(rowsource);
       rasqal_row_evaluation_finish(&evaluation);
     }
 
