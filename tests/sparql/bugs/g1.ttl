@@ -1,4 +1,5 @@
 @base <http://example.org/> .
 @prefix : <http://example.org/> .
-:a :self <g1.ttl> .
+:a :self <g1.ttl> ; :q 2 ; :r 3 .
+:x :q 11 .
 :wrong :self <g2.ttl> .

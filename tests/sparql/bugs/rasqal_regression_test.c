@@ -89,6 +89,7 @@ static const struct {
   { "100", tests_100, 100 },
   /* Constant aggregates leave ?z unused and projected aliases warn. */
   { "100", tests_100_style_warnings, 0 },
+  { "103", tests_103, 0 },
   { "104", tests_104, 0 },
   { NULL, NULL, 0 }
 };
@@ -193,9 +194,16 @@ run_test(rasqal_world* world, const char* issue, const regression_test* test)
   }
   if(rasqal_query_prepare(query, text, NULL))
     goto tidy;
-  if(test->kind == SELF_GRAPH_QUERY) {
-    if(add_graph(world, query, "g1.ttl", "http://example.org/g1.ttl") ||
-       add_graph(world, query, "g2.ttl", "http://example.org/g2.ttl"))
+  if(test->kind == SELF_GRAPH_QUERY || test->kind == REVERSED_SELF_GRAPH_QUERY) {
+    int first = test->kind == SELF_GRAPH_QUERY ? 0 : 1;
+    static const char* const files[] = { "g1.ttl", "g2.ttl" };
+    static const char* const names[] = {
+      "http://example.org/g1.ttl", "http://example.org/g2.ttl"
+    };
+
+    if(add_graph(world, query, files[first], names[first]) ||
+       add_graph(world, query, files[1 - first], names[1 - first]) ||
+       (test->data && add_graph(world, query, test->data, NULL)))
       goto tidy;
   } else if(test->kind == GRAPH_PAIR_QUERY) {
     if(add_graph(world, query, "graph-a.ttl", "http://example.org/graph") ||
