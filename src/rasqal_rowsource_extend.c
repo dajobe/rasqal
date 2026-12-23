@@ -96,6 +96,10 @@ rasqal_extend_rowsource_init(rasqal_rowsource* rowsource, void *user_data)
 }
 
 
+/* Extend the input columns with the BIND target.  EXISTS indexes the
+ * outer solution by query variable offset.  Adding the same variable to
+ * the scope table would overwrite that offset with its local position,
+ * so register a separate variable there for visibility checks. */
 static int
 rasqal_extend_rowsource_ensure_variables(rasqal_rowsource* rowsource,
                                          void *user_data)
@@ -123,15 +127,12 @@ rasqal_extend_rowsource_ensure_variables(rasqal_rowsource* rowsource,
       return 1;
   }
 
-  /* BIND UNION FIX: Register the variable in the scope's local_vars table
-   * so that scope visibility checking can determine which variables are
-   * bound at which scope level (fix for bind07 test) */
   if(con->extend_scope && con->extend_scope->local_vars) {
-    if(!rasqal_variables_table_contains(con->extend_scope->local_vars, con->var->type, con->var->name)) {
-      if(rasqal_variables_table_add_variable(con->extend_scope->local_vars, con->var)) {
-        return 1;
-      }
-    }
+    rasqal_variable* local = rasqal_variables_table_add2(
+        con->extend_scope->local_vars, con->var->type, con->var->name, 0, NULL);
+    if(!local)
+      return 1;
+    rasqal_free_variable(local);
   }
 
   return rasqal_rowsource_prepare_expression(rowsource, con->input_rs, con->expr);
