@@ -92,6 +92,7 @@ static const struct {
   { "100", tests_100_style_warnings, 0 },
   { "103", tests_103, 0 },
   { "104", tests_104, 0 },
+  { "107", tests_107, 100 },
   { NULL, NULL, 0 }
 };
 

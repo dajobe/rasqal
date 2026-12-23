@@ -1030,7 +1030,7 @@ SelectAlias: '(' Expression AS VarOrVarName ')'
       rasqal_free_variable($4);
       YYERROR;
     } else {
-      $$ = rasqal_new_projection_alias($4, $2);
+      $$ = rasqal_new_variable_alias($4, $2);
       rasqal_free_variable($4);
       if(!$$) {
         rasqal_free_expression($2);
@@ -2503,16 +2503,15 @@ GroupCondition: BuiltInCall
                               "Expression in GROUP BY ( expression ) AS %s contains the variable name '%s'",
                               $3->name, $3->name);
     } else {
-      /* Expression AS Variable */
-      if($3->expression)
-        rasqal_free_expression($3->expression);
-      $3->expression = $$;
-      $$ = NULL;
-      
-      l = rasqal_new_variable_literal(rq->world, $3);
+      rasqal_variable* alias = rasqal_new_variable_alias($3, $2);
+      rasqal_free_variable($3);
+      if(!alias) {
+        rasqal_free_expression($2);
+        YYERROR_MSG("Cannot create GROUP BY alias");
+      }
+      l = rasqal_new_variable_literal(rq->world, alias);
       if(!l)
         YYERROR_MSG("GroupCondition 4: cannot create variable literal");
-      $3 = NULL;
 
       $$ = rasqal_new_literal_expression(rq->world, l);
       if(!$$)

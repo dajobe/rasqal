@@ -2185,7 +2185,7 @@ int rasqal_variables_table_get_total_variables_count(rasqal_variables_table* vt)
 raptor_sequence* rasqal_variables_table_get_named_variables_sequence(rasqal_variables_table* vt);
 raptor_sequence* rasqal_variables_table_get_anonymous_variables_sequence(rasqal_variables_table* vt);
 const unsigned char** rasqal_variables_table_get_names(rasqal_variables_table* vt);
-rasqal_variable* rasqal_new_projection_alias(rasqal_variable* target, rasqal_expression* expr);
+rasqal_variable* rasqal_new_variable_alias(rasqal_variable* target, rasqal_expression* expr);
 raptor_sequence* rasqal_variable_copy_variable_sequence(raptor_sequence* vars_seq);
 int rasqal_variables_write(raptor_sequence* seq, raptor_iostream* iostr);
 
@@ -2350,6 +2350,7 @@ rasqal_service* rasqal_new_service_from_service(rasqal_service* svc);
 /* rasqal_solution_modifier.c */
 rasqal_solution_modifier* rasqal_new_solution_modifier(rasqal_query* query, raptor_sequence* order_conditions, raptor_sequence* group_conditions, raptor_sequence* having_conditions, int limit, int offset);
 void rasqal_free_solution_modifier(rasqal_solution_modifier* sm);
+int rasqal_solution_modifier_binds_group_alias(rasqal_solution_modifier* sm, rasqal_variable* v);
 
 /* rasqal_triples.c */
 int rasqal_triples_sequence_set_origin(raptor_sequence* dest_seq, raptor_sequence* src_seq, rasqal_literal* origin);

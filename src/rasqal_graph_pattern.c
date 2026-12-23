@@ -1315,6 +1315,10 @@ rasqal_graph_pattern_variable_bound_in(rasqal_graph_pattern *gp,
   if(rasqal_bindings_has_variable(gp->bindings, v))
     return 1;
 
+  if(gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_SELECT &&
+     rasqal_solution_modifier_binds_group_alias(gp->modifier, v))
+    return 1;
+
   /* SELECT expressions introduce bindings outside the WHERE pattern. */
   if(gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_SELECT &&
      gp->projection && gp->projection->aliases) {

@@ -417,7 +417,8 @@ rasqal_query_check_unused_variables(rasqal_query* query)
 
     v = (rasqal_variable*)raptor_sequence_get_at(selected, i);
 
-    if(!rasqal_query_variable_is_bound(query, v)) {
+    if(!rasqal_query_variable_is_bound(query, v) &&
+       !rasqal_solution_modifier_binds_group_alias(query->modifier, v)) {
       rasqal_log_warning_simple(query->world,
                                 RASQAL_WARNING_LEVEL_UNUSED_SELECTED_VARIABLE,
                                 &query->locator,
@@ -1230,6 +1231,10 @@ rasqal_query_conditions_mention_variable(raptor_sequence* conditions,
     rasqal_expression* expr;
 
     expr = (rasqal_expression*)raptor_sequence_get_at(conditions, i);
+    if(expr && (expr->flags & RASQAL_EXPR_FLAG_GROUP_ALIAS)) {
+      rasqal_variable* alias = rasqal_literal_as_variable(expr->literal);
+      expr = alias ? alias->expression : NULL;
+    }
     if(expr && rasqal_expression_mentions_variable(expr, v))
       return 1;
   }
@@ -1313,12 +1318,8 @@ rasqal_query_build_variables_use(rasqal_query* query,
       }
     }
 
-    /* Check if variable is selected but never bound.  Being bound in
-     * the query graph pattern is the same test as is_bound above;
-     * ORDER BY, GROUP BY and HAVING use variables but do not bind
-     * them.
-     */
-    if(!is_bound && in_projection) {
+    if(!is_bound && in_projection &&
+       !rasqal_solution_modifier_binds_group_alias(query->modifier, v)) {
       rasqal_log_warning_simple(query->world,
                                 RASQAL_WARNING_LEVEL_SELECTED_NEVER_BOUND,
                                 &query->locator,

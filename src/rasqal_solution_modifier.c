@@ -105,3 +105,27 @@ rasqal_free_solution_modifier(rasqal_solution_modifier* sm)
   
   RASQAL_FREE(rasqal_solution_modifier, sm);
 }
+
+
+/* GROUP BY aliases bind a query column after WHERE and before projection. */
+int
+rasqal_solution_modifier_binds_group_alias(rasqal_solution_modifier* sm,
+                                           rasqal_variable* v)
+{
+  int i;
+
+  if(!sm || !sm->group_conditions)
+    return 0;
+  for(i = 0; i < raptor_sequence_size(sm->group_conditions); i++) {
+    rasqal_expression* key;
+    rasqal_variable* alias;
+
+    key = (rasqal_expression*)raptor_sequence_get_at(sm->group_conditions, i);
+    if(!(key->flags & RASQAL_EXPR_FLAG_GROUP_ALIAS))
+      continue;
+    alias = rasqal_literal_as_variable(key->literal);
+    if(alias && alias->offset == v->offset && alias->type == v->type)
+      return 1;
+  }
+  return 0;
+}

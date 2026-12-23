@@ -2671,38 +2671,43 @@ rasqal_algebra_query_add_group_by(rasqal_query* query,
     raptor_sequence* seq;
     int i;
 
-    /* The parser stores GROUP BY (expr AS ?key) as a variable with
-     * an expression. Bind it on each input row before grouping. */
+    /* Keep the parsed aliases intact for subsequent executions.  EXTEND
+     * evaluates each local expression and GROUP reads its bound column. */
+    seq = rasqal_expression_copy_expression_sequence(modifier_seq);
+    if(!seq)
+      goto failed;
+
     for(i = 0; i < raptor_sequence_size(modifier_seq); i++) {
       rasqal_expression* key;
-      rasqal_variable* v;
+      rasqal_variable* alias;
+      rasqal_variable* target;
+      rasqal_literal* literal;
       rasqal_expression* expr;
       rasqal_algebra_node* extend;
 
       key = (rasqal_expression*)raptor_sequence_get_at(modifier_seq, i);
       if(!(key->flags & RASQAL_EXPR_FLAG_GROUP_ALIAS))
         continue;
-      v = rasqal_literal_as_variable(key->literal);
-      if(!v || !v->expression)
-        continue;
-      expr = rasqal_new_expression_from_expression(v->expression);
-      extend = rasqal_new_extend_algebra_node(query, node, v, expr);
+      alias = rasqal_literal_as_variable(key->literal);
+      if(!alias || !alias->expression)
+        goto failed;
+      target = rasqal_query_get_variable_by_offset(query, alias->offset);
+      if(!target)
+        goto failed;
+      expr = rasqal_new_expression_from_expression(alias->expression);
+      extend = rasqal_new_extend_algebra_node(query, node, target, expr);
       if(!extend) {
         if(expr)
           rasqal_free_expression(expr);
-        rasqal_free_algebra_node(node);
-        return NULL;
+        goto failed;
       }
       node = extend;
-    }
-    
-    /* Make a deep copy of the query group conditions sequence for
-     * the GROUP algebra node
-     */
-    seq = rasqal_expression_copy_expression_sequence(modifier_seq);
-    if(!seq) {
-      rasqal_free_algebra_node(node);
-      return NULL;
+
+      literal = rasqal_new_variable_literal(query->world,
+                    rasqal_new_variable_from_variable(target));
+      key = rasqal_new_literal_expression(query->world, literal);
+      if(!key || raptor_sequence_set_at(seq, i, key))
+        goto failed;
     }
     
     node = rasqal_new_groupby_algebra_node(query, node, seq);
@@ -2714,6 +2719,13 @@ rasqal_algebra_query_add_group_by(rasqal_query* query,
       fputs("\n", stderr);
     }
 #endif
+    return node;
+
+    failed:
+    if(seq)
+      raptor_free_sequence(seq);
+    rasqal_free_algebra_node(node);
+    return NULL;
   }
   
   return node;

@@ -522,9 +522,10 @@ rasqal_new_unregistered_variable(rasqal_variables_table* vt,
 }
 
 
-/* Each SELECT owns its expression but exports the same query column. */
+/* Each SELECT or GROUP BY alias owns its expression on success, while
+ * references to the result still use the shared query column. */
 rasqal_variable*
-rasqal_new_projection_alias(rasqal_variable* target, rasqal_expression* expr)
+rasqal_new_variable_alias(rasqal_variable* target, rasqal_expression* expr)
 {
   rasqal_variable* alias;
 

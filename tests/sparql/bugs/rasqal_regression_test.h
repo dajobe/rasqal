@@ -103,5 +103,6 @@ extern const regression_test tests_100[];
 extern const regression_test tests_100_style_warnings[];
 extern const regression_test tests_103[];
 extern const regression_test tests_104[];
+extern const regression_test tests_107[];
 
 #endif
