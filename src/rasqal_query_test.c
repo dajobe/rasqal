@@ -1053,12 +1053,13 @@ test_scoped_expression_error(rasqal_world* world)
                           "SELECT (?x + 1 AS ?y) "
                           "(COALESCE(?x, \"a\") + 1 AS ?bad) WHERE {}", NULL))
     goto tidy;
-  v = rasqal_variables_table_get_by_name(query->vars_table,
-      RASQAL_VARIABLE_TYPE_NORMAL, (const unsigned char*)"y");
+  /* The SELECT owns the alias expressions.  Their input is shared. */
+  v = (rasqal_variable*)raptor_sequence_get_at(
+      rasqal_query_get_bound_variable_sequence(query), 0);
   x = rasqal_variables_table_get_by_name(query->vars_table,
       RASQAL_VARIABLE_TYPE_NORMAL, (const unsigned char*)"x");
-  bad = rasqal_variables_table_get_by_name(query->vars_table,
-      RASQAL_VARIABLE_TYPE_NORMAL, (const unsigned char*)"bad");
+  bad = (rasqal_variable*)raptor_sequence_get_at(
+      rasqal_query_get_bound_variable_sequence(query), 1);
   rs = rasqal_new_empty_rowsource(world, query);
   if(!rs || !x || !v || !v->expression || !bad || !bad->expression ||
      rasqal_rowsource_prepare_expression(rs, rs, v->expression) ||

@@ -94,8 +94,7 @@ static void sparql_query_error(rasqal_query* rq, const char *message);
 static void sparql_query_error_full(rasqal_query *rq, const char *message, ...) RASQAL_PRINTF_FORMAT(2, 3);
 
 
-/* Variables are shared between SELECT levels, so v->expression alone
- * cannot tell us which projection introduced the alias. */
+/* Record the shared binding separately from the local alias expression. */
 static int
 sparql_add_select_term(rasqal_projection* projection, rasqal_variable* v,
                        int alias)
@@ -103,9 +102,12 @@ sparql_add_select_term(rasqal_projection* projection, rasqal_variable* v,
   int rc = !projection || rasqal_projection_add_variable(projection, v);
 
   if(!rc && alias) {
+    rasqal_variable* target;
+    target = rasqal_query_get_variable_by_offset(projection->query, v->offset);
     if(!projection->aliases)
       projection->aliases = raptor_new_sequence(NULL, NULL);
-    rc = !projection->aliases || raptor_sequence_push(projection->aliases, v);
+    rc = !target || !projection->aliases ||
+         raptor_sequence_push(projection->aliases, target);
   }
   rasqal_free_variable(v);
   return rc;
@@ -1028,13 +1030,12 @@ SelectAlias: '(' Expression AS VarOrVarName ')'
       rasqal_free_variable($4);
       YYERROR;
     } else {
-      $$ = $4;
-      /* The same variable may be assigned twice; that is reported
-       * later but the earlier expression must not be lost
-       */
-      if($4->expression)
-        rasqal_free_expression($4->expression);
-      $4->expression = $2;
+      $$ = rasqal_new_projection_alias($4, $2);
+      rasqal_free_variable($4);
+      if(!$$) {
+        rasqal_free_expression($2);
+        YYERROR_MSG("Cannot create SELECT alias");
+      }
     }
 
   }

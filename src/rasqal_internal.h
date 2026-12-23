@@ -316,7 +316,7 @@ typedef struct {
   
   raptor_sequence* variables;
 
-  /* Borrowed variables introduced by AS in this SELECT clause. */
+  /* Borrowed query variables targeted by AS in this SELECT clause. */
   raptor_sequence* aliases;
 
   /* Aggregate definitions extracted from this SELECT during planning. */
@@ -2185,6 +2185,7 @@ int rasqal_variables_table_get_total_variables_count(rasqal_variables_table* vt)
 raptor_sequence* rasqal_variables_table_get_named_variables_sequence(rasqal_variables_table* vt);
 raptor_sequence* rasqal_variables_table_get_anonymous_variables_sequence(rasqal_variables_table* vt);
 const unsigned char** rasqal_variables_table_get_names(rasqal_variables_table* vt);
+rasqal_variable* rasqal_new_projection_alias(rasqal_variable* target, rasqal_expression* expr);
 raptor_sequence* rasqal_variable_copy_variable_sequence(raptor_sequence* vars_seq);
 int rasqal_variables_write(raptor_sequence* seq, raptor_iostream* iostr);
 

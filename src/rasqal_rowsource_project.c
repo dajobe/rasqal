@@ -120,7 +120,11 @@ rasqal_project_rowsource_ensure_variables(rasqal_rowsource* rowsource,
                     v->name);
 #endif
 
-    rasqal_rowsource_add_variable(rowsource, v);
+    /* Keep the expression local but expose its binding to later aliases
+     * and to rowsources reading this projection. */
+    if(rasqal_rowsource_add_variable(rowsource, v->expression ?
+          rasqal_query_get_variable_by_offset(rowsource->query, v->offset) : v) < 0)
+      return 1;
     con->projection[i] = offset;
     if(offset < 0 && v->expression &&
        rasqal_rowsource_prepare_expression(rowsource, con->rowsource, v->expression))
@@ -200,10 +204,12 @@ rasqal_project_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 
         v = (rasqal_variable*)raptor_sequence_get_at(con->projection_variables, i);
         if(v && v->expression) {
+          rasqal_expression* expr = v->expression;
           int error = 0;
 
+          v = rasqal_query_get_variable_by_offset(query, v->offset);
           rasqal_variable_set_value(v, NULL);
-          v->value = rasqal_expression_evaluate2(v->expression,
+          v->value = rasqal_expression_evaluate2(expr,
                                                   &evaluation.context, &error);
           /* A projection error leaves only this variable unbound. */
           if(error) {

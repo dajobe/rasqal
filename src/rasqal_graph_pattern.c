@@ -1316,9 +1316,9 @@ rasqal_graph_pattern_variable_bound_in(rasqal_graph_pattern *gp,
     return 1;
 
   /* SELECT expressions introduce bindings outside the WHERE pattern. */
-  if(gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_SELECT && v->expression &&
-     gp->projection && gp->projection->variables) {
-    raptor_sequence* variables = gp->projection->variables;
+  if(gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_SELECT &&
+     gp->projection && gp->projection->aliases) {
+    raptor_sequence* variables = gp->projection->aliases;
     int size = raptor_sequence_size(variables);
     int i;
     for(i = 0; i < size; i++)

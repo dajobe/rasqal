@@ -498,6 +498,46 @@ rasqal_variables_table_add_variable(rasqal_variables_table* vt,
 }
 
 
+/* Allocate a variable without registering it or changing the table index. */
+static rasqal_variable*
+rasqal_new_unregistered_variable(rasqal_variables_table* vt,
+                                 rasqal_variable_type type,
+                                 const unsigned char* name, size_t name_len)
+{
+  rasqal_variable* v = RASQAL_CALLOC(rasqal_variable*, 1, sizeof(*v));
+  if(!v)
+    return NULL;
+
+  v->offset = -1;
+  v->usage = 1;
+  v->vars_table = vt;
+  v->type = type;
+  v->name = RASQAL_MALLOC(unsigned char*, name_len + 1);
+  if(!v->name) {
+    rasqal_free_variable(v);
+    return NULL;
+  }
+  memcpy(RASQAL_GOOD_CAST(char*, v->name), name, name_len + 1);
+  return v;
+}
+
+
+/* Each SELECT owns its expression but exports the same query column. */
+rasqal_variable*
+rasqal_new_projection_alias(rasqal_variable* target, rasqal_expression* expr)
+{
+  rasqal_variable* alias;
+
+  alias = rasqal_new_unregistered_variable(target->vars_table, target->type,
+           target->name, strlen(RASQAL_GOOD_CAST(const char*, target->name)));
+  if(alias) {
+    alias->offset = target->offset;
+    alias->expression = expr;
+  }
+  return alias;
+}
+
+
 /**
  * rasqal_variables_table_add2:
  * @vt: #rasqal_variables_table to associate the variable with
@@ -537,19 +577,9 @@ rasqal_variables_table_add2(rasqal_variables_table* vt,
   if(v)
     return rasqal_new_variable_from_variable(v);
 
-  v = RASQAL_CALLOC(rasqal_variable*, 1, sizeof(*v));
+  v = rasqal_new_unregistered_variable(vt, type, name, name_len);
   if(!v)
     goto failed;
-
-  v->offset = -1;
-  v->usage = 1;
-  v->vars_table = vt;
-  v->type = type;
-  v->name = RASQAL_MALLOC(unsigned char*, name_len + 1);
-  if(!v->name)
-    goto failed;
-
-  memcpy(RASQAL_GOOD_CAST(char*, v->name), name, name_len + 1);
   v->value = rasqal_new_literal_from_literal(value);
   
   if(rasqal_variables_table_add_variable(vt, v))
