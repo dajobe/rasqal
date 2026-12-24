@@ -94,9 +94,6 @@
 #include <string.h>
 #include <stdarg.h>
 #include <ctype.h>
-#ifdef HAVE_SETJMP_H
-#include <setjmp.h>
-#endif
 
 #include <rasqal.h>
 #include <rasqal_internal.h>
@@ -172,24 +169,9 @@ static void sparql_lexer_cleanup(yyscan_t yyscanner);
 static void sparql_lexer_log_error(yyconst char *msg, raptor_log_level level, yyscan_t yyscanner);
 
 
-/* fatal error handler declaration 
- * If we have a setjmp / longjmp then report an ERROR and do not abort.
- *
- * Flex's use of this macro makes doing a return impossible since some
- * uses require a return NULL, some an int and some no value :(
- */
-#ifdef HAVE_SETJMP
-static jmp_buf sparql_lexer_log_error_longjmp_env;
-#define YY_FATAL_ERROR(msg) do {		\
-    sparql_lexer_log_error(msg, RAPTOR_LOG_LEVEL_ERROR, yyscanner);      \
-    longjmp(sparql_lexer_log_error_longjmp_env, 1);        \
-} while(0)
-#else
-#define YY_FATAL_ERROR(msg) do {		\
-    sparql_lexer_log_error(msg, RAPTOR_LOG_LEVEL_FATAL, yyscanner);   \
-    abort();                                    \
-} while(0)
-#endif
+/* Flex reports fatal errors from functions with different return types. */
+static void sparql_lexer_fatal(const char* msg, yyscan_t yyscanner) RASQAL_NORETURN;
+#define YY_FATAL_ERROR(msg) sparql_lexer_fatal(msg, yyscanner)
  
 /* Error handler that returns EOF instead of abort() / longjmp()
  * so that parser can clean up properly */
@@ -308,10 +290,9 @@ EXPONENT [eE][+-]?[0-9]+
   rq = (rasqal_query*)yyextra;
   rqe = (rasqal_sparql_query_language*)rq->context;
 
-#ifdef HAVE_SETJMP
-  if(setjmp(sparql_lexer_log_error_longjmp_env))
-    return 1;
-#endif
+  /* Return EOF so Bison can unwind its own stack after a scanner error. */
+  if(setjmp(rqe->lexer_error))
+    yyterminate();
   
 %}
 
@@ -1110,6 +1091,55 @@ static void sparql_lexer_log_error(yyconst char *msg,
 }
 
 
+static void
+sparql_lexer_fatal(const char* msg, yyscan_t yyscanner)
+{
+  rasqal_query* rq = (rasqal_query*)sparql_lexer_get_extra(yyscanner);
+  rasqal_sparql_query_language* rqe = (rasqal_sparql_query_language*)rq->context;
+
+  sparql_lexer_log_error(msg, RAPTOR_LOG_LEVEL_ERROR, yyscanner);
+  longjmp(rqe->lexer_error, 1);
+}
+
+
+/*
+ * sparql_lexer_start:
+ * @rq: query with two trailing NULs in its input buffer
+ *
+ * Set up the scanner before entering Bison.  Flex can raise a fatal
+ * error while installing the buffer, before the first call to yylex.
+ *
+ * Return value: non-zero on failure, with the scanner released.
+ */
+int
+sparql_lexer_start(rasqal_query* rq)
+{
+  rasqal_sparql_query_language* rqe = (rasqal_sparql_query_language*)rq->context;
+
+  if(sparql_lexer_lex_init(&rqe->scanner)) {
+    rq->failed = 1;
+    return 1;
+  }
+  sparql_lexer_set_extra(rq, rqe->scanner);
+
+  if(setjmp(rqe->lexer_error))
+    goto failed;
+
+  if(!sparql_lexer__scan_buffer(RASQAL_GOOD_CAST(char*, rq->query_string),
+                                rq->query_string_length, rqe->scanner))
+    goto failed;
+
+  rqe->scanner_set = 1;
+  return 0;
+
+  failed:
+  rq->failed = 1;
+  sparql_lexer_lex_destroy(rqe->scanner);
+  rqe->scanner = NULL;
+  return 1;
+}
+
+
 /* Define LEXER_ALLOC_TRACKING to enable allocated memory tracking
  * - fixes lexer memory leak when ensure_buffer_stack fails
  */
@@ -1894,7 +1924,6 @@ main(int argc, char *argv[])
   YYSTYPE lval;
   const unsigned char *uri_string;
   const char *filename = NULL;
-  char *buf = NULL;
   size_t len;
   rasqal_world *world;
   FILE *fh;
@@ -1916,12 +1945,15 @@ main(int argc, char *argv[])
     filename = argv[1];
   }
   
-  query_string = RASQAL_CALLOC(char*, FILE_READ_BUF_SIZE, 1);
+  query_string = RASQAL_CALLOC(char*, FILE_READ_BUF_SIZE + 3, 1);
+  if(!query_string) {
+    rasqal_free_world(world);
+    return 1;
+  }
   fh = fopen(filename, "r");
   if(fh) {
-    size_t read_len;
-    read_len = fread(query_string, FILE_READ_BUF_SIZE, 1, fh);
-    if(read_len < FILE_READ_BUF_SIZE && ferror(fh)) {
+    len = fread(query_string, 1, FILE_READ_BUF_SIZE, fh);
+    if(ferror(fh)) {
       fprintf(stderr, "%s: Reading file %s failed - %s\n", program, filename,
               strerror(errno));
       exit(1);
@@ -1937,23 +1969,19 @@ main(int argc, char *argv[])
   rq.world = world;
   memset(&sparql, 0, sizeof(sparql));
 
-  yylex_init(&sparql.scanner);
-  scanner = sparql.scanner;
-
-  len =  strlen(RASQAL_GOOD_CAST(const char*, query_string));
-  buf =  RASQAL_MALLOC(char*, len + 3);
-  memcpy(buf, query_string, len);
-  buf[len] =  ' ';
-  buf[len+1] =  buf[len+2] = '\0'; /* YY_END_OF_BUFFER_CHAR; */
-  (void)sparql_lexer__scan_buffer(buf, len+3, scanner);
-
-  sparql_lexer_set_extra(&rq, scanner);
+  query_string[len] = ' ';
+  rq.query_string = RASQAL_GOOD_CAST(unsigned char*, query_string);
+  rq.query_string_length = len + 3;
 
   /* Initialise enough of the rasqal_query and locator to get error messages */
   rq.context = &sparql;
   sparql.lineno = 1;
   rq.locator.file = filename;
   rq.locator.column = -1;
+
+  if(sparql_lexer_start(&rq))
+    goto cleanup;
+  scanner = sparql.scanner;
 
   uri_string = raptor_uri_filename_to_uri_string(filename);
   rq.base_uri = raptor_new_uri(world->raptor_world_ptr, uri_string);
@@ -1974,13 +2002,12 @@ main(int argc, char *argv[])
       break;
   }
 
-  if(buf)
-    RASQAL_FREE(char*, buf);
-  
   yylex_destroy(scanner);
-
   raptor_free_uri(rq.base_uri);
 
+  cleanup:
+  if(sparql.sb)
+    raptor_free_stringbuffer(sparql.sb);
   RASQAL_FREE(char*, query_string);
 
   rasqal_free_world(world);

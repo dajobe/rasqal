@@ -5959,19 +5959,13 @@ sparql_parse(rasqal_query* rq)
 
   rqe->lineno = 1;
 
-  if(sparql_lexer_lex_init(&rqe->scanner))
+  if(sparql_lexer_start(rq))
     return 1;
-  rqe->scanner_set = 1;
 
  #if defined(YYDEBUG) && YYDEBUG > 0
    sparql_lexer_set_debug(1, rqe->scanner);
    sparql_parser_debug = 1;
  #endif
-
-  sparql_lexer_set_extra(rq, rqe->scanner);
-
-  (void)sparql_lexer__scan_buffer(RASQAL_GOOD_CAST(char*, rq->query_string),
-                                  rq->query_string_length, rqe->scanner);
 
   rqe->error_count = 0;
 

@@ -24,6 +24,8 @@
 #ifndef SPARQL_COMMON_H
 #define SPARQL_COMMON_H
 
+#include <setjmp.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -34,10 +36,12 @@ int sparql_syntax_error(rasqal_query *rq, const char *message, ...) RASQAL_PRINT
 int sparql_syntax_warning(rasqal_query *rq, const char *message, ...) RASQAL_PRINTF_FORMAT(2, 3);
 
 int sparql_query_lex(void);
+int sparql_lexer_start(rasqal_query* rq);
 
 
 struct rasqal_sparql_query_language_s {
-  /* STATIC lexer */
+  /* Recovery is active only during buffer setup or a call to yylex. */
+  jmp_buf lexer_error;
   yyscan_t scanner;
 
   int scanner_set;
