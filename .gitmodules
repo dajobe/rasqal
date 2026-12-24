@@ -4,3 +4,6 @@
 [submodule "libsv"]
 	path = libsv
 	url = https://github.com/dajobe/libsv.git
+[submodule "libfsp"]
+	path = libfsp
+	url = https://github.com/dajobe/libfsp.git

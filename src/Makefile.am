@@ -218,21 +218,27 @@ HTML_TO_TEXT=TERM=vt100 $(LYNX) -dump -nolist
 SUFFIXES = .html .txt
 
 if MAINTAINER_MODE
-# Actually it needs sparql_parser.h but nevermind
-sparql_lexer.c: $(srcdir)/sparql_lexer.l sparql_parser.c $(srcdir)/../scripts/fix-flex.py
+sparql_lexer.c: $(srcdir)/sparql_lexer.l sparql_parser.c $(top_srcdir)/libfsp/scripts/postprocess-flex.py
 	$(AM_V_GEN) \
+	set -e; \
+	trap 'rm -f sparql_lexer.c sparql_lexer.h sparql_lexer.t' 0; \
 	$(LEX) -o$@ $(srcdir)/sparql_lexer.l; \
 	for file in sparql_lexer.c sparql_lexer.h; do \
-	  $(PYTHON3) $(top_srcdir)/scripts/fix-flex.py $$file > sparql_lexer.t || rm -f $$file; \
+	  $(PYTHON3) $(top_srcdir)/libfsp/scripts/postprocess-flex.py -c rasqal_config.h -g HAVE_CONFIG_H $$file > sparql_lexer.t || exit 1; \
 	  mv -f sparql_lexer.t $$file; \
-	done
-
-sparql_parser.c: $(srcdir)/sparql_parser.y $(srcdir)/../scripts/fix-bison.py
-	$(AM_V_GEN) \
-	$(BISON) -o $@ $(srcdir)/sparql_parser.y
-	$(PYTHON3) $(top_srcdir)/scripts/fix-bison.py $@
+	done; \
+	trap - 0
 
 sparql_lexer.h: sparql_lexer.c ; @exit 0
+
+sparql_parser.c: $(srcdir)/sparql_parser.y $(top_srcdir)/libfsp/scripts/postprocess-bison.py
+	$(AM_V_GEN) \
+	set -e; \
+	trap 'rm -f sparql_parser.c sparql_parser.h' 0; \
+	$(BISON) -o $@ $(srcdir)/sparql_parser.y; \
+	$(PYTHON3) $(top_srcdir)/libfsp/scripts/postprocess-bison.py $@; \
+	trap - 0
+
 sparql_parser.h: sparql_parser.c ; @exit 0
 
 endif

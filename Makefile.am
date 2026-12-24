@@ -40,6 +40,8 @@ pkgconfig_DATA = rasqal.pc
 
 
 EXTRA_DIST=\
+libfsp/scripts/postprocess-flex.py \
+libfsp/scripts/postprocess-bison.py \
 README                LICENSE.txt \
 README.html NEWS.html LICENSE.html INSTALL.html \
 RELEASE.html \

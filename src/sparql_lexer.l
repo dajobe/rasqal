@@ -72,6 +72,12 @@
 
   /* definitions */
 
+%top{
+#ifdef WIN32
+#include <win32_rasqal_config.h>
+#endif
+}
+
 %{
 
 /* A make-time LEX override can change the generator after configure.
@@ -83,20 +89,6 @@
      (YY_FLEX_MINOR_VERSION == 7 && YY_FLEX_SUBMINOR_VERSION < 3)))
 #error "Regenerate with Flex 2.6.4 or 2.7.3 or later."
 #endif
-
-/* NOTE: These headers are NOT included here. They are inserted by fix-flex
- * since otherwise it appears far too late in the generated C
- */
-
-/*
-#ifdef HAVE_CONFIG_H
-#include <rasqal_config.h>
-#endif
-
-#ifdef WIN32
-#include <win32_rasqal_config.h>
-#endif
-*/
 
 #include <stdio.h>
 #include <string.h>
@@ -173,8 +165,8 @@ const char * sparql_token_print(rasqal_world* world, int token, YYSTYPE *lval);
 #define yycleanup sparql_lexer_cleanup
 static void sparql_lexer_cleanup(yyscan_t yyscanner);
 
-/* Remove the re-fill function since it should never be called */
-#define YY_INPUT(buf,result,max_size) { return YY_NULL; }
+/* The query buffer already contains the entire input. */
+#define YY_INPUT(buf,result,max_size) ((result) = YY_NULL)
 
 /* Log error handler wrapper */
 static void sparql_lexer_log_error(yyconst char *msg, raptor_log_level level, yyscan_t yyscanner);
