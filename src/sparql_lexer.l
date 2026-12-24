@@ -19,11 +19,6 @@
  * complete terms and further detail along with the license texts for
  * the licenses in COPYING.LIB, COPYING and LICENSE-2.0.txt respectively.
  * 
- * To generate the C files from this source, rather than use the
- * shipped sparql_lexer.c/.h needs a patched version of flex 2.5.31 such
- * as the one available in Debian GNU/Linux.   Details below
- * near the %option descriptions.
- *
  * SPARQL defined in http://www.w3.org/TR/rdf-sparql-query/
  *   http://www.w3.org/TR/2005/WD-rdf-sparql-query-20050419/
  *
@@ -41,16 +36,10 @@
 /* This is not needed, flex is invoked -osparql_lexer.c */
 %option outfile="sparql_lexer.c"
 
-/* Emit a C header file for prototypes
- * Only available in flex 2.5.13 or newer.
- * It was renamed to header-file in flex 2.5.19
- */
+/* Emit a C header file for prototypes */
 %option header-file="sparql_lexer.h"
 
-/* Do not emit #include <unistd.h>
- * Only available in flex 2.5.7 or newer.
- * Broken in flex 2.5.31 without patches.
- */
+/* Do not emit #include <unistd.h> */
 %option nounistd
 
 /* Never interactive */
@@ -84,6 +73,16 @@
   /* definitions */
 
 %{
+
+/* A make-time LEX override can change the generator after configure.
+ * Flex issue 885 causes NUL loss in batch scanners with compressed tables.
+ */
+#if YY_FLEX_MAJOR_VERSION < 2 || (YY_FLEX_MAJOR_VERSION == 2 && \
+    (YY_FLEX_MINOR_VERSION < 6 || \
+     (YY_FLEX_MINOR_VERSION == 6 && YY_FLEX_SUBMINOR_VERSION != 4) || \
+     (YY_FLEX_MINOR_VERSION == 7 && YY_FLEX_SUBMINOR_VERSION < 3)))
+#error "Regenerate with Flex 2.6.4 or 2.7.3 or later."
+#endif
 
 /* NOTE: These headers are NOT included here. They are inserted by fix-flex
  * since otherwise it appears far too late in the generated C
@@ -169,14 +168,6 @@ const char * sparql_token_print(rasqal_world* world, int token, YYSTYPE *lval);
 #define INPUT_FN yyinput
 #else
 #define INPUT_FN input
-#endif
-
-#if FLEX_VERSION_DECIMAL < 20536
-/* debian flex 2.5.35-10.1 added these column header prototypes in
- * re-entrant mode.  standard flex omits them
- */
-void sparql_lexer_set_column(int column_no, yyscan_t yyscanner);
-int sparql_lexer_get_column(yyscan_t yyscanner);
 #endif
 
 #define yycleanup sparql_lexer_cleanup
