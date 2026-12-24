@@ -829,9 +829,6 @@ struct rasqal_query_s {
   /* flag: non-0 if EXPLAIN was given */
   int explain;
 
-  /* INTERNAL lexer internal data */
-  void* lexer_user_data;
-
   /* INTERNAL flag for now: non-0 to store results otherwise lazy eval results */
   int store_results;
 

@@ -6273,6 +6273,59 @@ rasqal_init_query_language_sparql11(rasqal_world* world)
 }
 
 
+#ifdef RASQAL_LEXER_ALLOC_TEST
+int sparql_lexer_alloc_count;
+int sparql_lexer_fail_at;
+int sparql_lexer_live;
+
+/* Use the instrumented parser even when librasqal binds its own symbols.
+ * Measure a successful parse, fail every scanner allocation in turn, then
+ * check that another query can still be prepared in the same world.
+ */
+int
+main(void)
+{
+  static const unsigned char query[] = "SELECT * WHERE { ?s ?p ?o }";
+  rasqal_world* world = rasqal_new_world();
+  int count = 0;
+  int failures = 0;
+  int i;
+
+  if(!world || rasqal_world_open(world))
+    return 1;
+
+  for(i = 0; i <= count + 1; i++) {
+    rasqal_query* rq = rasqal_new_query(world, "sparql", NULL);
+    rasqal_query_language_factory factory;
+    int rc;
+
+    if(!rq) {
+      failures++;
+      break;
+    }
+    factory = *rq->factory;
+    factory.prepare = rasqal_sparql_query_language_prepare;
+    rq->factory = &factory;
+    sparql_lexer_fail_at = i;
+    sparql_lexer_alloc_count = 0;
+    rc = rasqal_query_prepare(rq, query, NULL);
+    if(!i)
+      count = sparql_lexer_alloc_count;
+    if(!count || (!!rc != (i > 0 && i <= count)) || sparql_lexer_live ||
+       ((rasqal_sparql_query_language*)rq->context)->scanner_set) {
+      fprintf(stderr, "Flex failure at %d of %d: rc=%d, live=%d\n",
+              i, count, rc, sparql_lexer_live);
+      failures++;
+    }
+    rasqal_free_query(rq);
+  }
+
+  rasqal_free_world(world);
+  return failures != 0;
+}
+#endif
+
+
 #ifdef STANDALONE
 #include <stdio.h>
 #include <locale.h>

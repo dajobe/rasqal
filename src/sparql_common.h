@@ -31,6 +31,12 @@ extern "C" {
 #endif
 
 
+#ifdef RASQAL_LEXER_ALLOC_TEST
+extern int sparql_lexer_alloc_count;
+extern int sparql_lexer_fail_at;
+extern int sparql_lexer_live;
+#endif
+
 /* sparql_parser.y */
 int sparql_syntax_error(rasqal_query *rq, const char *message, ...) RASQAL_PRINTF_FORMAT(2, 3);
 int sparql_syntax_warning(rasqal_query *rq, const char *message, ...) RASQAL_PRINTF_FORMAT(2, 3);

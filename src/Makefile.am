@@ -68,11 +68,11 @@ rasqal_solutions_compatible_test$(EXEEXT) \
 rasqal_variable_resolution_test$(EXEEXT) \
 rasqal_variable_correlation_map_test$(EXEEXT)
 
-# These 2 test programs are compiled here and run here as 'smoke
-# tests' but mostly used in tests in $(srcdir)/../tests/sparql
-# to do detailed tests on the lext/parsers
+# The standalone drivers are also used by the SPARQL test suites.
+# Build a separate scanner and parser for allocation failure injection.
 if RASQAL_QUERY_SPARQL
-TESTS += sparql_lexer_test$(EXEEXT) sparql_parser_test$(EXEEXT)
+TESTS += sparql_lexer_test$(EXEEXT) sparql_parser_test$(EXEEXT) \
+  sparql_lexer_alloc_test$(EXEEXT)
 endif
 
 BROKEN_TESTS=rasqal_rowsource_service_test$(EXEEXT)
@@ -247,6 +247,10 @@ endif
 sparql_lexer_test_SOURCES = sparql_lexer.c
 sparql_lexer_test_CPPFLAGS = -DSTANDALONE
 sparql_lexer_test_LDADD = librasqal.la
+
+sparql_lexer_alloc_test_SOURCES = sparql_parser.c sparql_lexer.c
+sparql_lexer_alloc_test_CPPFLAGS = -DRASQAL_LEXER_ALLOC_TEST
+sparql_lexer_alloc_test_LDADD = librasqal.la
 
 sparql_parser_test_SOURCES = sparql_parser.c
 sparql_parser_test_CPPFLAGS = -DSTANDALONE
