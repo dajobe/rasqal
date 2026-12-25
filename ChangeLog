@@ -1,5 +1,14 @@
 2026-12-25  Dave Beckett <dave@dajobe.org>
 
+	* RELEASE.html: Removed a confusing PCRE2 remark from the 0.9.34
+	release notes
+
+	The note on REPLACE() with the i flag said that builds with PCRE2 were
+	not affected. PCRE2 support is new in 0.9.34, so 0.9.33 had no such
+	builds.
+
+	- Removed the sentence from the paragraph for issue #140.
+
 	* RELEASE.html: Added the PCRE1 REPLACE fix to the 0.9.34 release
 	notes
 
@@ -8,6 +17,110 @@
 
 	- Added issue #140 to the list of issues fixed.
 	- Described the fix with the other query engine changes.
+
+	* .github/workflows/ci.yml: Moved the Raptor master CI jobs to the
+	latest Ubuntu
+
+	The jobs that build Raptor master now use ubuntu-latest, currently
+	26.04, so that Rasqal is tested with newer compilers and libraries.
+	The jobs that build a Raptor release stay on Ubuntu 24.04, because
+	Raptor 2.0.16 and older do not compile on 26.04.
+
+	- .github/workflows/ci.yml: Changed the runner for the GCC, Clang,
+	  sanitizer, minimal and documentation jobs that use Raptor master.
+
+	Issue #139
+
+	* .github/workflows/ci.yml,
+	tests/sparql/federated/test_service_protocol.py: Allowed any number of
+	XML parser errors in the SERVICE test
+
+	The test expected an exact number of XML parser errors before the
+	Rasqal error for a response that is not XML. That number depends on
+	the version of libxml2: for a Turtle response 2.9.14 reports four
+	errors and 2.15.2 reports two, with the same result.
+
+	(check_error): Changed to check only whether the XML parser reported
+	errors. The Rasqal error must still be the only other one, and the
+	test still fails if either is missing.
+	(test_not_results, test_bad_xml): Changed to say whether XML parser
+	errors are expected, not how many.
+	- .github/workflows/ci.yml: Removed this test from the reasons to use
+	  Ubuntu 24.04.
+
+	Issue #139
+
+	* .travis.yml, scripts/install-bison3.sh, scripts/install-raptor.sh:
+	Removed the Travis CI configuration
+
+	Travis no longer builds Rasqal and the GitHub Actions workflows
+	replace it. Only the Travis configuration used the two install
+	scripts, and neither was in the source distribution.
+
+	- .travis.yml: Removed. Its checks that configure found gmtime_r and
+	  timegm are now in .github/scripts/check-build.sh
+	- scripts/install-raptor.sh: Removed, replaced by
+	  .github/scripts/install-raptor.sh
+	- scripts/install-bison3.sh: Removed, since the Ubuntu runners have a
+	  new enough Bison.
+
+	Issue #139
+
+	* .github/workflows/codeql.yml: Added a CodeQL workflow
+
+	CodeQL looks for security problems in the C library and in the Python
+	test and build scripts, on each push to master and each pull request.
+
+	- .github/workflows/codeql.yml: Added jobs to analyze the C and Python
+	  code. Raptor is built before CodeQL starts, so that only Rasqal is
+	  analyzed.
+
+	Issue #139
+
+	* .github/scripts/check-build.sh, .github/scripts/install-raptor.sh,
+	.github/workflows/ci.yml, .github/workflows/release-ci.yml: Added
+	GitHub Actions workflows to build and test Rasqal
+
+	Nothing built or tested a push or pull request. The CI workflow now
+	does, against both the last stable Raptor release and Raptor master,
+	because Rasqal compiles different code depending on the Raptor
+	version. It also runs weekly, since a Raptor change can break Rasqal
+	without a Rasqal commit. A second workflow, run by hand, has the
+	slower checks to make before a release.
+
+	The jobs use Ubuntu 24.04. On 26.04 Raptor 2.0.16 does not compile and
+	one test depends on the number of messages from an older libxml2.
+
+	- .github/workflows/ci.yml: Added jobs for GCC with stable Raptor, and
+	  for GCC, Clang, the address and undefined behavior sanitizers, a
+	  build without optional libraries, and the documentation with Raptor
+	  master.
+	- .github/workflows/release-ci.yml: Added jobs for make distcheck,
+	  which uploads the tarball, and for the oldest Raptor that configure
+	  accepts.
+	- .github/scripts/install-raptor.sh: Added a script to build a
+	  checksummed Raptor release or Raptor master in its own prefix.
+	- .github/scripts/check-build.sh: Added a check that the build has the
+	  expected features and Raptor, since configure silently turns off
+	  features with missing libraries.
+
+	Issue #139
+
+	* tests/sparql_test_framework/tests/test_comparison_debug_classes.py,
+	tests/sparql_test_framework/tests/test_rasqal_compare_integration.py:
+	Skipped two tests in builds that cannot run them
+
+	Two test framework tests failed because of how Rasqal was built, not
+	because of a fault in it. One needs the SRJ result format, which is
+	only present with YAJL. The other runs rasqal-compare under Valgrind,
+	which cannot run a program built with AddressSanitizer.
+
+	(test_ask_result_formats): Skipped when roqet does not list the srj
+	result format, since the test runner asks for all ASK results in it.
+	(test_help_version_cleanup): Skipped when rasqal-compare was built
+	with AddressSanitizer.
+
+	Issue #139
 
 	* NEWS.html: Updated the news for 0.9.34
 
