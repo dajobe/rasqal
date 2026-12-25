@@ -103,6 +103,10 @@ This is for use with \-t and takes values of 'xml' for the SPARQL
 Query Results XML format, 'srj' for SPARQL Query Results JSON (when built
 with YAJL), 'csv' for SPARQL CSV, 'tsv' for SPARQL
 TSV, 'turtle' and 'rdfxml' for RDF syntax formats.
+CSV headers use variable names such as x and TSV headers use ?x.
+For compatibility, the reader accepts either spelling and warns once
+per header if any prefix differs from the selected format.
+Use \-W 0 to suppress warnings and their exit status of 2.
 For SRJ, a supplied \fBdatatype\fR must be non-empty for both \fBliteral\fR
 and legacy \fBtyped-literal\fR terms.
 See \fBrasqal-compare\fR(1) for the JSON reader's compatibility rules.

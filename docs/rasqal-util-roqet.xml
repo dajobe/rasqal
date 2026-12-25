@@ -146,6 +146,10 @@ roqet [OPTIONS] -t &lt;query-results-file&gt; [base-URI]
             <listitem><para><emphasis>turtle</emphasis> - Turtle Query Results</para></listitem>
             <listitem><para><emphasis>rdfxml</emphasis> - RDF/XML Query Results</para></listitem>
           </itemizedlist>
+          <para>CSV headers use <literal>x</literal> and TSV headers use
+          <literal>?x</literal>. The reader accepts either spelling and warns
+          once per header for nonstandard prefixes. Use <option>-W 0</option>
+          to suppress warnings and their exit status of 2.</para>
         </listitem>
       </varlistentry>
     </variablelist>

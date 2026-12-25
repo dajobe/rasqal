@@ -246,6 +246,10 @@ rasqal-compare -q QUERY_FILE -e EXPECTED_FILE -d DATA_FILE
                 </listitem>
             </itemizedlist>
 
+            <para>CSV headers use <literal>x</literal> and TSV headers use
+            <literal>?x</literal>. The reader accepts either spelling and
+            warns once per header for nonstandard prefixes.</para>
+
             <para>The SPARQL JSON reader accepts the legacy
             <literal>typed-literal</literal> type as a <literal>literal</literal>
             with a <literal>datatype</literal>. A supplied <literal>datatype</literal>

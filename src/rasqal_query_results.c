@@ -3233,7 +3233,7 @@ const struct {
   int expected_equality;
 } expected_data[NTESTS] = {
   {
-    "a\tb\tc\td\n\"a\"\t\"b\"\t\"c\"\t\"d\"\n",
+    "?a\t?b\t?c\t?d\n\"a\"\t\"b\"\t\"c\"\t\"d\"\n",
     4, 1, 1
   },
   {

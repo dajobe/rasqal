@@ -108,16 +108,73 @@ class TestSyntaxWarnings(CommandLineTest):
 class TestRoqetResults(CommandLineTest):
     tool_name = "roqet"
 
-    def read_results(self, format_name, content):
+    def read_results(self, format_name, content, output_format="tsv", *, options=()):
         with tempfile.NamedTemporaryFile() as results:
-            results.write(content.encode("ascii"))
+            results.write(content.encode("utf-8") if isinstance(content, str) else content)
             results.flush()
             return subprocess.run(
-                [self.tool, "-q", "-R", format_name, "-r", "tsv", "-t", results.name],
+                [self.tool, "-q", *options, "-R", format_name, "-r", output_format, "-t", results.name],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 env=dict(os.environ, RASQAL_DEBUG_LEVEL="0"),
             )
+
+    def test_sv_variable_headers(self):
+        names = ("_", "9name", "café", "a·\u0301\u203f", "\U00010000")
+        expected = "\t".join(f"?{name}" for name in names) + "\n"
+        for format_name, header in (
+            ("csv", ','.join(f'"{name}"' for name in names)),
+            ("tsv", expected.rstrip("\n")),
+        ):
+            for ending in ("", "\r\n"):
+                with self.subTest(format=format_name, ending=ending):
+                    result = self.read_results(format_name, header + ending)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout, expected)
+
+    def test_sv_legacy_header_prefixes(self):
+        for fmt, content, expected in (
+            ("tsv", "x", "?x\n"),
+            ("tsv", "x\ty\n1\t2\n", "?x\t?y\n1\t2\n"),
+            ("tsv", "?x\ty\n1\t2\n", "?x\t?y\n1\t2\n"),
+            ("csv", "?x,?y\n1,2\n", "x,y\n1,2\n"),
+            ("csv", 'x,"?y"\n', "x,y\n"),
+        ):
+            with self.subTest(fmt=fmt, content=content):
+                result = self.read_results(fmt, content, fmt)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stderr.count("Warning"), 1)
+                self.assertIn(f"{fmt.upper()} header", result.stderr)
+                self.assertEqual(result.stdout, expected)
+                quiet = self.read_results(fmt, content, fmt, options=("-W", "0"))
+                self.assertEqual(quiet.returncode, 0, quiet.stderr)
+                self.assertEqual(quiet.stderr, "")
+                self.assertEqual(quiet.stdout, expected)
+
+    def test_sv_rejects_invalid_variable_headers(self):
+        for format_name, prefix in (("csv", b""), ("tsv", b"?")):
+            bad_names = (
+                b"<html><body><p>Not results</p></body></html>",
+                b"two words", b"bad-name", b"bad.name", b"x\x00y",
+                b"\xc3x", b"\xc1\x81", "·first".encode(), "\U000f0000".encode(),
+            )
+            for name in bad_names:
+                with self.subTest(format=format_name, name=name):
+                    result = self.read_results(format_name, prefix + name + b"\n")
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertEqual(result.stdout, "")
+
+        for format_name, header in (
+            ("csv", b"??x\n"), ("csv", b'"one,two"\n'), ("csv", b'"x"y\n'),
+            ("csv", b"x,?x\n"), ("tsv", b"?x\tx\n"), ("tsv", b"bad-name\n"),
+            ("tsv", b"$x\n"), ("tsv", b"?x\\y\n"),
+        ):
+            with self.subTest(format=format_name, header=header):
+                result = self.read_results(format_name, header)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(result.stdout, "")
 
     def test_rdf_results_syntax(self):
         rs = "http://www.w3.org/2001/sw/DataAccess/tests/result-set#"
@@ -462,12 +519,14 @@ class TestCompareQuery(CommandLineTest):
                 ("csv", b"v\r\n", b"w\r\n", (
                     b'"unfinished', b'v\n"unfinished', b'v\n1\n"unfinished', b"v,\n",
                 )),
-                ("tsv", b"?v\n", b"?w\n", (b"v\n", b"?\n", b"?v\t?v\n")),
+                ("tsv", b"?v\n", b"?w\n", (b"?\n", b"?v\t?v\n")),
             ):
                 expected = Path(directory) / f"expected.{ext}"
                 actual = Path(directory) / f"actual.{ext}"
                 expected.write_bytes(header)
+                legacy = b"v\n" if ext == "tsv" else b"?v\r\n"
                 cases = [
+                    (legacy, 0),
                     (header, 0), (header.rstrip(), 0), (other, 1),
                     (header + b"1", 1), (b"", 2), (b"\n", 2),
                 ]
@@ -480,6 +539,8 @@ class TestCompareQuery(CommandLineTest):
                             capture_output=True, text=True,
                         )
                         self.assertEqual(result.returncode, status, result.stderr)
+                        if content == legacy:
+                            self.assertIn(f"{ext.upper()} header", result.stderr)
 
     def test_unsupported_options(self):
         with tempfile.TemporaryDirectory() as directory:

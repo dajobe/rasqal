@@ -1495,9 +1495,9 @@ main(int argc, char *argv[]) {
       FAIL;
       
     results1 = rasqal_new_query_results_from_string(world, RASQAL_QUERY_RESULTS_BINDINGS, base_uri,
-      "a\tb\tc\td\n\"val1\"\t\"val2\"\t\"val3\"\t\"val4\"\n", 0);
+      "?a\t?b\t?c\t?d\n\"val1\"\t\"val2\"\t\"val3\"\t\"val4\"\n", 0);
     results2 = rasqal_new_query_results_from_string(world, RASQAL_QUERY_RESULTS_BINDINGS, base_uri,
-      "a\tb\tc\td\n\"val1\"\t\"val2\"\t\"val3\"\t\"val4\"\n", 0);
+      "?a\t?b\t?c\t?d\n\"val1\"\t\"val2\"\t\"val3\"\t\"val4\"\n", 0);
       
     raptor_free_uri(base_uri);
   }

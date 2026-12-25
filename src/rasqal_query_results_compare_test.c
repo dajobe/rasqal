@@ -347,17 +347,17 @@ test_bindings_comparison_simple(rasqal_world* world)
 
   /* Use TSV format - requires 3+ tabs in first line for auto-detection */  
   results1 = rasqal_new_query_results_from_string(world, RASQAL_QUERY_RESULTS_BINDINGS, base_uri, 
-    "x\ty\tz\tw\n\"value1\"\t\"value2\"\t\"value3\"\t\"value4\"\n", 0);
+    "?x\t?y\t?z\t?w\n\"value1\"\t\"value2\"\t\"value3\"\t\"value4\"\n", 0);
   if(!results1)
     goto cleanup;
 
   results2 = rasqal_new_query_results_from_string(world, RASQAL_QUERY_RESULTS_BINDINGS, base_uri,
-    "x\ty\tz\tw\n\"value1\"\t\"value2\"\t\"value3\"\t\"value4\"\n", 0);
+    "?x\t?y\t?z\t?w\n\"value1\"\t\"value2\"\t\"value3\"\t\"value4\"\n", 0);
   if(!results2)
     goto cleanup;
 
   results3 = rasqal_new_query_results_from_string(world, RASQAL_QUERY_RESULTS_BINDINGS, base_uri,
-    "x\ty\tz\tw\n\"different1\"\t\"different2\"\t\"different3\"\t\"different4\"\n", 0);
+    "?x\t?y\t?z\t?w\n\"different1\"\t\"different2\"\t\"different3\"\t\"different4\"\n", 0);
   if(!results3)
     goto cleanup;
 
@@ -576,9 +576,9 @@ test_blank_node_strategies(rasqal_world* world)
       
     /* Use TSV data with same blank node IDs for both results - this should be equal under all strategies */
     results1 = rasqal_new_query_results_from_string(world, RASQAL_QUERY_RESULTS_BINDINGS, base_uri,
-      "subj\tpred\tobj\tw\n_:blank1\t<http://example.org/prop>\t\"value1\"\t_:blank2\n", 0);
+      "?subj\t?pred\t?obj\t?w\n_:blank1\t<http://example.org/prop>\t\"value1\"\t_:blank2\n", 0);
     results2 = rasqal_new_query_results_from_string(world, RASQAL_QUERY_RESULTS_BINDINGS, base_uri,
-      "subj\tpred\tobj\tw\n_:blank1\t<http://example.org/prop>\t\"value1\"\t_:blank2\n", 0);
+      "?subj\t?pred\t?obj\t?w\n_:blank1\t<http://example.org/prop>\t\"value1\"\t_:blank2\n", 0);
       
     raptor_free_uri(base_uri);
     
@@ -662,9 +662,9 @@ test_string_comparison(rasqal_world* world)
       
     /* Use TSV data with string literals */
     results1 = rasqal_new_query_results_from_string(world, RASQAL_QUERY_RESULTS_BINDINGS, base_uri,
-      "name\tvalue\ttype\tstatus\n\"Alice\"\t\"123\"\t\"person\"\t\"active\"\n", 0);
+      "?name\t?value\t?type\t?status\n\"Alice\"\t\"123\"\t\"person\"\t\"active\"\n", 0);
     results2 = rasqal_new_query_results_from_string(world, RASQAL_QUERY_RESULTS_BINDINGS, base_uri,
-      "name\tvalue\ttype\tstatus\n\"Alice\"\t\"123\"\t\"person\"\t\"active\"\n", 0);
+      "?name\t?value\t?type\t?status\n\"Alice\"\t\"123\"\t\"person\"\t\"active\"\n", 0);
       
     raptor_free_uri(base_uri);
     

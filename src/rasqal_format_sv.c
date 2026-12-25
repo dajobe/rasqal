@@ -312,7 +312,6 @@ typedef struct
 
   int failed;
   int finished;
-  int bare_tsv_header;
 
   /* Input fields */
   raptor_uri* base_uri;
@@ -339,12 +338,80 @@ typedef struct
 } rasqal_rowsource_sv_context;
 
 
+static int
+rasqal_sv_is_varname(const unsigned char* name, size_t len)
+{
+  size_t pos = 0;
+
+  while(pos < len) {
+    raptor_unichar c;
+    int i;
+    int width = raptor_unicode_utf8_string_get_char(name + pos, len - pos, &c);
+
+    if(width < 1 || width > 4)
+      return 0;
+    /* Raptor's decoder does not check the continuation byte markers. */
+    for(i = 1; i < width; i++)
+      if((name[pos + i] & 0xc0) != 0x80)
+        return 0;
+
+    /* SPARQL 1.1 VARNAME starts with PN_CHARS_U or an ASCII digit. */
+    if(!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+         (c >= '0' && c <= '9') || c == '_' ||
+         (c >= 0x00c0 && c <= 0x00d6) || (c >= 0x00d8 && c <= 0x00f6) ||
+         (c >= 0x00f8 && c <= 0x02ff) || (c >= 0x0370 && c <= 0x037d) ||
+         (c >= 0x037f && c <= 0x1fff) || (c >= 0x200c && c <= 0x200d) ||
+         (c >= 0x2070 && c <= 0x218f) || (c >= 0x2c00 && c <= 0x2fef) ||
+         (c >= 0x3001 && c <= 0xd7ff) || (c >= 0xf900 && c <= 0xfdcf) ||
+         (c >= 0xfdf0 && c <= 0xfffd) || (c >= 0x10000 && c <= 0xeffff) ||
+         (pos && (c == 0x00b7 || (c >= 0x0300 && c <= 0x036f) ||
+                  (c >= 0x203f && c <= 0x2040)))))
+      return 0;
+
+    pos += RASQAL_GOOD_CAST(size_t, width);
+  }
+
+  return pos != 0;
+}
+
+
+static sv_status_t
+rasqal_rowsource_csv_header_line(sv *t, void *user_data,
+                                const char* line, size_t length)
+{
+  rasqal_rowsource_sv_context* con = (rasqal_rowsource_sv_context*)user_data;
+  size_t i;
+  int quoted = 0;
+
+  /* libsv accepts text after a closing quote. Check the original header
+   * so that, for example, "x"y cannot become the valid name xy. */
+  for(i = 0; i < length; i++) {
+    if(line[i] != '"')
+      continue;
+    if(quoted && i + 1 < length && line[i + 1] == '"') {
+      i++;
+      continue;
+    }
+    if((quoted && i + 1 < length && line[i + 1] != ',') ||
+       (!quoted && i && line[i - 1] != ',')) {
+      con->failed = 1;
+      return SV_STATUS_FAILED;
+    }
+    quoted = !quoted;
+  }
+
+  sv_set_option(t, SV_OPTION_LINE_CALLBACK, (sv_line_callback)NULL);
+  return SV_STATUS_OK;
+}
+
+
 static sv_status_t
 rasqal_rowsource_sv_header_callback(sv *t, void *user_data,
                                     char** fields, size_t *widths,
                                     size_t count)
 {
   rasqal_rowsource_sv_context* con;
+  int legacy_prefix = 0;
   unsigned i;
 
   con = (rasqal_rowsource_sv_context*)user_data;
@@ -355,11 +422,16 @@ rasqal_rowsource_sv_header_callback(sv *t, void *user_data,
     size_t len = widths[i];
     int offset;
 
+    /* Accept legacy headers, but validate names after removing one '?'. */
     if(len && *p == '?') {
+      if(!con->data_is_turtle)
+        legacy_prefix = 1;
       p++;
       len--;
     } else if(con->data_is_turtle)
-      con->bare_tsv_header = 1;
+      legacy_prefix = 1;
+    if(!rasqal_sv_is_varname(RASQAL_GOOD_CAST(const unsigned char*, p), len))
+      goto fail;
 
     v = rasqal_variables_table_add2(con->vars_table,
                                     RASQAL_VARIABLE_TYPE_NORMAL,
@@ -368,14 +440,29 @@ rasqal_rowsource_sv_header_callback(sv *t, void *user_data,
     offset = rasqal_rowsource_add_variable(con->rowsource, v);
     if(v)
       rasqal_free_variable(v);
-    if(offset < 0 || (unsigned int)offset != i) {
-      con->failed = 1;
-      return SV_STATUS_FAILED;
-    }
+    if(offset < 0 || (unsigned int)offset != i)
+      goto fail;
   }
   con->variables_count = count;
+  if(legacy_prefix) {
+    con->locator.line = 1;
+    con->locator.column = con->locator.byte = -1;
+    rasqal_log_warning_simple(con->world, RASQAL_WARNING_LEVEL_SV_HEADER,
+                              &con->locator, "%s",
+                              con->data_is_turtle ?
+                              "TSV header should prefix each variable name with '?'" :
+                              "CSV header should omit '?' before variable names");
+  }
+
+  /* Preserve libsv's existing escape handling for TSV data rows. */
+  if(con->data_is_turtle)
+    sv_set_option(t, SV_OPTION_ESCAPE_CHAR, '\\');
 
   return SV_STATUS_OK;
+
+  fail:
+  con->failed = 1;
+  return SV_STATUS_FAILED;
 }
 
 
@@ -520,11 +607,10 @@ rasqal_rowsource_sv_init(rasqal_rowsource* rowsource, void *user_data)
   if(!con->t)
     return 1;
 
-  if(con->data_is_turtle) {
-    /* TSV format: Configure for W3C SPARQL 1.1 compliance */
+  if(con->data_is_turtle)
     sv_set_option(con->t, SV_OPTION_QUOTED_FIELDS, 0L);
-    sv_set_option(con->t, SV_OPTION_ESCAPE_CHAR, '\\');  /* Set backslash as escape character */
-  }
+  else
+    sv_set_option(con->t, SV_OPTION_LINE_CALLBACK, rasqal_rowsource_csv_header_line);
 
   return 0;
 }
@@ -567,6 +653,7 @@ rasqal_rowsource_sv_process(rasqal_rowsource_sv_context* con)
     return;
 
   while(!raptor_iostream_read_eof(con->iostr)) {
+    char* buffer = con->buffer;
     int len = raptor_iostream_read_bytes(con->buffer, 1, FILE_READ_BUF_SIZE,
                                          con->iostr);
     if(len < 0) {
@@ -575,7 +662,22 @@ rasqal_rowsource_sv_process(rasqal_rowsource_sv_context* con)
     }
     if(!len)
       break;
-    if(sv_parse_chunk(con->t, con->buffer, (size_t)len) || con->failed) {
+
+    /* libsv drops NUL bytes. Reject them in the header before they vanish. */
+    if(!con->variables_count) {
+      char* nul = (char*)memchr(buffer, '\0', (size_t)len);
+      if(nul) {
+        int prefix_len = (int)(nul - buffer);
+        if(!prefix_len || sv_parse_chunk(con->t, buffer, (size_t)prefix_len) ||
+           con->failed || !con->variables_count) {
+          con->failed = 1;
+          return;
+        }
+        buffer = nul;
+        len -= prefix_len;
+      }
+    }
+    if(sv_parse_chunk(con->t, buffer, (size_t)len) || con->failed) {
       con->failed = 1;
       return;
     }
@@ -586,13 +688,8 @@ rasqal_rowsource_sv_process(rasqal_rowsource_sv_context* con)
   con->finished = 1;
   if(sv_parse_chunk(con->t, NULL, 0) || !con->variables_count)
     con->failed = 1;
-  if(!con->failed && !con->offset) {
-    /* Keep accepting legacy bare TSV headers with populated results. */
-    if(con->bare_tsv_header)
-      con->failed = 1;
-    else
-      con->rowsource->flags |= RASQAL_ROWSOURCE_FLAGS_EMPTY_RESULT;
-  }
+  if(!con->failed && !con->offset)
+    con->rowsource->flags |= RASQAL_ROWSOURCE_FLAGS_EMPTY_RESULT;
 }
 
 
