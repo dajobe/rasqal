@@ -2,6 +2,16 @@
  *
  * rasqal_format_srj.c - Read SPARQL Results JSON format
  *
+ * The reader accepts legacy "typed-literal" terms as "literal" terms with
+ * a datatype and no "xml:lang". A supplied "datatype" must be non-empty
+ * for either type, as must the "value" of a URI or blank node term.
+ * Unknown members and their values are ignored in the root, "head" and
+ * "results" objects. The "head.link", "results.distinct" and
+ * "results.ordered" members are supported.
+ * Unknown term members and types, binding names absent from "head.vars",
+ * malformed JSON and documents with both "results" and "boolean" are errors.
+ * An ASK result cannot contain "head.vars".
+ *
  * Copyright (C) 2025, David Beckett http://www.dajobe.org/
  *
  * This package is Free Software and part of Redland http://librdf.org/
@@ -81,7 +91,7 @@ typedef enum {
 } rasqal_srj_context_state;
 
 /* JSON object members can arrive in either order. Keep names only for
- * bindings that precede the header. Empty objects still
+ * bindings without a known column offset. Empty objects still
  * contribute a row, even when there are no bound values. */
 typedef struct rasqal_srj_binding_s {
   struct rasqal_srj_binding_s* next;
@@ -97,6 +107,8 @@ typedef struct {
   raptor_iostream* iostr;
   yajl_handle handle;
   rasqal_srj_context_state state;
+  int skip_member;
+  size_t skip_depth;
   char* current_key;
   char* variable_name;
   char* value_type;
@@ -245,12 +257,64 @@ rasqal_srj_recognise_syntax(rasqal_query_results_format_factory* factory,
 }
 
 /* Error handling */
+static int
+rasqal_srj_reject(rasqal_srj_context* context, const char* reason,
+                  const char* member)
+{
+  if(context->variable_name)
+    rasqal_log_error_simple(context->world, RAPTOR_LOG_LEVEL_ERROR, NULL,
+                            "SRJ parse error: %s '%s' for variable '%s' in row %d",
+                            reason, member, context->variable_name,
+                            context->rows_count + 1);
+  else
+    rasqal_log_error_simple(context->world, RAPTOR_LOG_LEVEL_ERROR, NULL,
+                            "SRJ parse error: %s '%s'", reason, member);
+  return 0;
+}
+
+
+static int
+rasqal_srj_unexpected_value(rasqal_srj_context* context)
+{
+  const char* member = context->current_key;
+
+  switch(context->state) {
+    case STATE_IN_LINK_ARRAY:
+      member = "head.link";
+      break;
+    case STATE_IN_VARS_ARRAY:
+      member = "head.vars";
+      break;
+    case STATE_IN_BINDINGS_ARRAY:
+      member = "results.bindings";
+      break;
+    case STATE_BEFORE_ROOT:
+    case STATE_COMPLETE:
+      member = "document root";
+      break;
+    case STATE_IN_ROOT:
+    case STATE_IN_HEAD:
+    case STATE_IN_RESULTS:
+    case STATE_IN_BINDING_OBJECT:
+    case STATE_IN_VALUE_OBJECT:
+      break;
+  }
+  return rasqal_srj_reject(context, "Unexpected value for",
+                           member ? member : "document root");
+}
+
+
 static void
 rasqal_srj_handle_parse_error(rasqal_srj_context* context,
+                              yajl_status status,
                               const unsigned char* json_text,
                               size_t json_length)
 {
   unsigned char* error_str;
+
+  /* A callback has already reported the offending member. */
+  if(status == yajl_status_client_canceled)
+    return;
 
 #ifdef HAVE_YAJL2
   error_str = yajl_get_error(context->handle, 1, json_text, json_length);
@@ -347,6 +411,8 @@ rasqal_srj_create_literal(rasqal_world* world,
   if(!strcmp(type, "uri")) {
     raptor_uri* uri = raptor_new_uri(world->raptor_world_ptr,
                                      (const unsigned char*)value);
+    if(!uri)
+      return NULL;
     return rasqal_new_uri_literal(world, uri);
   } else if(!strcmp(type, "literal")) {
     raptor_uri* dt_uri = NULL;
@@ -364,14 +430,22 @@ rasqal_srj_create_literal(rasqal_world* world,
     if(lang) {
       size_t lang_len = strlen(lang);
       copied_lang = RASQAL_MALLOC(char*, lang_len + 1);
-      if(copied_lang) {
-        memcpy(copied_lang, lang, lang_len + 1);
+      if(!copied_lang) {
+        RASQAL_FREE(unsigned char*, copied_value);
+        return NULL;
       }
+      memcpy(copied_lang, lang, lang_len + 1);
     }
 
     if(datatype) {
       dt_uri = raptor_new_uri(world->raptor_world_ptr,
                               (const unsigned char*)datatype);
+      if(!dt_uri) {
+        if(copied_lang)
+          RASQAL_FREE(char*, copied_lang);
+        RASQAL_FREE(unsigned char*, copied_value);
+        return NULL;
+      }
     }
     return rasqal_new_string_literal(world, copied_value,
                                      copied_lang, dt_uri, NULL);
@@ -388,22 +462,75 @@ rasqal_srj_create_literal(rasqal_world* world,
   return NULL;
 }
 
+static int
+rasqal_srj_is_extension(rasqal_srj_context_state state, const char* key)
+{
+  switch(state) {
+    case STATE_IN_ROOT:
+      return strcmp(key, "head") && strcmp(key, "results") &&
+             strcmp(key, "boolean");
+    case STATE_IN_HEAD:
+      return strcmp(key, "vars") && strcmp(key, "link");
+    case STATE_IN_RESULTS:
+      return strcmp(key, "bindings") && strcmp(key, "ordered") &&
+             strcmp(key, "distinct");
+    case STATE_BEFORE_ROOT:
+    case STATE_IN_LINK_ARRAY:
+    case STATE_IN_VARS_ARRAY:
+    case STATE_IN_BINDINGS_ARRAY:
+    case STATE_IN_BINDING_OBJECT:
+    case STATE_IN_VALUE_OBJECT:
+    case STATE_COMPLETE:
+      return 0;
+  }
+  return 0;
+}
+
+
+static char**
+rasqal_srj_term_field(rasqal_srj_context* context, const char* key)
+{
+  if(!strcmp(key, "type"))
+    return &context->value_type;
+  if(!strcmp(key, "value"))
+    return &context->value_value;
+  if(!strcmp(key, "datatype"))
+    return &context->value_datatype;
+  if(!strcmp(key, "xml:lang"))
+    return &context->value_lang;
+  return NULL;
+}
+
+
+static int
+rasqal_srj_skip_scalar(rasqal_srj_context* context)
+{
+  if(!context->skip_member)
+    return 0;
+  if(!context->skip_depth)
+    context->skip_member = 0;
+  return 1;
+}
+
+
 /* YAJL callback implementations. Returning zero cancels an invalid input. */
 static int
 rasqal_srj_null_handler(void* ctx)
 {
-  (void)ctx;
-  return 0;
+  rasqal_srj_context* context = (rasqal_srj_context*)ctx;
+
+  return rasqal_srj_skip_scalar(context) || rasqal_srj_unexpected_value(context);
 }
 
 
 static int
 rasqal_srj_number_handler(void* ctx, const char* value, RASQAL_YAJL_LEN_TYPE len)
 {
-  (void)ctx;
+  rasqal_srj_context* context = (rasqal_srj_context*)ctx;
+
   (void)value;
   (void)len;
-  return 0;
+  return rasqal_srj_skip_scalar(context) || rasqal_srj_unexpected_value(context);
 }
 
 
@@ -413,15 +540,19 @@ rasqal_srj_boolean_handler(void* ctx, int value)
   rasqal_srj_context* context = (rasqal_srj_context*)ctx;
   const char* key = context->current_key;
 
-  if(!key)
-    return 0;
+  if(rasqal_srj_skip_scalar(context))
+    return 1;
   /* Older writers include these flags alongside bindings. */
-  if(context->state == STATE_IN_RESULTS)
-    return !strcmp(key, "ordered") || !strcmp(key, "distinct");
+  if(context->state == STATE_IN_RESULTS &&
+     (!strcmp(key, "ordered") || !strcmp(key, "distinct")))
+    return 1;
 
-  if(context->state != STATE_IN_ROOT || strcmp(key, "boolean") ||
-     context->boolean_value >= 0 || context->results_seen)
-    return 0;
+  if(context->state != STATE_IN_ROOT || strcmp(key, "boolean"))
+    return rasqal_srj_unexpected_value(context);
+  if(context->results_seen)
+    return rasqal_srj_reject(context, "Member 'boolean' conflicts with", "results");
+  if(context->boolean_value >= 0)
+    return rasqal_srj_reject(context, "Duplicate member", key);
   context->boolean_value = value;
   return 1;
 }
@@ -435,8 +566,10 @@ rasqal_srj_string_handler(void* ctx, const unsigned char* str,
   const char* key = context->current_key;
   char** field;
 
+  if(rasqal_srj_skip_scalar(context))
+    return 1;
   if(memchr(str, 0, len))
-    return 0;
+    return rasqal_srj_unexpected_value(context);
   if(context->state == STATE_IN_LINK_ARRAY)
     return 1;
   if(context->state == STATE_IN_VARS_ARRAY) {
@@ -445,40 +578,31 @@ rasqal_srj_string_handler(void* ctx, const unsigned char* str,
     char* name;
     int offset;
 
-    if(!rs || !len)
-      return 0;
+    if(!len)
+      return rasqal_srj_reject(context, "Empty variable name in", "head.vars");
     /* YAJL strings need not be NUL terminated. */
     name = rasqal_srj_strndup(str, len);
     if(!name)
-      return 0;
+      return rasqal_srj_reject(context, "Could not read", "head.vars");
     v = rasqal_variables_table_add2(rs->vars_table, RASQAL_VARIABLE_TYPE_NORMAL,
                                     (const unsigned char*)name, len, NULL);
     RASQAL_FREE(char*, name);
     if(!v)
-      return 0;
+      return rasqal_srj_reject(context, "Could not read", "head.vars");
     offset = rs->size;
     if(rasqal_rowsource_add_variable(rs, v) != offset)
       offset = -1;
     rasqal_free_variable(v);
-    return offset >= 0;
+    if(offset < 0)
+      return rasqal_srj_reject(context, "Duplicate or invalid variable in", "head.vars");
+    return 1;
   }
-  if(context->state != STATE_IN_VALUE_OBJECT || !key)
-    return 0;
-  if(!strcmp(key, "type"))
-    field = &context->value_type;
-  else if(!strcmp(key, "value"))
-    field = &context->value_value;
-  else if(!strcmp(key, "datatype"))
-    field = &context->value_datatype;
-  else if(!strcmp(key, "xml:lang"))
-    field = &context->value_lang;
-  else
-    return 0;
+  if(context->state != STATE_IN_VALUE_OBJECT)
+    return rasqal_srj_unexpected_value(context);
 
-  if(*field)
-    return 0;
+  field = rasqal_srj_term_field(context, key);
   *field = rasqal_srj_strndup(str, len);
-  return *field != NULL;
+  return *field != NULL || rasqal_srj_reject(context, "Could not read term member", key);
 }
 
 
@@ -487,13 +611,37 @@ rasqal_srj_map_key_handler(void* ctx, const unsigned char* key,
                            RASQAL_YAJL_LEN_TYPE len)
 {
   rasqal_srj_context* context = (rasqal_srj_context*)ctx;
+  int embedded_nul;
 
-  if(!len || memchr(key, 0, len))
-    return 0;
+  if(context->skip_member)
+    return 1;
   if(context->current_key)
     RASQAL_FREE(char*, context->current_key);
   context->current_key = rasqal_srj_strndup(key, len);
-  return context->current_key != NULL;
+  if(!context->current_key)
+    return rasqal_srj_reject(context, "Could not read", "JSON member name");
+
+  embedded_nul = memchr(key, 0, len) != NULL;
+  if(rasqal_srj_is_extension(context->state,
+                             embedded_nul ? "" : context->current_key)) {
+    context->skip_member = 1;
+    return 1;
+  }
+  if(embedded_nul)
+    return rasqal_srj_reject(context, "NUL in member name beginning with",
+                             context->current_key);
+  if(context->state == STATE_IN_BINDING_OBJECT && !len)
+    return rasqal_srj_reject(context, "Empty variable name in", "results.bindings");
+  if(context->state == STATE_IN_VALUE_OBJECT) {
+    char** field = rasqal_srj_term_field(context, context->current_key);
+    if(!field)
+      return rasqal_srj_reject(context, "Unknown term member",
+                               context->current_key);
+    if(*field)
+      return rasqal_srj_reject(context, "Duplicate term member",
+                               context->current_key);
+  }
+  return 1;
 }
 
 
@@ -503,6 +651,10 @@ rasqal_srj_start_map_handler(void* ctx)
   rasqal_srj_context* context = (rasqal_srj_context*)ctx;
   const char* key = context->current_key;
 
+  if(context->skip_member) {
+    context->skip_depth++;
+    return 1;
+  }
   switch(context->state) {
     case STATE_BEFORE_ROOT:
       context->state = STATE_IN_ROOT;
@@ -511,14 +663,19 @@ rasqal_srj_start_map_handler(void* ctx)
       if(!strcmp(key, "head") && !context->head_seen) {
         context->head_seen = 1;
         context->state = STATE_IN_HEAD;
-      } else if(!strcmp(key, "results") && !context->results_seen &&
-                context->boolean_value < 0 && context->rowsource) {
+      } else if(!strcmp(key, "results") && !context->results_seen) {
+        if(context->boolean_value >= 0)
+          return rasqal_srj_reject(context, "Member 'results' conflicts with", "boolean");
+        if(!context->rowsource)
+          return rasqal_srj_unexpected_value(context);
         context->results_seen = 1;
         context->state = STATE_IN_RESULTS;
       } else
-        return 0;
+        return rasqal_srj_unexpected_value(context);
       break;
     case STATE_IN_BINDINGS_ARRAY:
+      if(context->rows_count == INT_MAX)
+        return rasqal_srj_reject(context, "Too many rows in", "results.bindings");
       context->state = STATE_IN_BINDING_OBJECT;
       break;
     case STATE_IN_BINDING_OBJECT:
@@ -533,7 +690,7 @@ rasqal_srj_start_map_handler(void* ctx)
     case STATE_IN_VALUE_OBJECT:
     case STATE_COMPLETE:
     default:
-      return 0;
+      return rasqal_srj_unexpected_value(context);
   }
   return 1;
 }
@@ -544,7 +701,13 @@ rasqal_srj_end_map_handler(void* ctx)
 {
   rasqal_srj_context* context = (rasqal_srj_context*)ctx;
   rasqal_srj_binding* binding;
+  const char* type = context->value_type;
 
+  if(context->skip_member) {
+    if(!--context->skip_depth)
+      context->skip_member = 0;
+    return 1;
+  }
   switch(context->state) {
     case STATE_IN_HEAD:
     case STATE_IN_RESULTS:
@@ -554,32 +717,49 @@ rasqal_srj_end_map_handler(void* ctx)
       context->state = STATE_COMPLETE;
       break;
     case STATE_IN_BINDING_OBJECT:
-      if(context->rows_count == INT_MAX)
-        return 0;
       context->rows_count++;
       context->state = STATE_IN_BINDINGS_ARRAY;
       break;
     case STATE_IN_VALUE_OBJECT:
-      if(!context->value_type || !context->value_value ||
-         (context->value_lang && context->value_datatype) ||
-         ((context->value_lang || context->value_datatype) &&
-          strcmp(context->value_type, "literal")))
-        return 0;
+      if(!type)
+        return rasqal_srj_reject(context, "Missing term member", "type");
+      if(!strcmp(type, "typed-literal")) {
+        if(context->value_lang)
+          return rasqal_srj_reject(context, "Term type 'typed-literal' forbids",
+                                   "xml:lang");
+        if(!context->value_datatype || !*context->value_datatype)
+          return rasqal_srj_reject(context,
+                                   "Term type 'typed-literal' requires a non-empty",
+                                   "datatype");
+        type = "literal";
+      } else if(strcmp(type, "literal") && strcmp(type, "uri") && strcmp(type, "bnode"))
+        return rasqal_srj_reject(context, "Unknown term type", type);
+      if(!context->value_value)
+        return rasqal_srj_reject(context, "Missing term member", "value");
+      if(!*context->value_value && strcmp(type, "literal"))
+        return rasqal_srj_reject(context, "Empty term member", "value");
+      if(context->value_lang && context->value_datatype)
+        return rasqal_srj_reject(context, "Term member 'xml:lang' conflicts with", "datatype");
+      if((context->value_lang || context->value_datatype) && strcmp(type, "literal"))
+        return rasqal_srj_reject(context, "Unexpected datatype or language for term type", type);
+      if(context->value_datatype && !*context->value_datatype)
+        return rasqal_srj_reject(context, "Empty term member", "datatype");
       binding = RASQAL_CALLOC(rasqal_srj_binding*, 1, sizeof(*binding));
       if(!binding)
-        return 0;
-      binding->value = rasqal_srj_create_literal(context->world,
-          context->value_type, context->value_value, context->value_datatype,
-          context->value_lang);
+        return rasqal_srj_reject(context, "Could not allocate term of type", type);
+      binding->value = rasqal_srj_create_literal(context->world, type,
+          context->value_value, context->value_datatype, context->value_lang);
       if(!binding->value) {
         RASQAL_FREE(rasqal_srj_binding*, binding);
-        return 0;
+        return rasqal_srj_reject(context, "Could not create term from member", "value");
       }
-      if(context->vars_seen) {
+      binding->offset = -1;
+      if(context->vars_seen)
         binding->offset = rasqal_rowsource_get_variable_offset_by_name(
             context->rowsource, (const unsigned char*)context->variable_name);
+      if(binding->offset >= 0)
         RASQAL_FREE(char*, context->variable_name);
-      } else
+      else
         binding->name = context->variable_name;
       context->variable_name = NULL;
       binding->row = context->rows_count;
@@ -597,7 +777,7 @@ rasqal_srj_end_map_handler(void* ctx)
     case STATE_IN_BINDINGS_ARRAY:
     case STATE_COMPLETE:
     default:
-      return 0;
+      return rasqal_srj_unexpected_value(context);
   }
   return 1;
 }
@@ -609,10 +789,14 @@ rasqal_srj_start_array_handler(void* ctx)
   rasqal_srj_context* context = (rasqal_srj_context*)ctx;
   const char* key = context->current_key;
 
-  if(!key)
-    return 0;
+  if(context->skip_member) {
+    context->skip_depth++;
+    return 1;
+  }
   if(context->state == STATE_IN_HEAD && !strcmp(key, "vars") &&
-     !context->vars_seen && context->rowsource) {
+     !context->vars_seen) {
+    if(!context->rowsource)
+      return rasqal_srj_reject(context, "ASK results cannot contain", "head.vars");
     context->vars_seen = 1;
     context->state = STATE_IN_VARS_ARRAY;
   } else if(context->state == STATE_IN_HEAD && !strcmp(key, "link"))
@@ -622,7 +806,7 @@ rasqal_srj_start_array_handler(void* ctx)
     context->bindings_seen = 1;
     context->state = STATE_IN_BINDINGS_ARRAY;
   } else
-    return 0;
+    return rasqal_srj_unexpected_value(context);
   return 1;
 }
 
@@ -631,13 +815,19 @@ static int
 rasqal_srj_end_array_handler(void* ctx)
 {
   rasqal_srj_context* context = (rasqal_srj_context*)ctx;
+
+  if(context->skip_member) {
+    if(!--context->skip_depth)
+      context->skip_member = 0;
+    return 1;
+  }
   if(context->state == STATE_IN_VARS_ARRAY ||
      context->state == STATE_IN_LINK_ARRAY)
     context->state = STATE_IN_HEAD;
   else if(context->state == STATE_IN_BINDINGS_ARRAY)
     context->state = STATE_IN_RESULTS;
   else
-    return 0;
+    return rasqal_srj_unexpected_value(context);
   return 1;
 }
 
@@ -648,6 +838,7 @@ static int
 rasqal_srj_parse(rasqal_srj_context* context)
 {
   unsigned char buffer[1024];
+  const char* missing_member = NULL;
   yajl_status status;
   int len;
 
@@ -659,7 +850,7 @@ rasqal_srj_parse(rasqal_srj_context* context)
        && status != yajl_status_insufficient_data
 #endif
     ) {
-      rasqal_srj_handle_parse_error(context, buffer, len);
+      rasqal_srj_handle_parse_error(context, status, buffer, len);
       return 1;
     }
   }
@@ -671,15 +862,31 @@ rasqal_srj_parse(rasqal_srj_context* context)
   status = yajl_parse_complete(context->handle);
 #endif
   if(status != yajl_status_ok) {
-    rasqal_srj_handle_parse_error(context, buffer, 0);
+    rasqal_srj_handle_parse_error(context, status, buffer, 0);
     return 1;
   }
   if(context->state != STATE_COMPLETE || !context->head_seen)
+    missing_member = "head";
+  else if(context->rowsource) {
+    /* Let callers retry a valid ASK document with the boolean reader. */
+    if(context->boolean_value >= 0) {
+      if(context->vars_seen)
+        rasqal_srj_reject(context, "ASK results cannot contain", "head.vars");
+      return 1;
+    }
+    if(!context->results_seen)
+      missing_member = "results";
+    else if(!context->vars_seen)
+      missing_member = "head.vars";
+    else if(!context->bindings_seen)
+      missing_member = "results.bindings";
+  } else if(context->boolean_value < 0)
+    missing_member = "boolean";
+  if(missing_member) {
+    rasqal_srj_reject(context, "Missing required member", missing_member);
     return 1;
-  if(context->rowsource)
-    return !context->vars_seen || !context->bindings_seen ||
-           context->boolean_value >= 0;
-  return context->boolean_value < 0;
+  }
+  return 0;
 }
 
 
@@ -709,8 +916,19 @@ rasqal_srj_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
     if(binding->name)
       offset = rasqal_rowsource_get_variable_offset_by_name(rowsource,
                                         (const unsigned char*)binding->name);
-    if(offset < 0 || row->values[offset])
+    if(offset < 0) {
+      rasqal_log_error_simple(context->world, RAPTOR_LOG_LEVEL_ERROR, NULL,
+                              "SRJ parse error: Variable '%s' in row %d is absent from 'head.vars'",
+                              binding->name, context->current_row_index + 1);
       goto failed;
+    }
+    if(row->values[offset]) {
+      rasqal_variable* variable = rasqal_rowsource_get_variable_by_offset(rowsource, offset);
+      rasqal_log_error_simple(context->world, RAPTOR_LOG_LEVEL_ERROR, NULL,
+                              "SRJ parse error: Duplicate variable '%s' in row %d",
+                              variable->name, context->current_row_index + 1);
+      goto failed;
+    }
     row->values[offset] = binding->value;
     binding->value = NULL;
     rasqal_srj_pop_binding(context);

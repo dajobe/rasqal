@@ -34,6 +34,7 @@ typedef enum {
   SELF_GRAPH_QUERY, /* g1.ttl and g2.ttl named by their own IRIs */
   REVERSED_SELF_GRAPH_QUERY, /* same graphs in reverse order */
   DEFAULT_AND_NAMED_QUERY, /* test data plus graph-a.ttl as :graph */
+  WRITTEN_QUERY, /* execute the query after writing and reparsing it */
   FILE_QUERY
 } regression_kind;
 
@@ -43,9 +44,12 @@ typedef struct {
   const char* data;
   const char* query;
   const char* expected;
+  /* WRITTEN_QUERY: VALUES blocks as <variables>x<rows>; in order with
+   * "trailing " before the one that follows the WHERE clause */
+  const char* values;
 } regression_test;
 
-#define TEST_END { NULL, INLINE_QUERY, NULL, NULL, NULL }
+#define TEST_END { NULL, INLINE_QUERY, NULL, NULL, NULL, NULL }
 
 /* Exercise both projection paths against the same exact TSV, including
  * the header when no solutions are returned. */
@@ -107,5 +111,6 @@ extern const regression_test tests_100_style_warnings[];
 extern const regression_test tests_103[];
 extern const regression_test tests_104[];
 extern const regression_test tests_107[];
+extern const regression_test tests_116[];
 
 #endif

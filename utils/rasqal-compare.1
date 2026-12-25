@@ -123,6 +123,17 @@ For variable bindings and boolean results:
 SPARQL XML Query Results (default)
 .IP "srj"
 SPARQL JSON Query Results (when built with YAJL)
+.br
+The reader accepts the legacy \fBtyped-literal\fR type as a \fBliteral\fR
+with a \fBdatatype\fR. A supplied \fBdatatype\fR must be non-empty for
+either spelling. A legacy term with \fBxml:lang\fR is an error. URI and
+blank node term values must also be non-empty.
+Unknown members and their values are ignored in the root, \fBhead\fR and
+\fBresults\fR objects. The reader supports \fBlink\fR in \fBhead\fR and the
+legacy \fBdistinct\fR and \fBordered\fR flags in \fBresults\fR.
+Unknown term members and types, bindings absent from \fBhead.vars\fR,
+malformed JSON and documents with both \fBresults\fR and \fBboolean\fR
+are errors. An ASK result cannot contain \fBhead.vars\fR.
 .IP "csv"
 Comma Separated Values (CSV)
 

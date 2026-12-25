@@ -246,6 +246,24 @@ rasqal-compare -q QUERY_FILE -e EXPECTED_FILE -d DATA_FILE
                 </listitem>
             </itemizedlist>
 
+            <para>The SPARQL JSON reader accepts the legacy
+            <literal>typed-literal</literal> type as a <literal>literal</literal>
+            with a <literal>datatype</literal>. A supplied <literal>datatype</literal>
+            must be non-empty for either spelling. A legacy term with
+            <literal>xml:lang</literal> is an error. URI and blank node term
+            values must also be non-empty.</para>
+
+            <para>The reader ignores unknown members and their values in the
+            root, <literal>head</literal> and <literal>results</literal> objects.
+            It supports <literal>link</literal> in <literal>head</literal> and
+            the legacy <literal>distinct</literal> and <literal>ordered</literal>
+            flags in <literal>results</literal>. Unknown members or types in
+            RDF term objects and binding names absent from
+            <literal>head.vars</literal> are errors. Malformed JSON and a
+            document containing both <literal>results</literal> and
+            <literal>boolean</literal> are also errors. An ASK result cannot
+            contain <literal>head.vars</literal>.</para>
+
         </section>
 
         <section id="rasqal-compare-graph-formats">

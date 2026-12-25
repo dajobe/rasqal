@@ -2332,6 +2332,223 @@ test_empty_bindings(rasqal_world* world, const char* uri, const char* text)
 
 
 #ifdef RASQAL_RESULT_FORMAT_SRJ
+typedef struct {
+  int errors;
+  char first_error[256];
+} test_srj_log;
+
+
+static void
+test_srj_log_handler(void* user_data, raptor_log_message* message)
+{
+  test_srj_log* log = (test_srj_log*)user_data;
+
+  if(message->level == RAPTOR_LOG_LEVEL_ERROR ||
+     message->level == RAPTOR_LOG_LEVEL_FATAL) {
+    if(!log->errors)
+      raptor_snprintf(log->first_error, sizeof(log->first_error), "%s", message->text);
+    log->errors++;
+  }
+}
+
+
+static int
+test_srj_rejection(rasqal_world* world, raptor_uri* base,
+                   rasqal_query_results_type type, const char* text,
+                   const char* expected_error)
+{
+  raptor_log_handler previous_handler = world->log_handler;
+  void* previous_data = world->log_handler_user_data;
+  test_srj_log log = { 0, { 0 } };
+  rasqal_query_results* results;
+  int accepted;
+
+  rasqal_world_set_log_handler(world, &log, test_srj_log_handler);
+  results = rasqal_new_query_results_from_string(world, type, base, text, 0);
+  accepted = results != NULL;
+  if(results)
+    rasqal_free_query_results(results);
+  rasqal_world_set_log_handler(world, previous_data, previous_handler);
+
+  if(!accepted && log.errors == 1 && !strcmp(log.first_error, expected_error))
+    return 0;
+  fprintf(stderr, "SRJ rejection for %s: accepted=%d, errors=%d, first error='%s'\n",
+          text, accepted, log.errors, log.first_error);
+  return 1;
+}
+
+
+static int
+test_srj_rejections(rasqal_world* world, raptor_uri* base)
+{
+  static const struct {
+    const char* term;
+    const char* error;
+  } cases[] = {
+    { "\"type\":\"uri\",\"value\":\"\"", "Empty term member 'value'" },
+    { "\"type\":\"bnode\",\"value\":\"\"", "Empty term member 'value'" },
+    { "\"type\":\"literal\",\"value\":\"42\",\"datatype\":\"\"",
+      "Empty term member 'datatype'" },
+    { "\"type\":\"typed-literal\",\"value\":\"42\"",
+      "Term type 'typed-literal' requires a non-empty 'datatype'" },
+    { "\"type\":\"typed-literal\",\"value\":\"42\",\"datatype\":\"\"",
+      "Term type 'typed-literal' requires a non-empty 'datatype'" },
+    { "\"type\":\"typed-literal\",\"value\":\"42\",\"xml:lang\":\"en\"",
+      "Term type 'typed-literal' forbids 'xml:lang'" },
+    { "\"type\":\"typed-literal\",\"value\":\"42\",\"xml:lang\":\"en\",\"datatype\":\"urn:custom\"",
+      "Term type 'typed-literal' forbids 'xml:lang'" },
+    { "\"type\":\"literal\",\"value\":\"42\",\"direction\":\"rtl\"",
+      "Unknown term member 'direction'" },
+    { "\"type\":\"literal\",\"value\":\"42\",\"extra\":{\"nested\":[null]}",
+      "Unknown term member 'extra'" },
+    { "\"type\":\"triple\",\"value\":\"42\"", "Unknown term type 'triple'" },
+    { "\"type\":\"literal\",\"value\":null", "Unexpected value for 'value'" }
+  };
+  const char* ask = "{\"head\":{\"vars\":[\"v\"]},\"boolean\":true}";
+  const char* ask_error = "SRJ parse error: ASK results cannot contain 'head.vars'";
+  char text[256];
+  char error[160];
+  size_t i;
+  int has_extension;
+  int failed = 0;
+
+  for(i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    raptor_snprintf(error, sizeof(error), "SRJ parse error: %s for variable 'v' in row 1",
+                    cases[i].error);
+    for(has_extension = 0; has_extension < 2; has_extension++) {
+      raptor_snprintf(text, sizeof(text),
+                      "{%s\"head\":{\"vars\":[\"v\"]},\"results\":{\"bindings\":[{\"v\":{%s}}]}}",
+                      has_extension ? "\"extension\":0," : "", cases[i].term);
+      failed |= test_srj_rejection(world, base, RASQAL_QUERY_RESULTS_BINDINGS, text, error);
+    }
+  }
+  failed |= test_srj_rejection(world, base, RASQAL_QUERY_RESULTS_BINDINGS, ask, ask_error);
+  failed |= test_srj_rejection(world, base, RASQAL_QUERY_RESULTS_BOOLEAN, ask, ask_error);
+  return failed;
+}
+
+
+static int
+test_srj_extension_bindings(rasqal_world* world, raptor_uri* base)
+{
+  static const char* extensions[] = {
+    "\"ignored\":false,", "\"ignored\":{\"bindings\":[null,{\"type\":\"uri\"}]},"
+  };
+  static const struct {
+    const char* name;
+    rasqal_literal_type type;
+    const char* value;
+    const char* language;
+    const char* datatype;
+  } expected[] = {
+    { "plain", RASQAL_LITERAL_STRING, "", NULL, NULL },
+    { "lang", RASQAL_LITERAL_STRING, "bonjour", "fr", NULL },
+    { "number", RASQAL_LITERAL_STRING, "42", NULL, "http://www.w3.org/2001/XMLSchema#integer" },
+    { "custom", RASQAL_LITERAL_STRING, "custom value", NULL, "urn:custom" },
+    { "uri", RASQAL_LITERAL_URI, "urn:resource", NULL, NULL },
+    { "blank", RASQAL_LITERAL_BLANK, "node", NULL, NULL }
+  };
+  const char* binding =
+    "{"
+    "\"plain\":{\"type\":\"literal\",\"value\":\"\"},"
+    "\"lang\":{\"type\":\"literal\",\"value\":\"bonjour\",\"xml:lang\":\"fr\"},"
+    "\"number\":{\"type\":\"literal\",\"value\":\"42\","
+    "\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"},"
+    "\"custom\":{\"type\":\"literal\",\"value\":\"custom value\",\"datatype\":\"urn:custom\"},"
+    "\"uri\":{\"type\":\"uri\",\"value\":\"urn:resource\"},"
+    "\"blank\":{\"type\":\"bnode\",\"value\":\"node\"}}";
+  int scope;
+  size_t i;
+
+  for(scope = 0; scope < 3; scope++) {
+    for(i = 0; i < sizeof(extensions) / sizeof(extensions[0]); i++) {
+      const char* extension = extensions[i];
+      rasqal_query_results* results;
+      char text[768];
+      size_t column;
+      int failed;
+
+      raptor_snprintf(text, sizeof(text),
+                      "{%s\"head\":{%s\"vars\":[\"plain\",\"lang\",\"number\",\"custom\",\"uri\",\"blank\"]},"
+                      "\"results\":{%s\"bindings\":[%s]}}",
+                      scope == 0 ? extension : "", scope == 1 ? extension : "",
+                      scope == 2 ? extension : "", binding);
+      results = rasqal_new_query_results_from_string(world,
+          RASQAL_QUERY_RESULTS_BINDINGS, base, text, 0);
+      if(!results)
+        return 1;
+      failed = rasqal_query_results_finished(results) ||
+               rasqal_query_results_get_bindings_count(results) !=
+                 (int)(sizeof(expected) / sizeof(expected[0]));
+      for(column = 0; !failed && column < sizeof(expected) / sizeof(expected[0]); column++) {
+        const char* name = (const char*)rasqal_query_results_get_binding_name(
+            results, (int)column);
+        rasqal_literal* term = rasqal_query_results_get_binding_value(results, (int)column);
+        const char* value = term ? (const char*)rasqal_literal_as_string(term) : NULL;
+        const char* language = rasqal_literal_get_language(term);
+        raptor_uri* datatype_uri = term ? rasqal_literal_datatype(term) : NULL;
+        const char* datatype = datatype_uri ?
+          (const char*)raptor_uri_as_string(datatype_uri) : NULL;
+
+        failed = !name || strcmp(name, expected[column].name) || !value ||
+                 strcmp(value, expected[column].value) ||
+                 rasqal_literal_get_rdf_term_type(term) != expected[column].type;
+        if(expected[column].language)
+          failed |= !language || strcmp(language, expected[column].language);
+        else
+          failed |= language != NULL;
+        if(expected[column].datatype)
+          failed |= !datatype || strcmp(datatype, expected[column].datatype);
+        else
+          failed |= datatype != NULL;
+        if(failed)
+          fprintf(stderr, "SRJ extension in scope %d changed binding '%s'\n",
+                  scope, expected[column].name);
+      }
+      failed |= !rasqal_query_results_next(results);
+      rasqal_free_query_results(results);
+      if(failed)
+        return 1;
+    }
+  }
+  return 0;
+}
+
+
+static int
+test_srj_typed_literals(rasqal_world* world, raptor_uri* base)
+{
+  const char* datatype = "http://www.w3.org/2001/XMLSchema#integer";
+  const char* text =
+    "{\"head\":{\"vars\":[\"v\",\"legacy\"]},\"results\":{\"bindings\":[{"
+    "\"v\":{\"type\":\"literal\",\"datatype\":"
+    "\"http://www.w3.org/2001/XMLSchema#integer\",\"value\":\"42\"},"
+    "\"legacy\":{\"value\":\"42\",\"datatype\":"
+    "\"http://www.w3.org/2001/XMLSchema#integer\",\"type\":\"typed-literal\"}}]}}";
+  rasqal_query_results* results = rasqal_new_query_results_from_string(world,
+      RASQAL_QUERY_RESULTS_BINDINGS, base, text, 0);
+  rasqal_literal* literal;
+  rasqal_literal* legacy;
+  raptor_uri* uri;
+  int failed;
+
+  failed = !results || rasqal_query_results_finished(results);
+  if(!failed) {
+    literal = rasqal_query_results_get_binding_value(results, 0);
+    legacy = rasqal_query_results_get_binding_value(results, 1);
+    uri = legacy ? rasqal_literal_datatype(legacy) : NULL;
+    failed = !literal || !legacy || !uri ||
+             strcmp((const char*)raptor_uri_as_string(uri), datatype) ||
+             strcmp((const char*)rasqal_literal_as_string(legacy), "42") ||
+             !rasqal_literal_same_term(literal, legacy) ||
+             !rasqal_query_results_next(results);
+  }
+  if(results)
+    rasqal_free_query_results(results);
+  return failed;
+}
+
+
 static int
 test_srj_results(rasqal_world* world)
 {
@@ -2369,6 +2586,9 @@ test_srj_results(rasqal_world* world)
   if(!base)
     return 1;
   failed = test_empty_bindings(world, uri, empty);
+  failed |= test_srj_typed_literals(world, base);
+  failed |= test_srj_extension_bindings(world, base);
+  failed |= test_srj_rejections(world, base);
   for(i = 0; i < 2; i++) {
     results = rasqal_new_query_results_from_string(world,
         RASQAL_QUERY_RESULTS_BINDINGS, base, full[i], 0);
