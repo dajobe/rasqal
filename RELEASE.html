@@ -72,6 +72,7 @@
 <li><a href="https://github.com/dajobe/rasqal/issues/134">134</a>: SPARQL writer changes digit-only xsd:decimal literals outside the int range to integers</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/136">136</a>: DELETE WHERE accepts nested GRAPH blocks and extra groups outside the quad pattern grammar</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/137">137</a>: SPARQL IRI lexer accepts malformed Unicode escapes and silently changes the IRI</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/140">140</a>: REPLACE with the i flag returns unbound in PCRE1 builds</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/141">141</a>: Variable use warnings ignore variable scope: false and missing warnings</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/142">142</a>: HTML results make a link from any IRI, including javascript:</li>
 </ul>
@@ -226,6 +227,10 @@ between -1 and 1.</p>
 
 <p>Fixed <code>CONCAT()</code> of computed values returning corrupt or
 empty text.  Fixes <a href="https://github.com/dajobe/rasqal/issues/46">Issue #46</a></p>
+
+<p>Fixed <code>REPLACE()</code> with the <code>i</code> flag, which
+returned no value when built with the original PCRE library.  Builds with
+PCRE2 were not affected.  Fixes <a href="https://github.com/dajobe/rasqal/issues/140">Issue #140</a></p>
 
 <p>Fixed the minutes of timezones when formatting dates and times.</p>
 
