@@ -3109,37 +3109,111 @@ test_iri_round_trips(rasqal_world* world)
 }
 
 
+/* Append each warning about variable use to a string */
 static void
-count_unused_warnings(void* user_data, raptor_log_message* message)
+collect_variable_warnings(void* user_data, raptor_log_message* message)
 {
-  int* counts = (int*)user_data;
+  char* text = (char*)user_data;
+  size_t len = strlen(text);
+  char name[16];
+  const char* type;
 
-  if(message->level == RAPTOR_LOG_LEVEL_WARN) {
-    counts[0]++;
-    if(strstr(message->text, "Variable unused was bound but is unused"))
-      counts[1]++;
-  }
+  if(message->level != RAPTOR_LOG_LEVEL_WARN ||
+     sscanf(message->text, "Variable %15s", name) != 1)
+    return;
+  if(strstr(message->text, "was bound but is unused"))
+    type = "unused";
+  else if(strstr(message->text, "is never bound"))
+    type = "unbound";
+  else
+    type = "other";
+  snprintf(text + len, 256 - len, "%s:%s ", name, type);
 }
 
 
 static int
-test_having_variable_usage(rasqal_world* world)
+test_variable_use_warnings(rasqal_world* world)
 {
-  static const unsigned char text[] =
-    "PREFIX : <http://example.org/> "
-    "SELECT ?w { ?z :q ?w ; :p ?unused ; :key ?key } "
-    "GROUP BY ?w ?key HAVING (COUNT(?z) = 1)";
-  rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
-  int counts[2] = { 0, 0 };
-  int rc;
+#define P "PREFIX : <http://example.org/> "
+  static const struct {
+    const char* query;
+    const char* warnings;
+  } tests[] = {
+    /* Used by the results */
+    { "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }", "" },
+    { "CONSTRUCT { ?s :n ?t } WHERE { ?s :p ?o BIND(STR(?o) AS ?t) }", "" },
+    { "DESCRIBE ?s WHERE { ?s :p :o }", "" },
+    { "DESCRIBE * WHERE { ?s :p ?o }", "" },
+    { "ASK { ?s :p ?o }", "" },
+    { "SELECT * { ?s :p ?o }", "" },
+    { "SELECT (1 AS ?x) (?x + 1 AS ?y) {}", "" },
+    { "SELECT (STR(?s) AS ?x) { ?s :p :o }", "" },
+    { "SELECT (EXISTS { ?s :p :o } AS ?x) { ?s :q :o }", "" },
+    { "SELECT ?w (SUM(?z) AS ?x) { ?w :p ?z } GROUP BY ?w", "" },
+    { "SELECT (GROUP_CONCAT(?z; SEPARATOR=\",\") AS ?x) { ?z :p :o }", "" },
+    { "SELECT (COUNT(*) AS ?x) { ?s :p ?o }", "" },
+    { "SELECT ?w { ?w :p ?o } GROUP BY ?w HAVING (COUNT(*) > 1)", "" },
+    { "SELECT ?l { ?w :p :o } GROUP BY (STR(?w) AS ?l)", "" },
+    { "SELECT ?w { ?w :p ?o } ORDER BY ?o", "" },
+    /* Used to join or test */
+    { "SELECT ?n { ?s :p :o . ?s :name ?n }", "" },
+    { "SELECT ?n { ?n :p ?s , ?t . ?t ?s :o }", "" },
+    { "SELECT ?n { ?n :p ?s . ?s :q ?s }", "" },
+    { "SELECT ?n { ?s :p :o OPTIONAL { ?s :name ?n } }", "" },
+    { "SELECT ?n { ?s :name ?n MINUS { ?s :p :o } }", "" },
+    { "SELECT ?n { ?s :name ?n FILTER NOT EXISTS { ?s :p :o } }", "" },
+    { "SELECT ?n { GRAPH ?g { ?g :name ?n } }", "" },
+    { "SELECT ?n { VALUES ?s { :a } ?s :name ?n }", "" },
+    { "SELECT ?n { ?s :name ?n } VALUES ?s { :a }", "" },
+    { "SELECT ?n { ?s :name ?n { SELECT ?s { ?s :p :o } } }", "" },
+    { "SELECT ?n { ?s :name ?n { SELECT * { ?s :p :o } } }", "" },
+    { "SELECT ?n { [] :name ?n }", "" },
+    /* Not used */
+    { "SELECT ?w { ?z :q ?w ; :p ?u ; :key ?k } "
+      "GROUP BY ?w ?k HAVING (COUNT(?z) = 1)", "u:unused " },
+    { "SELECT ?s { ?s :p ?u }", "u:unused " },
+    { "SELECT ?s { ?s :p :o BIND(1 AS ?u) }", "u:unused " },
+    { "SELECT ?s { GRAPH ?u { ?s :p :o } }", "u:unused " },
+    { "SELECT ?s { ?s :p :o VALUES ?u { 1 } }", "u:unused " },
+    { "SELECT (STR(?s) AS ?x) { ?s :p ?u }", "u:unused " },
+    { "SELECT (COUNT(?s) AS ?x) { ?s :p ?u }", "u:unused " },
+    { "CONSTRUCT { ?s :n :o } WHERE { ?s :p ?u }", "u:unused " },
+    { "DESCRIBE ?s WHERE { ?s :p ?u }", "u:unused " },
+    { "SELECT ?s { ?s :p :o { SELECT ?u { ?u :q ?v . ?v :r :o } } }",
+      "u:unused " },
+    /* The sub-SELECT has its own ?u */
+    { "SELECT ?s { ?s :p ?u { SELECT ?s { ?s :q ?u . ?u :r :o } } }",
+      "u:unused " },
+    /* Not bound */
+    { "SELECT ?n { :s :p :o }", "n:unbound " },
+    { "SELECT ?n (1 AS ?x) {}", "n:unbound " },
+    { "SELECT ?n (COUNT(?s) AS ?x) { ?s :p :o } GROUP BY ?n", "n:unbound " },
+    { NULL, NULL }
+  };
+  int failures = 0;
+  int i;
 
-  if(!query)
-    return 1;
-  rasqal_world_set_log_handler(world, counts, count_unused_warnings);
-  rc = rasqal_query_prepare(query, text, NULL);
-  rasqal_world_set_log_handler(world, NULL, NULL);
-  rasqal_free_query(query);
-  return rc || counts[0] != 1 || counts[1] != 1;
+  for(i = 0; tests[i].query; i++) {
+    rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+    unsigned char text[256];
+    char warnings[256] = "";
+    int rc;
+
+    if(!query)
+      return 1;
+    snprintf((char*)text, sizeof(text), P "%s", tests[i].query);
+    rasqal_world_set_log_handler(world, warnings, collect_variable_warnings);
+    rc = rasqal_query_prepare(query, text, NULL);
+    rasqal_world_set_log_handler(world, NULL, NULL);
+    rasqal_free_query(query);
+    if(rc || strcmp(warnings, tests[i].warnings)) {
+      fprintf(stderr, "Query %s returned %d with warnings '%s', expected '%s'\n",
+              tests[i].query, rc, warnings, tests[i].warnings);
+      failures++;
+    }
+  }
+#undef P
+  return failures;
 }
 
 
@@ -3558,8 +3632,8 @@ main(int argc, char **argv) {
     return(1);
   }
 
-  if(test_having_variable_usage(world)) {
-    fprintf(stderr, "%s: HAVING variable usage test failed\n", program);
+  if(test_variable_use_warnings(world)) {
+    fprintf(stderr, "%s: Variable use warnings test failed\n", program);
     rc = 1;
     goto tidy;
   }
