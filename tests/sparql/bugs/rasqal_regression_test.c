@@ -54,11 +54,14 @@ static const struct {
    * unused-variable diagnostics. Keep its original warning level. */
   { "36", fixtures_36, 0 },
   { "40", fixtures_40, 100 },
-  { "38", tests_38, 100 },
+  /* Queries use names that are private to a subquery, and so unbound. */
+  { "38", tests_38, 0 },
   /* Top-level projection expressions trigger unused-variable warnings. */
   { "38", tests_38_aliases, 0 },
   { "48", tests_48, 100 },
-  { "49", tests_49, 100 },
+  /* Subqueries bind private names without using them, which gives style
+   * warnings.  Other warnings are still failures. */
+  { "49", tests_49, 10 },
   { "50", tests_50, 100 },
   { "51", tests_51, 100 },
   { "52", tests_52, 100 },
@@ -100,7 +103,8 @@ static const struct {
   { "100", tests_100_style_warnings, 0 },
   { "103", tests_103, 0 },
   { "104", tests_104, 0 },
-  { "107", tests_107, 100 },
+  /* One subquery selects a variable that it leaves unbound. */
+  { "107", tests_107, 0 },
   { "116", tests_116, 0 },
   { "119", tests_119, 0 },
   { "122", tests_122, 0 },

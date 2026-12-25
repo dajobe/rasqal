@@ -3132,9 +3132,34 @@ collect_variable_warnings(void* user_data, raptor_log_message* message)
 
 
 static int
+check_variable_use_warnings(rasqal_world* world, const char* language,
+                            const char* text, const char* expected)
+{
+  rasqal_query* query = rasqal_new_query(world, language, NULL);
+  unsigned char full_text[256];
+  char warnings[256] = "";
+  int rc;
+
+  if(!query)
+    return 1;
+  snprintf((char*)full_text, sizeof(full_text),
+           "PREFIX : <http://example.org/> %s", text);
+  rasqal_world_set_log_handler(world, warnings, collect_variable_warnings);
+  rc = rasqal_query_prepare(query, full_text, NULL);
+  rasqal_world_set_log_handler(world, NULL, NULL);
+  rasqal_free_query(query);
+  if(rc || strcmp(warnings, expected)) {
+    fprintf(stderr, "Query %s returned %d with warnings '%s', expected '%s'\n",
+            text, rc, warnings, expected);
+    return 1;
+  }
+  return 0;
+}
+
+
+static int
 test_variable_use_warnings(rasqal_world* world)
 {
-#define P "PREFIX : <http://example.org/> "
   static const struct {
     const char* query;
     const char* warnings;
@@ -3188,31 +3213,89 @@ test_variable_use_warnings(rasqal_world* world)
     { "SELECT ?n { :s :p :o }", "n:unbound " },
     { "SELECT ?n (1 AS ?x) {}", "n:unbound " },
     { "SELECT ?n (COUNT(?s) AS ?x) { ?s :p :o } GROUP BY ?n", "n:unbound " },
+    { "SELECT (?n AS ?x) {}", "n:unbound " },
+    { "SELECT ?n (STR(?n) AS ?x) {}", "n:unbound " },
+    { "SELECT (EXISTS { ?n :p :o } AS ?x) {}", "" },
+    { "CONSTRUCT { ?s :n ?n } WHERE { ?s :p :o }", "n:unbound " },
+    { "CONSTRUCT { ?s :n [] } WHERE { ?s :p :o }", "" },
+    { "DESCRIBE ?n WHERE { :s :p :o }", "n:unbound " },
+    /* MINUS and EXISTS give no bindings to the pattern outside */
+    { "SELECT ?n { VALUES ?x { 1 } MINUS { VALUES (?n ?x) { (2 2) } } }",
+      "n:unbound " },
+    { "SELECT ?n { ?s :p :o FILTER EXISTS { ?s :q ?n } }", "n:unbound " },
+    { "SELECT ?s { ?s :p :o MINUS { ?s :q ?u } }", "" },
+    /* The alternatives of a UNION do not join with each other */
+    { "SELECT ?x { { ?x :p ?u } UNION { ?x :q ?u } }", "u:unused " },
+    { "SELECT ?x { { ?x :p ?n } UNION { ?x :q ?n } ?n :r :o }", "" },
+    { "SELECT ?x { ?n :r :o { ?x :p ?n } UNION { ?x :q :o } }", "" },
+    { "SELECT ?x { { ?x :p ?n } UNION { ?x :q ?n . ?n :r :o } }", "" },
+    { "SELECT ?x { { { ?x :p ?u } UNION { ?x :q ?u } } UNION "
+      "{ ?x :r ?u } }", "u:unused " },
+    { "SELECT ?x ?n { { ?x :p ?n } UNION { ?x :q :o } }", "" },
+    /* Each sub-SELECT is checked by itself */
+    { "SELECT ?s { { SELECT ?s { ?s :p :o BIND(1 AS ?u) } } }", "u:unused " },
+    { "SELECT ?s { ?s :p :o { SELECT ?n {} } }", "n:unbound " },
+    { "SELECT ?s { { SELECT ?s (?n AS ?s2) { ?s :p :o } } ?s2 :q :o }",
+      "n:unbound " },
+    { "SELECT ?s { { SELECT DISTINCT ?s ?n { ?s :p ?n } } }", "" },
+    { "SELECT ?s { { SELECT REDUCED ?s ?n { ?s :p ?n } } }", "" },
+    { "SELECT ?s { { SELECT ?s (1 AS ?u) { ?s :p :o } } }", "u:unused " },
+    { "SELECT ?s { ?s :p ?x { SELECT (?y AS ?x) { :s :p ?y } } }", "" },
+    { "SELECT ?s { { SELECT * { ?s :p ?n . ?n :q :o } } }", "" },
+    { "SELECT ?s { { SELECT * { ?s :p ?u } } }", "u:unused " },
+    { "SELECT ?s { { SELECT ?s { ?s :p ?n } ORDER BY ?n } }", "" },
+    { "SELECT ?s { { SELECT ?s { ?s :p :o } VALUES ?u { 1 } } }",
+      "u:unused " },
+    { "SELECT * { { SELECT ?s { ?s :p ?u } } }", "u:unused " },
+    { "ASK { { SELECT ?s { ?s :p ?u } } }", "u:unused " },
+    /* COUNT(*) uses only the variables of its own SELECT */
+    { "SELECT ?s { ?s :p ?u { SELECT * {} HAVING (COUNT(*) > 0) } }",
+      "u:unused " },
+    { "SELECT ?x { { SELECT (COUNT(*) AS ?x) { ?s :p ?n } } }", "" },
     { NULL, NULL }
+  };
+  static const struct {
+    const char* query;
+    int level;
+    const char* warnings;
+  } update_tests[] = {
+    { "INSERT { ?s :p ?n } WHERE { ?s :q :o }",
+      RASQAL_WARNING_LEVEL_DEFAULT, "n:unbound " },
+    { "DELETE { ?s :p ?n } WHERE { ?s :q :o }",
+      RASQAL_WARNING_LEVEL_DEFAULT, "n:unbound " },
+    { "INSERT { GRAPH ?n { ?s :p :o } } WHERE { ?s :q :o }",
+      RASQAL_WARNING_LEVEL_DEFAULT, "n:unbound " },
+    { "INSERT { :s :p :o } WHERE { ?s :q :o } ; "
+      "INSERT { ?s :p :o } WHERE { :s :q :o }",
+      RASQAL_WARNING_LEVEL_DEFAULT, "s:unbound " },
+    { "INSERT { GRAPH ?g { ?s :p [] } } WHERE { GRAPH ?g { ?s :q :o } }",
+      RASQAL_WARNING_LEVEL_MAX, "" },
+    { "DELETE { ?s :p ?o } INSERT { ?s :q ?o } WHERE { ?s :p ?o }",
+      RASQAL_WARNING_LEVEL_MAX, "" },
+    { "DELETE WHERE { ?s :p ?o }", RASQAL_WARNING_LEVEL_MAX, "" },
+    { "INSERT DATA { :s :p :o }", RASQAL_WARNING_LEVEL_MAX, "" },
+    { "INSERT { ?s :p :o } WHERE { ?s :q ?u }",
+      RASQAL_WARNING_LEVEL_DEFAULT, "" },
+    { "INSERT { ?s :p :o } WHERE { ?s :q ?u }",
+      RASQAL_WARNING_LEVEL_MAX, "u:unused " },
+    { NULL, 0, NULL }
   };
   int failures = 0;
   int i;
 
-  for(i = 0; tests[i].query; i++) {
-    rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
-    unsigned char text[256];
-    char warnings[256] = "";
-    int rc;
+  for(i = 0; tests[i].query; i++)
+    failures += check_variable_use_warnings(world, "sparql", tests[i].query,
+                                            tests[i].warnings);
 
-    if(!query)
-      return 1;
-    snprintf((char*)text, sizeof(text), P "%s", tests[i].query);
-    rasqal_world_set_log_handler(world, warnings, collect_variable_warnings);
-    rc = rasqal_query_prepare(query, text, NULL);
-    rasqal_world_set_log_handler(world, NULL, NULL);
-    rasqal_free_query(query);
-    if(rc || strcmp(warnings, tests[i].warnings)) {
-      fprintf(stderr, "Query %s returned %d with warnings '%s', expected '%s'\n",
-              tests[i].query, rc, warnings, tests[i].warnings);
-      failures++;
-    }
+  for(i = 0; update_tests[i].query; i++) {
+    rasqal_world_set_warning_level(world,
+      RASQAL_GOOD_CAST(unsigned int, update_tests[i].level));
+    failures += check_variable_use_warnings(world, "sparql11-update",
+                                            update_tests[i].query,
+                                            update_tests[i].warnings);
   }
-#undef P
+  rasqal_world_set_warning_level(world, RASQAL_WARNING_LEVEL_DEFAULT);
+
   return failures;
 }
 
