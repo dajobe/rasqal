@@ -600,6 +600,9 @@ struct rasqal_graph_pattern_s {
   /* Set on the group of an OPTIONAL while preparing a query */
   unsigned int is_optional_body : 1;
 
+  /* Set on a SERVICE once a local file IRI in its query was reported */
+  unsigned int file_uri_reported : 1;
+
   /* Memory management flag - marks patterns that free their triples sequence */
   unsigned int frees_triples : 1;
 
@@ -1553,6 +1556,7 @@ typedef enum {
   RASQAL_WARNING_LEVEL_MISSING_SUPPORT      = RASQAL_WARNING_LEVEL_MAYBE_ERROR,
   RASQAL_WARNING_LEVEL_BAD_TRIPLE           = RASQAL_WARNING_LEVEL_MAYBE_ERROR,
   RASQAL_WARNING_LEVEL_SELECTED_NEVER_BOUND = RASQAL_WARNING_LEVEL_MAYBE_ERROR,
+  RASQAL_WARNING_LEVEL_SERVICE_FILE_URI     = RASQAL_WARNING_LEVEL_MAYBE_ERROR,
 
   RASQAL_WARNING_LEVEL_UNUSED_SELECTED_VARIABLE = RASQAL_WARNING_LEVEL_STRICT_STYLE
 } rasqal_warning_level;
@@ -1863,7 +1867,7 @@ int rasqal_query_results_add_binding(rasqal_query_results* query_results, int va
 int rasqal_query_results_add_triple(rasqal_query_results* query_results, raptor_statement* triple);
 
 /* rasqal_query_write.c */
-int rasqal_query_write_sparql_20060406_graph_pattern(rasqal_graph_pattern* gp, raptor_iostream *iostr);
+int rasqal_query_write_sparql_20060406_graph_pattern(rasqal_graph_pattern* gp, raptor_iostream *iostr, raptor_uri** file_uri_p);
 int rasqal_query_write_sparql_20060406(raptor_iostream *iostr, rasqal_query* query, raptor_uri *base_uri);
 
 /* rasqal_result_formats.c */

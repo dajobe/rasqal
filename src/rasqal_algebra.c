@@ -1986,6 +1986,30 @@ rasqal_algebra_select_graph_pattern_to_algebra(rasqal_query* query,
 }
 
 
+static void
+rasqal_algebra_warn_service_file_uri(rasqal_query* query,
+                                     rasqal_graph_pattern* gp,
+                                     raptor_uri* file_uri)
+{
+  int is_variable = (gp->origin->type == RASQAL_LITERAL_VARIABLE);
+  const char* name;
+
+  if(is_variable)
+    name = (const char*)gp->origin->value.variable->name;
+  else
+    name = (const char*)raptor_uri_as_string(rasqal_literal_as_uri(gp->origin));
+
+  rasqal_log_warning_simple(query->world,
+                            RASQAL_WARNING_LEVEL_SERVICE_FILE_URI,
+                            &query->locator,
+                            "SERVICE %s%s%s query contains local file IRI <%s>; add a BASE to the query or use absolute IRIs",
+                            is_variable ? "?" : "<", name,
+                            is_variable ? "" : ">",
+                            raptor_uri_as_string(file_uri));
+  gp->file_uri_reported = 1;
+}
+
+
 /*
  * rasqal_algebra_service_get_uri:
  * @query: query object
@@ -2062,6 +2086,7 @@ rasqal_algebra_service_graph_pattern_to_algebra(rasqal_query* query,
 {
   rasqal_algebra_node* node = NULL;
   raptor_uri* service_uri = NULL;
+  raptor_uri* file_uri = NULL;
   raptor_sequence* data_graphs = NULL;
   rasqal_graph_pattern* inner_gp;
   char* string = NULL;
@@ -2081,8 +2106,18 @@ rasqal_algebra_service_graph_pattern_to_algebra(rasqal_query* query,
   if(!iostr)
     goto fail;
 
-  rasqal_query_write_sparql_20060406_graph_pattern(inner_gp, iostr);
+  /* A query is converted on each execution and the body of an EXISTS for
+   * each row, so report a local file URI only the first time.
+   */
+  rasqal_query_write_sparql_20060406_graph_pattern(inner_gp, iostr,
+                                                   gp->file_uri_reported ?
+                                                   NULL : &file_uri);
   raptor_free_iostream(iostr); iostr = NULL;
+
+  if(file_uri) {
+    rasqal_algebra_warn_service_file_uri(query, gp, file_uri);
+    raptor_free_uri(file_uri);
+  }
 
   RASQAL_DEBUG2("Formatted query string is '%s'", string);
 

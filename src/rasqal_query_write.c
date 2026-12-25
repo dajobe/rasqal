@@ -51,6 +51,8 @@ typedef struct
   raptor_uri* base_uri;
   raptor_namespace_stack *nstack;
   unsigned int indent;
+  /* where to store the first file: URI written, or NULL if not wanted */
+  raptor_uri** file_uri_p;
 } sparql_writer_context;
 
 static void rasqal_query_write_sparql_expression(sparql_writer_context *wc, raptor_iostream* iostr, rasqal_expression* e);
@@ -91,6 +93,10 @@ rasqal_query_write_sparql_uri(sparql_writer_context *wc,
    * not an XML name, such as one starting with a digit, is written in full.
    */
   string = raptor_uri_as_counted_string(uri, &len);
+  if(wc->file_uri_p && !*wc->file_uri_p && len >= 5 &&
+     !rasqal_strncasecmp((const char*)string, "file:", 5))
+    *wc->file_uri_p = raptor_uri_copy(uri);
+
   if(len && string[len - 1] == '.')
     qname = NULL;
   else
@@ -1307,24 +1313,33 @@ rasqal_query_write_sparql_projection(sparql_writer_context *wc,
  * rasqal_query_write_sparql_20060406_graph_pattern:
  * @gp: graph pattern
  * @iostr: iostream to write to
+ * @file_uri_p: pointer to store the first file: URI written (or NULL)
  *
  * INTERNAL - Write a graph pattern as a complete SELECT * query
  *
  * All URIs are written in absolute form, without BASE or PREFIX, so that
  * the query means the same wherever it is evaluated.
  *
+ * If @file_uri_p is given, it is set to a new reference to the first file:
+ * URI in the query, or to NULL if there is none.
+ *
  * Return value: non-0 on failure
  */
 int
 rasqal_query_write_sparql_20060406_graph_pattern(rasqal_graph_pattern* gp,
-                                                 raptor_iostream *iostr)
+                                                 raptor_iostream *iostr,
+                                                 raptor_uri** file_uri_p)
 {
   rasqal_world* world = gp->query->world;
   sparql_writer_context wc;
 
+  if(file_uri_p)
+    *file_uri_p = NULL;
+
   memset(&wc, '\0', sizeof(wc));
   wc.world = world;
   wc.query = gp->query;
+  wc.file_uri_p = file_uri_p;
   wc.base_uri = NULL;
   wc.type_uri = raptor_new_uri_for_rdf_concept(world->raptor_world_ptr,
                                                RASQAL_GOOD_CAST(const unsigned char*, "type"));

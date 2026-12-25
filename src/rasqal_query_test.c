@@ -2886,6 +2886,203 @@ test_execute_after_prepare_failure(rasqal_world* world)
 }
 
 
+typedef struct {
+  /* Text expected in a warning or NULL if there should be none */
+  const char* expected;
+  int count;
+  int matched;
+} file_iri_warnings;
+
+
+static void
+count_file_iri_warnings(void* user_data, raptor_log_message* message)
+{
+  file_iri_warnings* warnings = (file_iri_warnings*)user_data;
+
+  if(message->level == RAPTOR_LOG_LEVEL_WARN &&
+     strstr(message->text, "contains local file IRI")) {
+    warnings->count++;
+    if(warnings->expected && !strcmp(message->text, warnings->expected))
+      warnings->matched++;
+  }
+}
+
+
+/* Prepare a query that is a single SERVICE and return the text to send */
+static char*
+service_text_with_warnings(rasqal_world* world, const char* request,
+                           raptor_uri* document_uri,
+                           file_iri_warnings* warnings)
+{
+  rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+  rasqal_algebra_node* node = NULL;
+  char* text = NULL;
+
+  if(!query)
+    return NULL;
+  rasqal_world_set_log_handler(world, warnings, count_file_iri_warnings);
+  if(!rasqal_query_prepare(query, (const unsigned char*)request, document_uri))
+    node = rasqal_algebra_query_to_algebra(query);
+  rasqal_world_set_log_handler(world, NULL, NULL);
+
+  if(node && node->op == RASQAL_ALGEBRA_OPERATOR_SERVICE &&
+     node->query_string) {
+    size_t len = strlen((const char*)node->query_string);
+    text = (char*)rasqal_alloc_memory(len + 1);
+    if(text)
+      memcpy(text, node->query_string, len + 1);
+  }
+  if(node)
+    rasqal_free_algebra_node(node);
+  rasqal_free_query(query);
+  return text;
+}
+
+
+/* Count the warnings when a query is executed twice, without network use */
+static int
+count_warnings_executing_twice(rasqal_world* world, const char* request,
+                               raptor_uri* document_uri,
+                               file_iri_warnings* warnings)
+{
+  rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+  int rc = 1;
+  int i;
+
+  if(!query)
+    return 1;
+  rasqal_world_set_log_handler(world, warnings, count_file_iri_warnings);
+  if(rasqal_query_set_feature(query, RASQAL_FEATURE_NO_NET, 1) ||
+     rasqal_query_prepare(query, (const unsigned char*)request, document_uri))
+    goto tidy;
+  for(i = 0; i < 2; i++) {
+    rasqal_query_results* results = rasqal_query_execute(query);
+    if(!results)
+      goto tidy;
+    while(!rasqal_query_results_finished(results))
+      rasqal_query_results_next(results);
+    rasqal_free_query_results(results);
+  }
+  rc = 0;
+
+  tidy:
+  rasqal_world_set_log_handler(world, NULL, NULL);
+  rasqal_free_query(query);
+  return rc;
+}
+
+
+static int
+test_service_file_iri_warnings(rasqal_world* world)
+{
+#define TEST_ENDPOINT "http://localhost:1/sparql"
+#define TEST_SERVICE "SERVICE SILENT <" TEST_ENDPOINT "> "
+#define TEST_WARNING(iri) "SERVICE <" TEST_ENDPOINT "> query contains local " \
+    "file IRI <" iri ">; add a BASE to the query or use absolute IRIs"
+#define TEST_ALL_POSITIONS "SELECT * WHERE { " TEST_SERVICE "{ " \
+    "<s> <p> \"x\"^^<dt> FILTER(<fn>(1)) } }"
+  static const struct {
+    const char* request;
+    const char* expected;
+  } cases[] = {
+    /* Relative IRIs with no BASE, each position alone and then together */
+    { "SELECT * WHERE { " TEST_SERVICE "{ <s> ?p ?o } }",
+      TEST_WARNING("file:///local/s") },
+    { "SELECT * WHERE { " TEST_SERVICE "{ ?s <p> ?o } }",
+      TEST_WARNING("file:///local/p") },
+    { "SELECT * WHERE { " TEST_SERVICE "{ ?s ?p \"x\"^^<dt> } }",
+      TEST_WARNING("file:///local/dt") },
+    { "SELECT * WHERE { " TEST_SERVICE "{ ?s ?p ?o FILTER(<fn>(?o)) } }",
+      TEST_WARNING("file:///local/fn") },
+    { TEST_ALL_POSITIONS, TEST_WARNING("file:///local/s") },
+    /* Written in full, whatever the BASE and the case of the scheme */
+    { "BASE <http://example.org/> SELECT * WHERE { " TEST_SERVICE
+      "{ ?s <p> <file:///etc/x> } }", TEST_WARNING("file:///etc/x") },
+    { "SELECT * WHERE { " TEST_SERVICE "{ ?s ?p <FILE:///etc/x> } }",
+      TEST_WARNING("FILE:///etc/x") },
+    /* No local file IRI in the text that is sent */
+    { "BASE <http://example.org/> " TEST_ALL_POSITIONS, NULL },
+    { "PREFIX ex: <http://example.org/> SELECT * WHERE { " TEST_SERVICE
+      "{ ex:s <http://example.org/file:p> \"file:///x\"^^ex:dt } }", NULL },
+    { "SELECT * WHERE { " TEST_SERVICE "{ ?s <filesystem:/x> <files:/x> } }",
+      NULL }
+  };
+  static const struct {
+    const char* request;
+    int count;
+  } executed[] = {
+    { TEST_ALL_POSITIONS, 1 },
+    { "SELECT * WHERE { VALUES ?ep { <" TEST_ENDPOINT "> } "
+      "SERVICE SILENT ?ep { ?s <p> ?o } }", 1 },
+    { "SELECT * WHERE { VALUES ?s { 1 2 } FILTER NOT EXISTS { "
+      TEST_SERVICE "{ <s> <p> <o> } } }", 1 },
+    { "SELECT * WHERE { VALUES ?s { 1 2 } OPTIONAL { " TEST_SERVICE
+      "{ <s> <p> <o> } } { SELECT ?p WHERE { " TEST_SERVICE
+      "{ <s> ?p <o> } } } }", 2 },
+    { "SELECT * WHERE { <s> ?p <file:///local/o> " TEST_SERVICE
+      "{ ?s ?p <http://example.org/o> } }", 0 }
+  };
+  raptor_uri* document_uri;
+  size_t i;
+  int rc = 1;
+
+  document_uri = raptor_new_uri(rasqal_world_get_raptor(world),
+                                (const unsigned char*)"file:///local/q.rq");
+  if(!document_uri)
+    return 1;
+
+  for(i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    file_iri_warnings shown = { NULL, 0, 0 };
+    file_iri_warnings hidden = { NULL, 0, 0 };
+    char* text;
+    char* quiet_text;
+    int failed;
+
+    shown.expected = cases[i].expected;
+    text = service_text_with_warnings(world, cases[i].request, document_uri,
+                                      &shown);
+    rasqal_world_set_warning_level(world, 0);
+    quiet_text = service_text_with_warnings(world, cases[i].request,
+                                            document_uri, &hidden);
+    rasqal_world_set_warning_level(world, RASQAL_WARNING_LEVEL_DEFAULT);
+
+    failed = !text || !quiet_text || strcmp(text, quiet_text) ||
+             hidden.count || shown.count != (cases[i].expected ? 1 : 0) ||
+             shown.matched != shown.count;
+    if(text)
+      rasqal_free_memory(text);
+    if(quiet_text)
+      rasqal_free_memory(quiet_text);
+    if(failed) {
+      fprintf(stderr, "%d warnings, %d suppressed, for %s\n", shown.count,
+              hidden.count, cases[i].request);
+      goto tidy;
+    }
+  }
+
+  for(i = 0; i < sizeof(executed) / sizeof(executed[0]); i++) {
+    file_iri_warnings warnings = { NULL, 0, 0 };
+
+    if(count_warnings_executing_twice(world, executed[i].request, document_uri,
+                                      &warnings) ||
+       warnings.count != executed[i].count) {
+      fprintf(stderr, "%d warnings executing twice %s\n", warnings.count,
+              executed[i].request);
+      goto tidy;
+    }
+  }
+  rc = 0;
+
+  tidy:
+  raptor_free_uri(document_uri);
+  return rc;
+#undef TEST_ENDPOINT
+#undef TEST_SERVICE
+#undef TEST_WARNING
+#undef TEST_ALL_POSITIONS
+}
+
+
 int
 main(int argc, char **argv) {
   static const unsigned char modify[] =
@@ -2971,6 +3168,12 @@ main(int argc, char **argv) {
 
   if(test_iri_round_trips(world)) {
     fprintf(stderr, "%s: IRI round trip failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_service_file_iri_warnings(world)) {
+    fprintf(stderr, "%s: SERVICE file IRI warning test failed\n", program);
     rc = 1;
     goto tidy;
   }
