@@ -50,6 +50,9 @@ VALGRIND_ROQET = $(LIBTOOL) --mode=execute valgrind --quiet \
 
 check-service-valgrind:
 	@valgrind --version
+	$(MAKE) -C $(top_builddir)/src rasqal_service_alloc_test$(EXEEXT)
+	SERVICE_RESULTS_FILE="$(abs_top_srcdir)/src/service-results.srx" \
+	  $(VALGRIND_ROQET) $(abs_top_builddir)/src/rasqal_service_alloc_test$(EXEEXT)
 	ROQET_WRAPPER='$(VALGRIND_ROQET)' \
 	$(PYTHON3) $(srcdir)/test_service_protocol.py \
 	  $(abs_top_builddir)/utils/roqet -v \

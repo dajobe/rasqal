@@ -35,7 +35,8 @@ TESTS_ENVIRONMENT= \
   MULTI_VALUE_DATA_FILE=$(top_srcdir)/data/multi-value-test.nt \
   RDF_DATA_FILE=$(top_srcdir)/data/dc.rdf \
   NT_DATA_FILE=$(top_srcdir)/data/one.nt \
-  SPARQL_QUERY_FILE=$(top_srcdir)/tests/sparql/examples/ex11_1.rq
+  SPARQL_QUERY_FILE=$(top_srcdir)/tests/sparql/examples/ex11_1.rq \
+  SERVICE_RESULTS_FILE="$(abs_srcdir)/service-results.srx"
 
 TESTS=rasqal_algebra_test$(EXEEXT) \
 rasqal_bnode_test$(EXEEXT) \
@@ -62,6 +63,7 @@ rasqal_uuid_test$(EXEEXT) \
 rasqal_uuid_fail_test$(EXEEXT) \
 rasqal_xsd_datatypes_test$(EXEEXT) \
 rasqal_query_results_test$(EXEEXT) \
+rasqal_service_alloc_test$(EXEEXT) \
 rasqal_query_results_compare_test$(EXEEXT) \
 rasqal_query_results_compare_public_test$(EXEEXT) \
 rasqal_graph_isomorphism_test$(EXEEXT) \
@@ -204,6 +206,7 @@ endif
 
 
 EXTRA_DIST= \
+service-results.srx \
 sparql_lexer.l sparql_parser.y \
 rasqal-config.in \
 $(man_MANS) \
@@ -395,6 +398,12 @@ rasqal_xsd_datatypes_test_LDADD = librasqal.la
 rasqal_query_results_test_SOURCES = rasqal_query_results.c
 rasqal_query_results_test_CPPFLAGS = -DSTANDALONE
 rasqal_query_results_test_LDADD = librasqal.la
+
+rasqal_service_alloc_test_SOURCES = rasqal_service_alloc_test.c \
+rasqal_service.c rasqal_query_results.c rasqal_general.c
+rasqal_service_alloc_test_CPPFLAGS = -DRASQAL_SERVICE_ALLOC_TEST
+rasqal_service_alloc_test_LDFLAGS = -static
+rasqal_service_alloc_test_LDADD = librasqal.la
 
 # Tests query results compare internal (rasqal_internal.h) APIs
 rasqal_query_results_compare_test_SOURCES = rasqal_query_results_compare.c

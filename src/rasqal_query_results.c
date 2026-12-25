@@ -40,6 +40,15 @@
 #include "rasqal.h"
 #include "rasqal_internal.h"
 
+#ifdef RASQAL_SERVICE_ALLOC_TEST
+raptor_sequence* rasqal_result_sequence_new(raptor_data_free_handler,
+                                            raptor_data_print_handler);
+int rasqal_result_sequence_push(raptor_sequence*, rasqal_row*);
+#else
+#define rasqal_result_sequence_new raptor_new_sequence
+#define rasqal_result_sequence_push raptor_sequence_push
+#endif
+
 #if !defined(STANDALONE) || defined(RASQAL_INTERNAL_FUNCTIONS)
 static void
 rasqal_raptor_statement_free_handler(void* data)
@@ -1810,7 +1819,7 @@ rasqal_query_results_ensure_row_sequence(rasqal_query_results* results)
   if(results->results_sequence)
     return 0;
 
-  results->results_sequence = raptor_new_sequence(
+  results->results_sequence = rasqal_result_sequence_new(
       rasqal_row_free_handler,
       rasqal_row_print_handler);
   results->result_count = 0;
@@ -1839,7 +1848,7 @@ rasqal_query_results_add_row(rasqal_query_results* query_results,
 
   row->offset = raptor_sequence_size(query_results->results_sequence);
 
-  if(raptor_sequence_push(query_results->results_sequence, row))
+  if(rasqal_result_sequence_push(query_results->results_sequence, row))
     return 1;
   
   query_results->result_count++;
