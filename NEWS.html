@@ -9,12 +9,28 @@
 <h1>Rasqal RDF Query Library - News</h1>
 
 
-<h2 id="D2024-XX-XX-V0.9.34">2024-XX-XX Rasqal Version 0.9.34 Released</h2>
+<h2 id="D2026-XX-XX-V0.9.34">2026-XX-XX Rasqal Version 0.9.34 Released</h2>
 
 <p>
 Not yet released.<br />
-Added support for reading SPARQL Results JSON (SRJ) format.
+Added <code>EXISTS</code>, <code>NOT EXISTS</code> and execution of <code>MINUS</code><br />
+Added SPARQL Update <code>DELETE</code> with <code>INSERT</code> and <code>USING</code><br />
+Fixed wrong answers from <code>GROUP BY</code>, <code>HAVING</code>, aggregates, <code>VALUES</code>, subqueries, <code>OPTIONAL</code> and <code>GRAPH</code><br />
+Made joins much faster by indexing triples, and large queries faster to parse<br />
+<code>SERVICE</code> can use a variable endpoint, sends valid queries and obeys <code>noNet</code><br />
+Stricter: malformed Unicode escapes, disallowed IRI characters and incomplete queries are now errors<br />
+Added reading and writing of the SPARQL Results JSON (SRJ) format<br />
+Added an API and the <code>rasqal-compare</code> utility to compare query results<br />
+Removed the experimental LAQRS query language and the mKR results format<br />
+Now requires Raptor 2.0.15 or newer, and supports PCRE2<br />
+Fixed crashes and memory errors in the SPARQL parser and results readers<br />
+Made many other fixes and improvements, including fixing over 50 reported issues.
 </p>
+
+<p>See the <a href="RELEASE.html#rel0_9_34">Rasqal 0.9.34 Release Notes</a>
+for the full details of the changes, including those that may affect
+existing queries and programs.</p>
+
 
 <h2 id="D2014-12-15-V0.9.33">2014-12-15 Rasqal Version 0.9.33 Released</h2>
 
