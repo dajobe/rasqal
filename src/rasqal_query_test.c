@@ -1473,9 +1473,12 @@ test_query_round_trip(rasqal_world* world, const char* language,
 }
 
 
-/* Check the text sent for a query that is a single SERVICE pattern */
+/* Check the text sent for a query that is a single SERVICE pattern.  A body
+ * holding calls that the writer evaluates has another pattern when reparsed.
+ */
 static int
-check_service_query(rasqal_query* query, const char* expected)
+check_service_text(rasqal_query* query, const char* expected,
+                   int same_pattern)
 {
   rasqal_algebra_node* node = NULL;
   rasqal_graph_pattern* body;
@@ -1506,7 +1509,8 @@ check_service_query(rasqal_query* query, const char* expected)
   failed = !remote ||
            rasqal_query_prepare(remote, node->query_string, remote_base) ||
            strcmp((const char*)node->query_string, expected) ||
-           compare_graph_patterns(pattern, remote->query_graph_pattern);
+           (same_pattern &&
+            compare_graph_patterns(pattern, remote->query_graph_pattern));
   if(failed)
     fprintf(stderr, "Unexpected SERVICE query:\n%s", node->query_string);
 
@@ -1519,6 +1523,13 @@ check_service_query(rasqal_query* query, const char* expected)
     rasqal_free_algebra_node(node);
   rasqal_free_memory(pattern);
   return failed;
+}
+
+
+static int
+check_service_query(rasqal_query* query, const char* expected)
+{
+  return check_service_text(query, expected, 1);
 }
 
 
@@ -1996,27 +2007,31 @@ test_service_queries(rasqal_world* world)
   static const struct {
     const char* request;
     const char* expected;
+    int same_pattern;
   } cases[] = {
     {
       TEST_BASE TEST_SERVICE "{ <a> <p> ?o } }",
       "SELECT *\n"
       "WHERE {\n"
       "  <http://example.org/base/a> <http://example.org/base/p> ?o .\n"
-      "}\n"
+      "}\n",
+      1
     },
     {
       TEST_PREFIX TEST_SERVICE "{ ex:a ex:p ?o } }",
       "SELECT *\n"
       "WHERE {\n"
       "  <http://example.org/ns#a> <http://example.org/ns#p> ?o .\n"
-      "}\n"
+      "}\n",
+      1
     },
     {
       TEST_BASE "PREFIX ex: <ns#> " TEST_SERVICE "{ <a> ex:p ?o } }",
       "SELECT *\n"
       "WHERE {\n"
       "  <http://example.org/base/a> <http://example.org/base/ns#p> ?o .\n"
-      "}\n"
+      "}\n",
+      1
     },
     {
       /* No BASE: relative to the URI of the query document */
@@ -2024,7 +2039,8 @@ test_service_queries(rasqal_world* world)
       "SELECT *\n"
       "WHERE {\n"
       "  <http://example.org/dir/a> <http://example.org/dir/query.rq#p> ?o .\n"
-      "}\n"
+      "}\n",
+      1
     },
     {
       /* The XML namespace has no prefix in SPARQL unless it is declared */
@@ -2032,7 +2048,8 @@ test_service_queries(rasqal_world* world)
       "SELECT *\n"
       "WHERE {\n"
       "  ?s <http://www.w3.org/XML/1998/namespacelang> ?o .\n"
-      "}\n"
+      "}\n",
+      1
     },
     {
       /* IRIs outside triple subjects and predicates */
@@ -2061,7 +2078,8 @@ test_service_queries(rasqal_world* world)
       "  }\n"
       "  FILTER( ( ( <http://www.w3.org/2001/XMLSchema#integer>( ?o ) = 1 ) "
       "&& ( ?o != <http://example.org/base/x> ) ) )\n"
-      "}\n"
+      "}\n",
+      1
     },
     {
       /* The FILTER is the join condition of the OPTIONAL */
@@ -2074,7 +2092,45 @@ test_service_queries(rasqal_world* world)
       "    VALUES ?o { 1 }\n"
       "    FILTER( ( ?z = ?o ) )\n"
       "  }\n"
-      "}\n"
+      "}\n",
+      1
+    },
+    {
+      /* IRI() of a constant uses the base of this query, not the endpoint's.
+       * A string only known during execution has to be left alone.
+       */
+      TEST_BASE TEST_SERVICE "{ SELECT (IRI(\"foo\") AS ?u) "
+      "(URI(CONCAT(\"b\", \"ar\")) AS ?v) (IRI(?o) AS ?w) "
+      "(IRI(STRUUID()) AS ?x) (IRI(\"foo\"@en) AS ?y) "
+      "WHERE { ?s ?p ?o } "
+      "GROUP BY IRI(\"g\") (IRI(\"h\") AS ?h) ?o "
+      "HAVING (?h = URI(\"i\")) "
+      "ORDER BY IRI(\"j\") DESC(IRI(\"k\")) } }",
+      "SELECT *\n"
+      "WHERE {\n"
+      "  SELECT ( <http://example.org/base/foo> AS ?u ) "
+      "( <http://example.org/base/bar> AS ?v ) ( IRI( ?o ) AS ?w ) "
+      "( IRI( STRUUID(  ) ) AS ?x ) ( IRI( \"foo\"@en ) AS ?y )\n"
+      "  WHERE {\n"
+      "    ?s ?p ?o .\n"
+      "  }\n"
+      "  GROUP BY ( <http://example.org/base/g> ) "
+      "( <http://example.org/base/h> AS ?h ) ?o\n"
+      "  HAVING ( ?h = <http://example.org/base/i> )\n"
+      "  ORDER BY ASC( <http://example.org/base/j> ) "
+      "DESC( <http://example.org/base/k> )\n"
+      "}\n",
+      0
+    },
+    {
+      TEST_BASE TEST_SERVICE "{ SELECT (IRI(\"foo\") AS ?u) WHERE {} } }",
+      "SELECT *\n"
+      "WHERE {\n"
+      "  SELECT ( <http://example.org/base/foo> AS ?u )\n"
+      "  WHERE {\n"
+      "  }\n"
+      "}\n",
+      0
     }
   };
 #undef TEST_BASE
@@ -2095,7 +2151,7 @@ test_service_queries(rasqal_world* world)
     if(!query ||
        rasqal_query_prepare(query, (const unsigned char*)cases[i].request,
                             document_uri) ||
-       check_service_query(query, cases[i].expected)) {
+       check_service_text(query, cases[i].expected, cases[i].same_pattern)) {
       fprintf(stderr, "SERVICE query changed for %s\n", cases[i].request);
       failures++;
     }
@@ -2109,8 +2165,21 @@ test_service_queries(rasqal_world* world)
 
 /* Check IRIs in a whole query, which unlike a SERVICE body has PREFIXes */
 static int
-test_iri_round_trip(rasqal_world* world)
+test_iri_round_trips(rasqal_world* world)
 {
+  static const unsigned char constructors[] =
+    "BASE <http://example.org/base/> SELECT (IRI(\"a\") AS ?u) WHERE { "
+    "?s ?p ?o } GROUP BY IRI(\"g\") HAVING IRI(\"h\") ORDER BY IRI(\"j\")";
+  static const char expected_constructors[] =
+    "SELECT ( <http://example.org/base/a> AS ?u )\n"
+    "WHERE {\n"
+    "  {\n"
+    "    ?s ?p ?o .\n"
+    "  }\n"
+    "}\n"
+    "GROUP BY ( <http://example.org/base/g> )\n"
+    "HAVING ( <http://example.org/base/h> )\n"
+    "ORDER BY ( <http://example.org/base/j> )\n";
   static const unsigned char request[] =
     "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> SELECT * WHERE { "
     "?s <http://www.w3.org/XML/1998/namespacelang> ?o "
@@ -2128,7 +2197,9 @@ test_iri_round_trip(rasqal_world* world)
     "  }\n"
     "}\n";
 
-  return test_query_round_trip(world, "sparql", request, expected, NULL);
+  return test_query_round_trip(world, "sparql", request, expected, NULL) ||
+         test_query_round_trip(world, "sparql", constructors,
+                               expected_constructors, NULL);
 }
 
 
@@ -2238,7 +2309,7 @@ main(int argc, char **argv) {
     goto tidy;
   }
 
-  if(test_iri_round_trip(world)) {
+  if(test_iri_round_trips(world)) {
     fprintf(stderr, "%s: IRI round trip failed\n", program);
     rc = 1;
     goto tidy;
