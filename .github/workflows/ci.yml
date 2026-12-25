@@ -2,9 +2,8 @@ name: CI
 
 # The weekly run finds Raptor changes that break Rasqal.
 #
-# The jobs use Ubuntu 24.04 rather than ubuntu-latest because on 26.04
-# Raptor 2.0.16 does not compile, and test_service_protocol.py expects
-# more XML parser messages than libxml2 2.15 gives.
+# The jobs use Ubuntu 24.04 rather than ubuntu-latest because Raptor
+# 2.0.16 does not compile on 26.04.
 on:
   push:
     branches:

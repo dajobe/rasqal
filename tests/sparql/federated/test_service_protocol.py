@@ -95,17 +95,17 @@ RESPONSES = {
 GRAPH = "; an RDF graph was returned, as for a CONSTRUCT or DESCRIBE query"
 
 # path: (content type in the message, end of the message,
-#        number of messages from the XML parser)
+#        whether the XML parser reports errors)
 NOT_RESULTS = {
-    "/turtle": ("text/turtle", GRAPH, 4),
-    "/turtle-spaces": ("Text/Turtle", GRAPH, 4),
-    "/turtle-tab": ("text/turtle", GRAPH, 4),
-    "/rdfxml": ("application/rdf+xml", GRAPH, 0),
-    "/ntriples": ("application/n-triples", GRAPH, 4),
-    "/html": ("text/html", "", 0),
-    "/json": ("application/sparql-results+json", "", 1),
-    "/csv": ("text/csv", "", 1),
-    "/tsv": ("text/tab-separated-values", "", 1),
+    "/turtle": ("text/turtle", GRAPH, True),
+    "/turtle-spaces": ("Text/Turtle", GRAPH, True),
+    "/turtle-tab": ("text/turtle", GRAPH, True),
+    "/rdfxml": ("application/rdf+xml", GRAPH, False),
+    "/ntriples": ("application/n-triples", GRAPH, True),
+    "/html": ("text/html", "", False),
+    "/json": ("application/sparql-results+json", "", True),
+    "/csv": ("text/csv", "", True),
+    "/tsv": ("text/tab-separated-values", "", True),
 }
 
 
@@ -316,15 +316,20 @@ class ServiceTest(unittest.TestCase):
             with self.subTest(path=path, query=query.__name__):
                 yield query(path)
 
-    def check_error(self, result, error, parser=0):
-        """Check for one Rasqal error after some number of parser errors."""
+    def check_error(self, result, error, parser=False):
+        """Check for one Rasqal error, after XML parser errors if expected.
+
+        The number of parser errors for a document depends on the version
+        of libxml2, so only check that there are some or none.
+        """
         lines = result.stderr.splitlines()
         self.assertEqual(
-            lines[parser:],
+            lines[-2:],
             ["roqet: Error -  - " + error, "roqet: Query execution failed"],
             result.stderr,
         )
-        for line in lines[:parser]:
+        self.assertEqual(len(lines) > 2, parser, result.stderr)
+        for line in lines[:-2]:
             self.assertRegex(line, "^roqet: Error - .*XML (parser|parsing) error")
         self.assertEqual(result.returncode, 1)
 
@@ -364,7 +369,7 @@ class ServiceTest(unittest.TestCase):
             )
             for result in self.queries(path):
                 self.assertEqual(result.stdout, "")
-                self.check_error(result, error, 1)
+                self.check_error(result, error, True)
 
     def test_empty_body(self):
         """The XML reader takes no content for no rows."""
