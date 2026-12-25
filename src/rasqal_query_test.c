@@ -2131,6 +2131,25 @@ test_service_queries(rasqal_world* world)
       "  }\n"
       "}\n",
       0
+    },
+    {
+      TEST_SERVICE "{ SELECT (<urn:f>(DISTINCT ?o, 1) AS ?u) WHERE { ?s ?p ?o "
+      "FILTER(<urn:f>(DISTINCT ?o)) FILTER(<urn:f> (DISTINCT ?o)) "
+      "FILTER(<http://www.w3.org/2001/XMLSchema#integer>(DISTINCT ?o)) "
+      "} } }",
+      "SELECT *\n"
+      "WHERE {\n"
+      "  SELECT ( <urn:f>( DISTINCT ?o, 1 ) AS ?u )\n"
+      "  WHERE {\n"
+      "    {\n"
+      "      ?s ?p ?o .\n"
+      "    }\n"
+      "    FILTER( <urn:f>( DISTINCT ?o ) )\n"
+      "    FILTER( <urn:f>( DISTINCT ?o ) )\n"
+      "    FILTER( <http://www.w3.org/2001/XMLSchema#integer>( DISTINCT ?o ) )\n"
+      "  }\n"
+      "}\n",
+      1
     }
   };
 #undef TEST_BASE
@@ -2160,6 +2179,34 @@ test_service_queries(rasqal_world* world)
   }
   raptor_free_uri(document_uri);
   return failures;
+}
+
+
+static int
+test_distinct_function_round_trip(rasqal_world* world)
+{
+  static const unsigned char request[] =
+    "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
+    "PREFIX ex: <http://example.org/> SELECT * WHERE { ?s ?p ?o "
+    "FILTER(ex:f(DISTINCT ?o)) FILTER(ex:f (DISTINCT ?o, 1)) "
+    "FILTER(xsd:integer(DISTINCT ?o)) FILTER(xsd:integer (DISTINCT ?o)) }";
+  static const char expected[] =
+    "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>\n"
+    "PREFIX ex: <http://example.org/>\n"
+    "SELECT *\n"
+    "WHERE {\n"
+    "  {\n"
+    "    {\n"
+    "      ?s ?p ?o .\n"
+    "    }\n"
+    "    FILTER( ex:f( DISTINCT ?o ) )\n"
+    "    FILTER( ex:f( DISTINCT ?o, 1 ) )\n"
+    "    FILTER( xsd:integer( DISTINCT ?o ) )\n"
+    "    FILTER( xsd:integer( DISTINCT ?o ) )\n"
+    "  }\n"
+    "}\n";
+
+  return test_query_round_trip(world, "sparql", request, expected, NULL);
 }
 
 
@@ -2305,6 +2352,12 @@ main(int argc, char **argv) {
   }
 
   if(test_service_queries(world)) {
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_distinct_function_round_trip(world)) {
+    fprintf(stderr, "%s: DISTINCT function round trip failed\n", program);
     rc = 1;
     goto tidy;
   }

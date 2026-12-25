@@ -561,7 +561,7 @@ rasqal_query_write_sparql_expression(sparql_writer_context *wc,
       rasqal_query_write_sparql_uri(wc, iostr, e->name);
       raptor_iostream_counted_string_write("( ", 2, iostr);
       if(e->flags & RASQAL_EXPR_FLAG_DISTINCT)
-        raptor_iostream_counted_string_write(" DISTINCT ", 10, iostr);
+        raptor_iostream_counted_string_write("DISTINCT ", 9, iostr);
       size = raptor_sequence_size(e->args);
       for(i = 0; i < size ; i++) {
         rasqal_expression* arg;
@@ -576,6 +576,8 @@ rasqal_query_write_sparql_expression(sparql_writer_context *wc,
     case RASQAL_EXPR_CAST:
       rasqal_query_write_sparql_uri(wc, iostr, e->name);
       raptor_iostream_counted_string_write("( ", 2, iostr);
+      if(e->flags & RASQAL_EXPR_FLAG_DISTINCT)
+        raptor_iostream_counted_string_write("DISTINCT ", 9, iostr);
       rasqal_query_write_sparql_expression(wc, iostr, e->arg1);
       raptor_iostream_counted_string_write(" )", 2, iostr);
       break;
