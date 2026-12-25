@@ -1,5 +1,14 @@
 2026-12-25  Dave Beckett <dave@dajobe.org>
 
+	* RELEASE.html: Added the PCRE1 REPLACE fix to the 0.9.34 release
+	notes
+
+	0.9.33 has the same problem, so users who build with the original PCRE
+	library will see the change.
+
+	- Added issue #140 to the list of issues fixed.
+	- Described the fix with the other query engine changes.
+
 	* NEWS.html: Updated the news for 0.9.34
 
 	Summarized the release notes in the style of earlier releases. The
@@ -239,6 +248,16 @@
 	  RASQAL_GRAPH_PATTERN_OPERATOR_BIND with the old name kept as an
 	  alias.
 	- Moved rasqal_bnode_scope out of the unused documentation section.
+
+	* src/rasqal_regex.c: Fixed case-insensitive REPLACE with PCRE1
+
+	The i flag in SPARQL REPLACE passed PCRE_CASELESS to pcre_exec(),
+	which rejected the option and left the result unbound. Passing the
+	flag to pcre_compile() enabled case-insensitive matching.
+
+	(rasqal_regex_replace): Fixed PCRE1 handling of the i flag.
+
+	Fixes #140
 
 	* configure.ac: Set the libtool version to 4:0:1 for the 0.9.34
 	release
