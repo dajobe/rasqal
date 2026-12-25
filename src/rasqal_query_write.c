@@ -1372,6 +1372,50 @@ rasqal_query_write_sparql_20060406_graph_pattern(rasqal_graph_pattern* gp,
 }
 
 
+/* Write the validated DELETE WHERE pattern as quads.  Basic patterns inside a
+ * group are runs of triples and need no additional braces.
+ */
+static void
+rasqal_query_write_delete_where_pattern(sparql_writer_context* wc,
+                                        raptor_iostream* iostr,
+                                        rasqal_graph_pattern* gp,
+                                        unsigned int indent, int braces)
+{
+  rasqal_graph_pattern* child;
+  rasqal_triple* triple;
+  unsigned int child_indent;
+  int i;
+
+  if(gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_GRAPH) {
+    rasqal_query_write_indent(iostr, indent);
+    raptor_iostream_string_write("GRAPH ", iostr);
+    rasqal_query_write_sparql_literal(wc, iostr, gp->origin);
+    raptor_iostream_write_byte(' ', iostr);
+    gp = rasqal_graph_pattern_get_sub_graph_pattern(gp, 0);
+    braces = 1;
+  }
+
+  if(braces)
+    raptor_iostream_string_write("{\n", iostr);
+  child_indent = braces ? indent + 2 : indent;
+  for(i = 0; (triple = rasqal_graph_pattern_get_triple(gp, i)); i++) {
+    rasqal_query_write_indent(iostr, child_indent);
+    rasqal_query_write_sparql_triple(wc, iostr, triple);
+    raptor_iostream_write_byte('\n', iostr);
+  }
+  for(i = 0; (child = rasqal_graph_pattern_get_sub_graph_pattern(gp, i)); i++) {
+    int child_braces = child->op == RASQAL_GRAPH_PATTERN_OPERATOR_GROUP;
+
+    if(child_braces)
+      rasqal_query_write_indent(iostr, child_indent);
+    rasqal_query_write_delete_where_pattern(wc, iostr, child, child_indent,
+                                            child_braces);
+  }
+  if(braces)
+    rasqal_query_write_sparql_close_group(iostr, indent, 1);
+}
+
+
 int
 rasqal_query_write_sparql_20060406(raptor_iostream *iostr,
                                    rasqal_query* query, raptor_uri *base_uri)
@@ -1443,7 +1487,12 @@ rasqal_query_write_sparql_20060406(raptor_iostream *iostr,
       if(i)
         raptor_iostream_string_write(";\n", iostr);
 
-      if(update->type == RASQAL_UPDATE_TYPE_UPDATE) {
+      if(update->type == RASQAL_UPDATE_TYPE_UPDATE &&
+         (update->flags & RASQAL_UPDATE_FLAGS_DELETE_WHERE)) {
+        raptor_iostream_string_write("DELETE WHERE ", iostr);
+        rasqal_query_write_delete_where_pattern(&wc, iostr, update->where,
+                                                0, 1);
+      } else if(update->type == RASQAL_UPDATE_TYPE_UPDATE) {
         /* update operations:
          * WITH ... INSERT { template } DELETE { template } WHERE { template }
          * INSERT/DELETE { template } WHERE { template }

@@ -1743,7 +1743,7 @@ DeleteQuery: DELETE DatasetClauseList WhereClauseOpt
 {
   rasqal_sparql_query_language* sparql;
   rasqal_update_operation* update;
-  raptor_sequence* delete_templates = NULL;
+  raptor_sequence* delete_templates;
   
   sparql = (rasqal_sparql_query_language*)(rq->context);
 
@@ -1755,20 +1755,17 @@ DeleteQuery: DELETE DatasetClauseList WhereClauseOpt
     YYERROR;
   }
 
-  /* SPARQL 1.1 (Draft) update:
-   * deleting via template - not inline atomic triples 
-   */
-
-  /* Turn GP into flattened triples */
-  if($3) {
-    if(sparql_check_delete_where(rq, $3)) {
+  if(!$3 || sparql_check_delete_where(rq, $3)) {
+    if($3)
       rasqal_free_graph_pattern($3);
-      YYERROR;
-    }
+    YYERROR;
+  }
 
-    delete_templates = rasqal_graph_pattern_get_flattened_triples(rq, $3);
+  /* Keep the match pattern, including GRAPH blocks with no triples. */
+  delete_templates = rasqal_graph_pattern_get_flattened_triples(rq, $3);
+  if(!delete_templates) {
     rasqal_free_graph_pattern($3);
-    $3 = NULL;
+    YYERROR_MSG("DeleteQuery: cannot flatten DELETE WHERE pattern");
   }
 
   update = rasqal_new_update_operation(RASQAL_UPDATE_TYPE_UPDATE,
@@ -1776,10 +1773,12 @@ DeleteQuery: DELETE DatasetClauseList WhereClauseOpt
                                        NULL /* document_uri */,
                                        NULL /* insert templates */,
                                        delete_templates /* delete templates */,
-                                       NULL /* where */,
-                                       0 /* flags */,
+                                       $3 /* where */,
+                                       RASQAL_UPDATE_FLAGS_DELETE_WHERE,
                                        RASQAL_UPDATE_GRAPH_ONE /* applies */);
   if(!update) {
+    raptor_free_sequence(delete_templates);
+    rasqal_free_graph_pattern($3);
     YYERROR_MSG("DeleteQuery: rasqal_new_update_operation failed");
   } else {
     if(rasqal_query_add_update_operation(rq, update))
@@ -2256,16 +2255,12 @@ CreateQuery: CREATE SilentOpt URI_LITERAL
     YYERROR;
   }
 
-  /* Early draft syntax - deprecated */
-  sparql_syntax_warning(rq,
-                        "CREATE (SILENT) GRAPH <uri> is replaced by CREATE (SILENT) <uri> in later SPARQL 1.1 drafts");
-
   update = rasqal_new_update_operation(RASQAL_UPDATE_TYPE_CREATE,
                                        $3 /* graph uri */, 
                                        NULL /* document uri */,
                                        NULL, NULL,
                                        NULL /*where */,
-                                       RASQAL_UPDATE_FLAGS_SILENT /* flags */,
+                                       $2 /* flags */,
                                        RASQAL_UPDATE_GRAPH_ONE /* applies */);
   if(!update) {
     YYERROR_MSG("CreateQuery: rasqal_new_update_operation failed");
@@ -2347,6 +2342,10 @@ IriRefList: IriRefList URI_LITERAL
 GraphOrDefault: DEFAULT
 {
   $$ = NULL;
+}
+| GraphRef
+{
+  $$ = $1;
 }
 | URI_LITERAL
 {

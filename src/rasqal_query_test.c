@@ -1514,6 +1514,9 @@ templates_as_string(rasqal_world* world, raptor_sequence* triples)
 #define IN_G " with origin(uri<http://example.org/g>)\n"
 #define IN_H " with origin(uri<http://example.org/h>)\n"
 
+static void* write_query_to_string(rasqal_query* query);
+
+
 /* The delete templates of DELETE WHERE must be the quads that it matches */
 static int
 test_delete_where_templates(rasqal_world* world)
@@ -1524,6 +1527,8 @@ test_delete_where_templates(rasqal_world* world)
   } tests[] = {
     { "DELETE WHERE { }", "" },
     { "DELETE WHERE { GRAPH :g { } }", "" },
+    { "DELETE WHERE { GRAPH :g { } GRAPH :h { ?a ?b ?c } }",
+      TEMPLATE("a", "b", "c") IN_H },
     { "DELETE WHERE { ?a ?b ?c . ?d ?e ?f }",
       TEMPLATE("a", "b", "c") "\n" TEMPLATE("d", "e", "f") "\n" },
     { "DELETE WHERE { GRAPH :g { ?a ?b ?c } }",
@@ -1556,27 +1561,69 @@ test_delete_where_templates(rasqal_world* world)
     rasqal_update_operation* update = NULL;
     char request[256];
     char* templates = NULL;
-    int j;
+    void* written = NULL;
+    int pass;
 
     if(!query)
       return 1;
     sprintf(request, "PREFIX : <http://example.org/> %s", tests[i].request);
-    if(!rasqal_query_prepare(query, (const unsigned char*)request, NULL)) {
-      /* check the last operation */
-      for(j = 0; rasqal_query_get_update_operation(query, j); j++)
-        update = rasqal_query_get_update_operation(query, j);
-    }
-    if(update && update->delete_templates && !update->insert_templates)
-      templates = templates_as_string(world, update->delete_templates);
-    if(!templates || strcmp(templates, tests[i].templates)) {
-      fprintf(stderr, "%s\nexpected templates:\n%sbut got:\n%s\n",
-              tests[i].request, tests[i].templates,
-              templates ? templates : "(none)");
-      failures++;
+    for(pass = 0; pass < 2; pass++) {
+      const char* text = pass ? (const char*)written : request;
+      int j;
+
+      update = NULL;
+      if(!rasqal_query_prepare(query, (const unsigned char*)text, NULL)) {
+        /* Check the last operation */
+        for(j = 0; rasqal_query_get_update_operation(query, j); j++)
+          update = rasqal_query_get_update_operation(query, j);
+      }
+      if(update && update->type == RASQAL_UPDATE_TYPE_UPDATE &&
+         update->flags == RASQAL_UPDATE_FLAGS_DELETE_WHERE && update->where &&
+         update->delete_templates && !update->insert_templates)
+        templates = templates_as_string(world, update->delete_templates);
+      if(!templates || strcmp(templates, tests[i].templates)) {
+        fprintf(stderr, "%s\nexpected templates:\n%sbut got:\n%s\n",
+                tests[i].request, tests[i].templates,
+                templates ? templates : "(none)");
+        failures++;
+        break;
+      }
+      rasqal_free_memory(templates);
+      templates = NULL;
+      if(pass) {
+        void* written_again = write_query_to_string(query);
+
+        if(!written_again ||
+           strcmp((const char*)written_again, (const char*)written)) {
+          fprintf(stderr, "DELETE WHERE changed after reparsing:\n%s\n", text);
+          failures++;
+        }
+        if(written_again)
+          rasqal_free_memory(written_again);
+        break;
+      }
+      written = write_query_to_string(query);
+      if(!written || !strstr((const char*)written, "DELETE WHERE") ||
+         (strstr(request, "GRAPH :g { }") &&
+          !strstr((const char*)written, "GRAPH :g {\n  }"))) {
+        fprintf(stderr, "Wrong serialization for %s:\n%s\n", request,
+                written ? (const char*)written : "(none)");
+        failures++;
+        break;
+      }
+      rasqal_free_query(query);
+      query = rasqal_new_query(world, "sparql11-update", NULL);
+      if(!query) {
+        failures++;
+        break;
+      }
     }
     if(templates)
       rasqal_free_memory(templates);
-    rasqal_free_query(query);
+    if(written)
+      rasqal_free_memory(written);
+    if(query)
+      rasqal_free_query(query);
   }
   return failures;
 }
@@ -1661,6 +1708,95 @@ test_delete_where_errors(rasqal_world* world)
     failures += check_rejected(world, "sparql11-update", request,
                                tests[i].error);
   }
+  return failures;
+}
+
+
+static int
+test_update_graph_references(rasqal_world* world)
+{
+  static const char* const verbs[] = { "ADD", "MOVE", "COPY", "CREATE" };
+  static const rasqal_update_type types[] = {
+    RASQAL_UPDATE_TYPE_ADD, RASQAL_UPDATE_TYPE_MOVE,
+    RASQAL_UPDATE_TYPE_COPY, RASQAL_UPDATE_TYPE_CREATE
+  };
+  static const struct {
+    const char* input;
+    const char* canonical;
+    int flags;
+    int source;
+    int target;
+  } cases[] = {
+    { " GRAPH <http://e/a> TO DEFAULT",
+      " GRAPH <http://e/a> TO DEFAULT", 0, 1, 0 },
+    { " SILENT GRAPH <http://e/a> TO GRAPH <http://e/b>",
+      " SILENT GRAPH <http://e/a> TO GRAPH <http://e/b>",
+      RASQAL_UPDATE_FLAGS_SILENT, 1, 1 },
+    { " <http://e/a> TO <http://e/b>",
+      " GRAPH <http://e/a> TO GRAPH <http://e/b>", 0, 1, 1 },
+    { " DEFAULT TO GRAPH <http://e/b>",
+      " DEFAULT TO GRAPH <http://e/b>", 0, 0, 1 },
+    { " DEFAULT TO DEFAULT", " DEFAULT TO DEFAULT", 0, 0, 0 },
+    { " GRAPH <http://e/a>", " GRAPH <http://e/a>", 0, 1, 0 },
+    { " SILENT GRAPH <http://e/a>", " SILENT GRAPH <http://e/a>",
+      RASQAL_UPDATE_FLAGS_SILENT, 1, 0 }
+  };
+  int failures = 0;
+  int i;
+
+  for(i = 0; i < 4; i++) {
+    int j;
+    for(j = (i == 3 ? 5 : 0); j < (i == 3 ? 7 : 5); j++) {
+      char request[128];
+      char expected[128];
+      char* serialized = NULL;
+      int pass;
+
+      sprintf(request, "%s%s", verbs[i], cases[j].input);
+      sprintf(expected, "%s%s\n", verbs[i], cases[j].canonical);
+      for(pass = 0; pass < 2; pass++) {
+        rasqal_query* query = rasqal_new_query(world, "sparql11-update", NULL);
+        rasqal_update_operation* op = NULL;
+        char* written = NULL;
+        const char* input = pass ? serialized : request;
+
+        if(!query) {
+          failures++;
+          break;
+        }
+        if(!rasqal_query_prepare(query, (const unsigned char*)input, NULL)) {
+          op = rasqal_query_get_update_operation(query, 0);
+          written = (char*)write_query_to_string(query);
+        }
+        if(!op || op->type != types[i] || op->flags != cases[j].flags ||
+           op->applies != RASQAL_UPDATE_GRAPH_ONE ||
+           !!op->graph_uri != cases[j].source ||
+           !!op->document_uri != cases[j].target ||
+           !written || strcmp(written, expected)) {
+          fprintf(stderr, "Wrong update operation or serialization for %s\n",
+                  input);
+          failures++;
+        }
+        if(!pass)
+          serialized = written;
+        else if(written)
+          rasqal_free_memory(written);
+        rasqal_free_query(query);
+        if(!serialized)
+          break;
+      }
+      if(serialized)
+        rasqal_free_memory(serialized);
+    }
+  }
+  failures += check_rejected(world, "sparql11-update",
+                             "ADD GRAPH DEFAULT TO DEFAULT", "syntax error");
+  failures += check_rejected(world, "sparql11-update",
+                             "MOVE GRAPH <http://e/a> TO GRAPH", "syntax error");
+  failures += check_rejected(world, "sparql11-update",
+                             "COPY GRAPH ?g TO DEFAULT", "syntax error");
+  failures += check_rejected(world, "sparql11-update",
+                             "CREATE GRAPH DEFAULT", "syntax error");
   return failures;
 }
 
@@ -3427,8 +3563,9 @@ main(int argc, char **argv) {
     goto tidy;
   }
 
-  if(test_delete_where_templates(world) || test_delete_where_errors(world)) {
-    fprintf(stderr, "%s: SPARQL Update DELETE WHERE test failed\n", program);
+  if(test_update_graph_references(world) + test_delete_where_templates(world) +
+     test_delete_where_errors(world)) {
+    fprintf(stderr, "%s: SPARQL Update regression tests failed\n", program);
     rc = 1;
     goto tidy;
   }
