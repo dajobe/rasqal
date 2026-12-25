@@ -1453,11 +1453,12 @@ test_query_round_trip(rasqal_world* world, const char* language,
   rc = !query || rasqal_query_prepare(query, (const unsigned char*)output, NULL) ||
        (pattern && compare_graph_patterns(pattern, query->query_graph_pattern)) ||
        (check && check(query));
-  if(!rc && expected) {
+  if(!rc) {
     void* written_again = write_query_to_string(query);
     rc = !written_again || strcmp((const char*)written_again, (const char*)output);
     if(rc)
-      fprintf(stderr, "Serialized query changed after parsing again\n");
+      fprintf(stderr, "Serialized query changed after parsing again:\n%s",
+              (const char*)output);
     if(written_again)
       rasqal_free_memory(written_again);
   }
@@ -1585,8 +1586,7 @@ check_union_service(rasqal_query* query)
     "WHERE {\n"
     "  {\n"
     "    ?s ?q ?r .\n"
-    "  }\n"
-    " UNION {\n"
+    "  } UNION {\n"
     "    MINUS {\n"
     "      SELECT ?s\n"
     "      WHERE {\n"
@@ -1599,28 +1599,159 @@ check_union_service(rasqal_query* query)
 }
 
 
+/* Groups in the body of an EXISTS are not merged, so any extra one that is
+ * written stays in the query and another is added on every write.
+ */
+static int
+test_exists_round_trips(rasqal_world* world)
+{
+  static const char* const bodies[] = {
+    "{ SELECT ?s WHERE { ?s ?p ?o } } UNION { ?s ?q ?r }",
+    "{ ?s ?p ?o } UNION { ?s ?q ?r } UNION { GRAPH ?g { ?s ?q ?r } }",
+    "{ { ?s ?p ?o } UNION { ?s ?q ?r } } UNION { ?s ?q ?o }",
+    "?s ?p ?o . { ?s ?p ?o } UNION { ?s ?q ?r } ?s ?q ?o",
+    "OPTIONAL { ?s ?q ?r }",
+    "?s ?p ?o OPTIONAL { ?s ?q ?r FILTER(?r = ?o) }",
+    "?s ?p ?o OPTIONAL { { ?s ?q ?r FILTER(?r = 1) } }",
+    "OPTIONAL { { ?s ?p ?o } UNION { ?s ?q ?r } }",
+    "GRAPH ?g { ?s ?q ?r }",
+    "GRAPH ?g { { ?s ?p ?o } UNION { ?s ?q ?r } }",
+    "FILTER(?r = 1) { ?s ?p ?o } UNION { OPTIONAL { ?s ?q ?r } }",
+    "?s ?p ?o FILTER NOT EXISTS { { ?s ?p ?o } UNION { ?s ?q ?r } }"
+  };
+  static const char* const operators[] = { "EXISTS", "NOT EXISTS" };
+  static const char expected[] =
+    "SELECT ?s\n"
+    "WHERE {\n"
+    "  {\n"
+    "    ?s ?x ?r .\n"
+    "  }\n"
+    "  FILTER( EXISTS {\n"
+    "    {\n"
+    "      SELECT ?s\n"
+    "      WHERE {\n"
+    "        ?s ?p ?o .\n"
+    "      }\n"
+    "    } UNION {\n"
+    "      ?s ?q ?r .\n"
+    "    }\n"
+    "  } )\n"
+    "}\n";
+  size_t i;
+  size_t j;
+
+  for(i = 0; i < sizeof(bodies) / sizeof(bodies[0]); i++) {
+    for(j = 0; j < sizeof(operators) / sizeof(operators[0]); j++) {
+      unsigned char request[256];
+      void* first = NULL;
+      void* output = NULL;
+      int count;
+      int rc = 0;
+
+      raptor_snprintf((char*)request, sizeof(request),
+                      "SELECT ?s WHERE { ?s ?x ?r FILTER %s { %s } }",
+                      operators[j], bodies[i]);
+      for(count = 0; count < 3 && !rc; count++) {
+        rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+
+        rc = !query ||
+             rasqal_query_prepare(query, output ? (unsigned char*)output :
+                                  request, NULL);
+        if(output && output != first)
+          rasqal_free_memory(output);
+        output = NULL;
+        if(!rc) {
+          output = write_query_to_string(query);
+          rc = !output;
+        }
+        if(query)
+          rasqal_free_query(query);
+
+        if(rc)
+          break;
+        if(!count) {
+          first = output;
+          if(!i && !j)
+            rc = strcmp((const char*)output, expected);
+        } else
+          rc = strcmp((const char*)output, (const char*)first);
+      }
+      if(rc)
+        fprintf(stderr, "Serialized query failed or changed for %s:\n%s",
+                request, output ? (const char*)output : "");
+      if(output && output != first)
+        rasqal_free_memory(output);
+      if(first)
+        rasqal_free_memory(first);
+      if(rc)
+        return 1;
+    }
+  }
+
+  return 0;
+}
+
+
 static int
 test_union_operand_round_trips(rasqal_world* world)
 {
-  static const char* const operands[] = {
-    "MINUS { ?s ?q ?r }",
-    "MINUS { SELECT ?s WHERE { ?s ?p ?o } LIMIT 1 }",
-    "GRAPH <urn:graph> { ?s ?q ?r }",
-    "SERVICE <http://example.org/sparql> { ?s ?q ?r }",
-    "VALUES ?s { 1 2 }"
+  /* Each operand and the text written for it as part of a UNION */
+  static const char* const operands[][2] = {
+    { "MINUS { ?s ?q ?r }",
+      "{\n"
+      "    MINUS {\n"
+      "      ?s ?q ?r .\n"
+      "    }\n"
+      "  }" },
+    { "MINUS { SELECT ?s WHERE { ?s ?p ?o } LIMIT 1 }",
+      "{\n"
+      "    MINUS {\n"
+      "      SELECT ?s\n"
+      "      WHERE {\n"
+      "        ?s ?p ?o .\n"
+      "      }\n"
+      "      LIMIT 1\n"
+      "    }\n"
+      "  }" },
+    { "GRAPH <urn:graph> { ?s ?q ?r }",
+      "{\n"
+      "    GRAPH <urn:graph> {\n"
+      "      ?s ?q ?r .\n"
+      "    }\n"
+      "  }" },
+    { "SERVICE <http://example.org/sparql> { ?s ?q ?r }",
+      "{\n"
+      "    SERVICE <http://example.org/sparql> {\n"
+      "      ?s ?q ?r .\n"
+      "    }\n"
+      "  }" },
+    { "VALUES ?s { 1 2 }",
+      "{\n"
+      "    VALUES ?s { 1 2 }\n"
+      "  }" }
   };
-  static const char other[] = "?s ?p ?o";
+  static const char* const other[2] = {
+    "?s ?p ?o",
+    "{\n"
+    "    ?s ?p ?o .\n"
+    "  }"
+  };
   unsigned char request[256];
+  char expected[512];
   size_t i;
   int position;
 
   for(i = 0; i < sizeof(operands) / sizeof(operands[0]); i++) {
     for(position = 0; position < 2; position++) {
-      const char* left = position == 0 ? operands[i] : other;
-      const char* right = position == 0 ? other : operands[i];
+      const char* const* left = position == 0 ? operands[i] : other;
+      const char* const* right = position == 0 ? other : operands[i];
       raptor_snprintf((char*)request, sizeof(request),
-                      "SELECT ?s WHERE { { %s } UNION { %s } }", left, right);
-      if(test_query_round_trip(world, "sparql", request, NULL, NULL)) {
+                      "SELECT ?s WHERE { { %s } UNION { %s } }",
+                      left[0], right[0]);
+      raptor_snprintf(expected, sizeof(expected),
+                      "SELECT ?s\nWHERE {\n  %s UNION %s\n}\n",
+                      left[1], right[1]);
+      if(test_query_round_trip(world, "sparql", request, expected, NULL)) {
         fprintf(stderr, "UNION round trip failed for %s\n", request);
         return 1;
       }
@@ -2531,6 +2662,12 @@ main(int argc, char **argv) {
 
   if(test_iri_round_trips(world)) {
     fprintf(stderr, "%s: IRI round trip failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_exists_round_trips(world)) {
+    fprintf(stderr, "%s: EXISTS round trip failed\n", program);
     rc = 1;
     goto tidy;
   }

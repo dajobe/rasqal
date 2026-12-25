@@ -1012,8 +1012,7 @@ rasqal_query_write_sparql_group(sparql_writer_context *wc,
   /* Group simplification can leave a graph pattern without its own braces. */
   if(op == RASQAL_GRAPH_PATTERN_OPERATOR_BASIC ||
      op == RASQAL_GRAPH_PATTERN_OPERATOR_GROUP ||
-     op == RASQAL_GRAPH_PATTERN_OPERATOR_SELECT ||
-     op == RASQAL_GRAPH_PATTERN_OPERATOR_UNION) {
+     op == RASQAL_GRAPH_PATTERN_OPERATOR_SELECT) {
     rasqal_query_write_sparql_graph_pattern(wc, iostr, gp, indent, newline);
     return;
   }
@@ -1103,6 +1102,24 @@ rasqal_query_write_sparql_graph_pattern(sparql_writer_context *parent_wc,
     return;
   }
 
+  if(op == RASQAL_GRAPH_PATTERN_OPERATOR_UNION) {
+    /* Only the operands have braces.  The caller writes those of any group
+     * around the UNION, so that parsing the result adds no further group.
+     */
+    seq = rasqal_graph_pattern_get_sub_graph_pattern_sequence(gp);
+    size = seq ? raptor_sequence_size(seq) : 0;
+    for(gp_index = 0; gp_index < size; gp_index++) {
+      rasqal_graph_pattern* sgp;
+
+      sgp = rasqal_graph_pattern_get_sub_graph_pattern(gp, gp_index);
+      if(gp_index)
+        raptor_iostream_counted_string_write(" UNION ", 7, iostr);
+      rasqal_query_write_sparql_group(wc, iostr, sgp, indent,
+                                      gp_index == size - 1);
+    }
+    return;
+  }
+
   if(op == RASQAL_GRAPH_PATTERN_OPERATOR_FILTER)
     want_braces = 0;
 
@@ -1148,23 +1165,12 @@ rasqal_query_write_sparql_graph_pattern(sparql_writer_context *parent_wc,
         continue;
       }
       
-      if(!gp_index)
-        rasqal_query_write_indent(iostr, indent);
-      else {
-        if(op == RASQAL_GRAPH_PATTERN_OPERATOR_UNION)
-          /* infix verb */
-          raptor_iostream_counted_string_write(" UNION ", 7, iostr);
-        else {
-          /* must be prefix verb */
-          raptor_iostream_write_byte('\n', iostr);
-          rasqal_query_write_indent(iostr, indent);
-        }
-      }
+      /* must be prefix verb */
+      if(gp_index > filters_count)
+        raptor_iostream_write_byte('\n', iostr);
+      rasqal_query_write_indent(iostr, indent);
       
-      if(op == RASQAL_GRAPH_PATTERN_OPERATOR_UNION)
-        rasqal_query_write_sparql_group(wc, iostr, sgp, indent, 1);
-      else
-        rasqal_query_write_sparql_graph_pattern(wc, iostr, sgp, indent, 1);
+      rasqal_query_write_sparql_graph_pattern(wc, iostr, sgp, indent, 1);
     }
     if(gp_index < size)
       raptor_iostream_write_byte('\n', iostr);
@@ -1436,8 +1442,7 @@ rasqal_query_write_sparql_20060406(raptor_iostream *iostr,
         }
         if(update->where) {
           raptor_iostream_counted_string_write("WHERE ", 6, iostr);
-          rasqal_query_write_sparql_graph_pattern(&wc, iostr,
-                                                  update->where, 0, 1);
+          rasqal_query_write_sparql_group(&wc, iostr, update->where, 0, 1);
           raptor_iostream_write_byte('\n', iostr);
         }
       } else {
