@@ -49,7 +49,6 @@
 
 static int rasqal_query_build_scope_hierarchy_recursive(rasqal_query* query, rasqal_graph_pattern* gp, rasqal_query_scope* parent_scope);
 static int rasqal_query_triple_in_subpattern(rasqal_query* query, int triple_index);
-static int rasqal_query_projects_unbound_variable(rasqal_query* query, rasqal_variable* v);
 static void rasqal_query_scope_print_scope_variable_usage(FILE* fh, rasqal_query* query);
 static void rasqal_query_scope_print_variable_analysis(FILE* fh, rasqal_query_scope* scope, int depth);
 static int rasqal_helper_gp_tree_uses_variable(rasqal_graph_pattern* gp, rasqal_variable* v);
@@ -389,44 +388,6 @@ rasqal_query_remove_duplicate_select_vars(rasqal_query* rq,
 
 
 
-
-
-/**
- * rasqal_query_check_unused_variables:
- * @query: the #rasqal_query to check
- *
- * INTERNAL - warn variables that are selected but not bound in a triple
- *
- * FIXME: Fails to handle variables bound in LET
- *
- * Return value: non-0 on failure
- */
-static int
-rasqal_query_check_unused_variables(rasqal_query* query)
-{
-  int i;
-  int size;
-
-  raptor_sequence* selected = rasqal_query_get_bound_variable_sequence(query);
-  if(!selected)
-    return 0;
-
-  size = raptor_sequence_size(selected);
-  for(i = 0; i < size; i++) {
-    rasqal_variable *v;
-
-    v = (rasqal_variable*)raptor_sequence_get_at(selected, i);
-
-    if(rasqal_query_projects_unbound_variable(query, v)) {
-      rasqal_log_warning_simple(query->world,
-                                RASQAL_WARNING_LEVEL_UNUSED_SELECTED_VARIABLE,
-                                &query->locator,
-                                "Variable %s was selected but is unused in the query", 
-                                v->name);
-    }
-  }
-  return 0;
-}
 
 
 /**
@@ -1207,10 +1168,18 @@ typedef struct {
   unsigned int bound : 1;
   /* bound by any pattern, alias or VALUES */
   unsigned int ever_bound : 1;
+  /* bound only where this scope cannot see it, such as in MINUS */
+  unsigned int hidden_bound : 1;
   /* named in the projection */
   unsigned int returned : 1;
+  /* defined by an expression in the projection */
+  unsigned int aliased : 1;
   /* input to a result expression or template, so needs a binding */
   unsigned int needed : 1;
+  /* needed by a sub-SELECT in EXISTS, where a hidden binding can supply it */
+  unsigned int exists_needed : 1;
+  /* returned by a sub-SELECT that never binds it and has reported that */
+  unsigned int unbound_column : 1;
 } rasqal_variable_use;
 
 
@@ -1235,6 +1204,15 @@ typedef struct {
 
   /* non-0 while visiting expressions that need their variables bound */
   int need_inputs;
+
+  /* non-0 while visiting the pattern of EXISTS or NOT EXISTS */
+  int in_exists;
+
+  int is_subselect;
+
+  /* non-0 for a sub-SELECT in EXISTS.  It can use variables of the scope
+   * outside, which reports any problem with them. */
+  int is_correlated;
 
   /* non-0 if out of memory */
   int failed;
@@ -1305,6 +1283,8 @@ rasqal_use_scope_bind_variable(rasqal_use_scope* scope, rasqal_variable* v,
 
   if(!exports || use->bound) {
     use->uses++;
+    if(!exports)
+      use->hidden_bound = 1;
     return;
   }
 
@@ -1325,6 +1305,14 @@ rasqal_use_scope_bind_variable(rasqal_use_scope* scope, rasqal_variable* v,
   scope->bound_log[scope->bound_log_size++] = v->offset;
   use->bound = 1;
   use->ever_bound = 1;
+}
+
+
+/* Test for a variable that a sub-SELECT in EXISTS needs from this scope */
+static int
+rasqal_variable_use_exists_needs(rasqal_variable_use* use)
+{
+  return use->exists_needed && !use->hidden_bound;
 }
 
 
@@ -1395,13 +1383,16 @@ rasqal_use_scope_visit_expression(void* user_data, rasqal_expression* e)
   else if((e->op == RASQAL_EXPR_EXISTS || e->op == RASQAL_EXPR_NOT_EXISTS) &&
           e->args) {
     int need_inputs = scope->need_inputs;
+    int in_exists = scope->in_exists;
 
     /* The visitor does not descend into the graph pattern argument.  Its
      * variables need no binding outside it. */
     scope->need_inputs = 0;
+    scope->in_exists = 1;
     rasqal_use_scope_add_graph_pattern(scope,
       (rasqal_graph_pattern*)raptor_sequence_get_at(e->args, 0), 0);
     scope->need_inputs = need_inputs;
+    scope->in_exists = in_exists;
   }
 
   return 0;
@@ -1477,13 +1468,13 @@ rasqal_use_scope_add_results(rasqal_use_scope* scope,
     if(!use)
       continue;
 
-    use->uses++;
     use->returned = 1;
     if(v->expression) {
       scope->need_inputs = 1;
       rasqal_use_scope_add_expression(scope, v->expression);
       scope->need_inputs = 0;
       use->ever_bound = 1;
+      use->aliased = 1;
     }
   }
 }
@@ -1495,6 +1486,8 @@ rasqal_use_scope_add_results(rasqal_use_scope* scope,
  *
  * INTERNAL - Warn about the variables in a scope that are bound but unused,
  * or are needed but never bound
+ *
+ * Does nothing if the scope is incomplete after running out of memory.
  */
 static void
 rasqal_use_scope_warn(rasqal_use_scope* scope)
@@ -1502,14 +1495,19 @@ rasqal_use_scope_warn(rasqal_use_scope* scope)
   rasqal_query* query = scope->query;
   int i;
 
+  if(scope->failed)
+    return;
+
   for(i = 0; i < scope->size; i++) {
     rasqal_variable_use* use = &scope->vars[i];
     rasqal_variable* v;
 
     if(use->ever_bound) {
-      if(use->uses || scope->all_used)
+      if(use->uses || use->returned || scope->all_used)
         continue;
-    } else if(!use->returned && !use->needed)
+    } else if(use->unbound_column ||
+              (!use->returned && !use->needed &&
+               !rasqal_variable_use_exists_needs(use)))
       continue;
 
     /* A blank node in a pattern has a private name, so cannot be used */
@@ -1517,18 +1515,26 @@ rasqal_use_scope_warn(rasqal_use_scope* scope)
     if(!v || v->type == RASQAL_VARIABLE_TYPE_ANONYMOUS)
       continue;
 
-    if(use->ever_bound)
+    if(use->ever_bound) {
       rasqal_log_warning_simple(query->world, scope->unused_level,
                                 &query->locator,
                                 "Variable %s was bound but is unused in the query",
                                 v->name);
-    else
+      continue;
+    }
+
+    rasqal_log_warning_simple(query->world,
+                              RASQAL_WARNING_LEVEL_SELECTED_NEVER_BOUND,
+                              &query->locator,
+                              use->returned ?
+                              "Variable %s was selected but is never bound in the query" :
+                              "Variable %s was used but is never bound in the query",
+                              v->name);
+    if(use->returned && !scope->is_subselect)
       rasqal_log_warning_simple(query->world,
-                                RASQAL_WARNING_LEVEL_SELECTED_NEVER_BOUND,
+                                RASQAL_WARNING_LEVEL_UNUSED_SELECTED_VARIABLE,
                                 &query->locator,
-                                use->returned ?
-                                "Variable %s was selected but is never bound in the query" :
-                                "Variable %s was used but is never bound in the query",
+                                "Variable %s was selected but is unused in the query",
                                 v->name);
   }
 }
@@ -1603,34 +1609,56 @@ rasqal_use_scope_add_subselect(rasqal_use_scope* scope,
   rasqal_projection* projection = gp->projection;
   int wildcard = !projection || projection->wildcard;
   rasqal_use_scope inner;
+  int inner_all_used;
   int i;
 
   if(rasqal_use_scope_init(&inner, scope->query, scope->unused_level)) {
     scope->failed = 1;
     return;
   }
+  inner.is_subselect = 1;
+  inner.is_correlated = scope->in_exists;
+  inner.in_exists = scope->in_exists;
 
   rasqal_use_scope_add_graph_patterns(&inner, gp->graph_patterns, 1);
   rasqal_use_scope_add_results(&inner, projection, gp->modifier, gp->bindings);
+  inner_all_used = inner.all_used;
   if(wildcard)
     inner.all_used = 1;
-  rasqal_use_scope_warn(&inner);
+  if(!inner.is_correlated)
+    rasqal_use_scope_warn(&inner);
 
   for(i = 0; i < inner.size; i++) {
     rasqal_variable_use* use = &inner.vars[i];
+    rasqal_variable_use* outer_use = &scope->vars[i];
     rasqal_variable* v;
 
-    if(wildcard ? !use->ever_bound : !use->returned)
+    /* The solution that EXISTS tests can supply any variable */
+    if(inner.is_correlated) {
+      if(use->uses || use->returned || use->ever_bound)
+        outer_use->uses++;
+      if(!use->ever_bound && (use->returned || use->needed ||
+                              rasqal_variable_use_exists_needs(use)))
+        outer_use->exists_needed = 1;
+    }
+
+    if(wildcard ? !use->ever_bound && !use->unbound_column : !use->returned)
       continue;
+
+    if(!use->ever_bound) {
+      if(exports && !inner.is_correlated)
+        outer_use->unbound_column = 1;
+      continue;
+    }
 
     v = rasqal_variables_table_get(scope->query->vars_table, i);
     rasqal_use_scope_bind_variable(scope, v, exports);
 
-    /* DISTINCT compares every returned variable.  A variable that has no
-     * binding was reported above.  SELECT * cannot leave out a variable
-     * that it uses itself. */
-    if((projection && projection->distinct) || !use->ever_bound ||
-       (wildcard && use->uses))
+    /* DISTINCT compares every returned variable.  The sub-SELECT cannot
+     * leave out an alias, or a variable from SELECT *, that it uses. */
+    if((projection && projection->distinct) ||
+       (use->aliased && use->uses) ||
+       (wildcard && (use->uses || inner_all_used)))
       rasqal_use_scope_use_variable(scope, v);
   }
 
@@ -1652,6 +1680,8 @@ static void
 rasqal_use_scope_add_graph_pattern(rasqal_use_scope* scope,
                                    rasqal_graph_pattern* gp, int exports)
 {
+  int in_exists = scope->in_exists;
+
   if(!gp)
     return;
 
@@ -1670,6 +1700,10 @@ rasqal_use_scope_add_graph_pattern(rasqal_use_scope* scope,
      gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_NOT_EXISTS ||
      gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_FILTER)
     exports = 0;
+
+  if(gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_EXISTS ||
+     gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_NOT_EXISTS)
+    scope->in_exists = 1;
 
   if(gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_BASIC && gp->triples) {
     int start = gp->start_column;
@@ -1707,6 +1741,8 @@ rasqal_use_scope_add_graph_pattern(rasqal_use_scope* scope,
     rasqal_use_scope_bind_variables(scope, gp->bindings->variables, exports);
 
   rasqal_use_scope_add_graph_patterns(scope, gp->graph_patterns, exports);
+
+  scope->in_exists = in_exists;
 }
 
 
@@ -1727,11 +1763,18 @@ rasqal_query_build_variables_use(rasqal_query* query,
                                  rasqal_projection* projection)
 {
   rasqal_use_scope scope;
+  rasqal_warning_level unused_level = RASQAL_WARNING_LEVEL_VARIABLE_UNUSED;
   int size;
   int rc;
   int i;
 
-  if(rasqal_use_scope_init(&scope, query, RASQAL_WARNING_LEVEL_VARIABLE_UNUSED))
+  /* The draft form DELETE FROM has its pattern in the query */
+  if(query->verb == RASQAL_QUERY_VERB_DELETE ||
+     query->verb == RASQAL_QUERY_VERB_INSERT ||
+     query->verb == RASQAL_QUERY_VERB_UPDATE)
+    unused_level = RASQAL_WARNING_LEVEL_STRICT_STYLE;
+
+  if(rasqal_use_scope_init(&scope, query, unused_level))
     return 1;
 
 #ifdef RASQAL_DEBUG
@@ -1796,8 +1839,12 @@ rasqal_query_build_updates_variables_use(rasqal_query* query)
 
     update = (rasqal_update_operation*)raptor_sequence_get_at(query->updates, i);
     /* The pattern of DELETE WHERE is also its template */
-    if(!update || !update->where ||
-       (update->flags & RASQAL_UPDATE_FLAGS_DELETE_WHERE))
+    if(!update || (update->flags & (RASQAL_UPDATE_FLAGS_DATA |
+                                    RASQAL_UPDATE_FLAGS_DELETE_WHERE)))
+      continue;
+
+    /* So is the template of the draft form DELETE { ... } with no WHERE */
+    if(!update->where && !update->insert_templates)
       continue;
 
     if(rasqal_use_scope_init(&scope, query, RASQAL_WARNING_LEVEL_STRICT_STYLE))
@@ -1814,22 +1861,6 @@ rasqal_query_build_updates_variables_use(rasqal_query* query)
 }
 
 
-/*
- * rasqal_query_projects_unbound_variable:
- * @query: query
- * @v: projection variable
- *
- * INTERNAL - Test if a projection variable has nothing that gives it a value
- *
- * Return value: non-0 if no expression, graph pattern or GROUP BY binds it
- */
-static int
-rasqal_query_projects_unbound_variable(rasqal_query* query, rasqal_variable* v)
-{
-  return !v->expression &&
-         !rasqal_query_variable_bound_at_root_level(query, v) &&
-         !rasqal_solution_modifier_binds_group_alias(query->modifier, v);
-}
 
 
 /* Helpers for rasqal_query_variable_only_in_exists() */
@@ -2243,16 +2274,13 @@ rasqal_query_prepare_common(rasqal_query *query)
   }
 #endif
 
-    /* Diagnose the final projection, after private names have been removed. */
-    rc = rasqal_query_build_variables_use(query, projection);
-    if(rc)
-      goto end_index;
-
-    rc = rasqal_query_check_unused_variables(query);
-
-    end_index:
     rasqal_query_end_bound_variables_index(query);
-  } else
+  }
+
+  /* Diagnose the final projection, after private names have been removed.
+   * DESCRIBE and updates can have no query graph pattern. */
+  rc = rasqal_query_build_variables_use(query, projection);
+  if(!rc)
     rc = rasqal_query_build_updates_variables_use(query);
 
   done:

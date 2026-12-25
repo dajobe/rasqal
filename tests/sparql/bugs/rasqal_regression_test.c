@@ -54,14 +54,11 @@ static const struct {
    * unused-variable diagnostics. Keep its original warning level. */
   { "36", fixtures_36, 0 },
   { "40", fixtures_40, 100 },
-  /* Queries use names that are private to a subquery, and so unbound. */
-  { "38", tests_38, 0 },
+  { "38", tests_38, 100 },
   /* Top-level projection expressions trigger unused-variable warnings. */
   { "38", tests_38_aliases, 0 },
   { "48", tests_48, 100 },
-  /* Subqueries bind private names without using them, which gives style
-   * warnings.  Other warnings are still failures. */
-  { "49", tests_49, 10 },
+  { "49", tests_49, 100 },
   { "50", tests_50, 100 },
   { "51", tests_51, 100 },
   { "52", tests_52, 100 },
@@ -103,13 +100,102 @@ static const struct {
   { "100", tests_100_style_warnings, 0 },
   { "103", tests_103, 0 },
   { "104", tests_104, 0 },
-  /* One subquery selects a variable that it leaves unbound. */
-  { "107", tests_107, 0 },
+  { "107", tests_107, 100 },
   { "116", tests_116, 0 },
   { "119", tests_119, 0 },
   { "122", tests_122, 0 },
   { NULL, NULL, 0 }
 };
+
+
+/* Tests that leave variables unused or unbound on purpose, usually to check
+ * that names are private to a subquery.  Each must give exactly these
+ * warnings, in any order. */
+static const struct {
+  const char* issue;
+  const char* name; /* without any " (*)" */
+  const char* warnings; /* each followed by a space */
+} expected_warnings[] = {
+  { "38", "select", "hidden:unused shared:unused " },
+  { "38", "union", "hidden:unused " },
+  { "38", "projection order", "first:unused second:unused " },
+  { "38", "private name in BIND", "h:unused " },
+  { "38", "private name in projection", "h:unused h:unbound " },
+  { "38", "private name in FILTER", "h:unused " },
+  { "38", "private name in OPTIONAL", "h:unused " },
+  { "38", "blank node in BIND input", "h:unused " },
+  { "38", "blank node in FILTER input", "h:unused " },
+  { "38", "blank node in OPTIONAL input", "h:unused " },
+  { "38", "independent outer binding", "h:unused " },
+  { "49", "private trailing variable", "shared:unused v:unused " },
+  { "49", "exported trailing variable", "shared:unused " },
+  { "49", "private name in UNION", "s:unused v:unused " },
+  { "49", "independent outer join", "s:unused v:unused " },
+  { "49", "projection alias", "s:unused x:unused " },
+  { "49", "trailing VALUES after HAVING before projection",
+    "o:unused p:unused " },
+  { "49", "ORDER BY and LIMIT", "s:unused " },
+  { "49", "DISTINCT", "s:unused v:unused " },
+  { "107", "Plain projection stays unbound beside a grouping alias",
+    "c:unbound " },
+  { NULL, NULL, NULL }
+};
+
+
+static const char*
+get_expected_warnings(const char* issue, const char* name)
+{
+  int i;
+
+  for(i = 0; expected_warnings[i].issue; i++) {
+    size_t len = strlen(expected_warnings[i].name);
+
+    if(!strcmp(issue, expected_warnings[i].issue) &&
+       !strncmp(name, expected_warnings[i].name, len) &&
+       (!name[len] || !strcmp(name + len, " (*)")))
+      return expected_warnings[i].warnings;
+  }
+  return "";
+}
+
+
+typedef struct {
+  char expected[64]; /* warnings not seen yet */
+  int failed;
+} diagnostic_state;
+
+
+/* Remove an expected warning from the list */
+static int
+is_expected_warning(diagnostic_state* state, const char* text)
+{
+  const char* kind;
+  char warning[48];
+  char name[32];
+  size_t len;
+  char* p;
+
+  if(strstr(text, " was bound but is unused in the query"))
+    kind = "unused";
+  else if(strstr(text, " is never bound in the query"))
+    kind = "unbound";
+  else
+    return 0;
+  if(sscanf(text, "Variable %31s", name) != 1)
+    return 0;
+
+  snprintf(warning, sizeof(warning), "%s:%s ", name, kind);
+  len = strlen(warning);
+  for(p = state->expected; p; p = strchr(p, ' ')) {
+    if(*p == ' ')
+      p++;
+    if(!strncmp(p, warning, len)) {
+      memmove(p, p + len, strlen(p + len) + 1);
+      return 1;
+    }
+  }
+  return 0;
+}
 
 
 typedef struct {
@@ -136,14 +222,18 @@ expected_error(void* data, raptor_log_message* message)
 static void
 regression_log(void* data, raptor_log_message* message)
 {
-  int* failed = (int*)data;
+  diagnostic_state* state = (diagnostic_state*)data;
+
+  if(message->level == RAPTOR_LOG_LEVEL_WARN &&
+     is_expected_warning(state, message->text))
+    return;
 
   if(message->level == RAPTOR_LOG_LEVEL_WARN ||
      message->level == RAPTOR_LOG_LEVEL_ERROR ||
      message->level == RAPTOR_LOG_LEVEL_FATAL) {
     fprintf(stderr, "%s: %s\n", raptor_log_level_get_label(message->level),
             message->text);
-    *failed = 1;
+    state->failed = 1;
   }
 }
 
@@ -279,9 +369,11 @@ run_test(rasqal_world* world, const char* issue, const regression_test* test)
   /* The log handler refers to this until the query is freed */
   error_state errors = { NULL, 0 };
   int failed = 1;
-  int diagnostic = 0;
+  diagnostic_state diagnostic = { "", 0 };
   int rc;
 
+  strncpy(diagnostic.expected, get_expected_warnings(issue, test->name),
+          sizeof(diagnostic.expected) - 1);
   rasqal_world_set_log_handler(world, &diagnostic, regression_log);
   if(test->kind == FILE_QUERY) {
     query_file = rasqal_cmdline_read_file_string(world, test->query,
@@ -372,7 +464,12 @@ run_test(rasqal_world* world, const char* issue, const regression_test* test)
   if(query)
     rasqal_free_query(query);
   rasqal_world_set_log_handler(world, NULL, NULL);
-  if(failed || diagnostic)
+  if(diagnostic.expected[0]) {
+    fprintf(stderr, "Expected warnings: %s\n",
+            diagnostic.expected);
+    diagnostic.failed = 1;
+  }
+  if(failed || diagnostic.failed)
     fprintf(stderr, "#%s %s failed\n%s\n", issue, test->name,
             written ? (const unsigned char*)written : text);
   if(written)
@@ -381,7 +478,7 @@ run_test(rasqal_world* world, const char* issue, const regression_test* test)
     rasqal_free_memory(query_file);
   if(result_file)
     rasqal_free_memory(result_file);
-  return failed || diagnostic;
+  return failed || diagnostic.failed;
 }
 
 

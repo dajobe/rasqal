@@ -3125,6 +3125,8 @@ collect_variable_warnings(void* user_data, raptor_log_message* message)
     type = "unused";
   else if(strstr(message->text, "is never bound"))
     type = "unbound";
+  else if(strstr(message->text, "was selected but is unused"))
+    type = "strict";
   else
     type = "other";
   snprintf(text + len, 256 - len, "%s:%s ", name, type);
@@ -3252,13 +3254,61 @@ test_variable_use_warnings(rasqal_world* world)
     { "SELECT ?s { ?s :p ?u { SELECT * {} HAVING (COUNT(*) > 0) } }",
       "u:unused " },
     { "SELECT ?x { { SELECT (COUNT(*) AS ?x) { ?s :p ?n } } }", "" },
+    { "SELECT ?x { { SELECT * { ?x :p ?n } HAVING (COUNT(DISTINCT *) > 1) } }",
+      "" },
+    /* A sub-SELECT in EXISTS can use variables from outside it */
+    { "SELECT ?s { ?s :p ?n FILTER EXISTS { "
+      "{ SELECT (?n AS ?x) {} } FILTER(?x = 1) } }", "" },
+    { "SELECT ?s { ?s :p ?n FILTER EXISTS { { SELECT ?x { ?x :q ?n } } } }",
+      "" },
+    { "SELECT ?s { ?s :p ?n FILTER EXISTS { "
+      "{ SELECT ?x { { SELECT (?n AS ?x) {} } } } } }", "" },
+    { "SELECT ?s { ?s :p ?n FILTER EXISTS { { SELECT ?n {} } } }", "" },
+    { "SELECT ?s { ?s :p :o FILTER EXISTS { { SELECT (?n AS ?x) {} } } }",
+      "n:unbound " },
+    { "SELECT ?s { ?s :p ?u MINUS { { SELECT (?u AS ?s) {} } } }",
+      "u:unbound u:unused " },
+    /* The variable can also be bound inside the outer EXISTS, or in MINUS */
+    { "SELECT ?s { ?s :p :o FILTER EXISTS { BIND(1 AS ?n) FILTER EXISTS { "
+      "{ SELECT (?n AS ?x) {} } } } }", "" },
+    { "SELECT ?s { ?s :p :o FILTER EXISTS { FILTER NOT EXISTS { "
+      "{ SELECT (?n AS ?x) {} } } ?s :q ?n } }", "" },
+    { "SELECT ?s { ?s :p :o MINUS { ?s :q ?n FILTER EXISTS { "
+      "{ SELECT (?n AS ?x) {} } } } }", "" },
+    { "SELECT ?s { ?s :p :o FILTER EXISTS { ?s :q :o FILTER EXISTS { "
+      "{ SELECT (?n AS ?x) {} } } } }", "n:unbound " },
+    { "SELECT ?s ?n { ?s :p :o MINUS { ?s :q ?n FILTER EXISTS { "
+      "{ SELECT (?n AS ?x) {} } } } }", "n:unbound " },
+    /* A sub-SELECT cannot leave out an alias that it uses */
+    { "SELECT ?b { { SELECT (1 AS ?a) (?a + 1 AS ?b) {} } }", "" },
+    { "SELECT ?b { { SELECT * { { SELECT (1 AS ?a) (?a + 1 AS ?b) {} } } } }",
+      "" },
+    { "SELECT ?s { { SELECT ?s (COUNT(?o) AS ?n) { ?s :p ?o } GROUP BY ?s "
+      "ORDER BY DESC(?n) LIMIT 1 } }", "" },
+    { "SELECT ?s { { SELECT ?s ?u { ?s :p ?u } ORDER BY ?u } }", "u:unused " },
+    /* An unbound column of a sub-SELECT is reported once and is not a join */
+    { "SELECT ?n { { SELECT ?n {} } }", "n:unbound " },
+    { "SELECT ?n { { SELECT * { { SELECT ?n {} } } } }", "n:unbound " },
+    { "SELECT ?s { { SELECT ?u {} } VALUES (?s ?u) { (1 2) } }",
+      "u:unbound u:unused " },
+    { "DESCRIBE ?n", "n:unbound " },
+    { "DESCRIBE :s", "" },
     { NULL, NULL }
   };
   static const struct {
     const char* query;
     int level;
     const char* warnings;
-  } update_tests[] = {
+  } level_tests[] = {
+    /* The strict style level has another warning for the outer SELECT */
+    { "SELECT ?n {}", RASQAL_WARNING_LEVEL_MAX, "n:unbound n:strict " },
+    { "SELECT ?s { ?s :p :o { SELECT ?n {} } }", RASQAL_WARNING_LEVEL_MAX,
+      "n:unbound " },
+    { "CONSTRUCT { ?n :p :o } WHERE {}", RASQAL_WARNING_LEVEL_MAX,
+      "n:unbound " },
+    { "DESCRIBE ?n", RASQAL_WARNING_LEVEL_MAX, "n:unbound " },
+    { NULL, 0, NULL }
+  }, update_tests[] = {
     { "INSERT { ?s :p ?n } WHERE { ?s :q :o }",
       RASQAL_WARNING_LEVEL_DEFAULT, "n:unbound " },
     { "DELETE { ?s :p ?n } WHERE { ?s :q :o }",
@@ -3274,6 +3324,15 @@ test_variable_use_warnings(rasqal_world* world)
       RASQAL_WARNING_LEVEL_MAX, "" },
     { "DELETE WHERE { ?s :p ?o }", RASQAL_WARNING_LEVEL_MAX, "" },
     { "INSERT DATA { :s :p :o }", RASQAL_WARNING_LEVEL_MAX, "" },
+    { "INSERT { ?n :p :o }", RASQAL_WARNING_LEVEL_DEFAULT, "n:unbound " },
+    { "WITH :g DELETE { ?s :p ?o }", RASQAL_WARNING_LEVEL_MAX, "" },
+    { "DELETE DATA { :s :p :o }", RASQAL_WARNING_LEVEL_MAX, "" },
+    { "CLEAR GRAPH :g", RASQAL_WARNING_LEVEL_MAX, "" },
+    { "DELETE FROM :g WHERE { ?u :p :o }", RASQAL_WARNING_LEVEL_DEFAULT, "" },
+    { "DELETE FROM :g WHERE { ?u :p :o }", RASQAL_WARNING_LEVEL_MAX,
+      "u:unused " },
+    { "DELETE FROM :g WHERE { :s :p :o } ; INSERT { ?n :p :o } WHERE {}",
+      RASQAL_WARNING_LEVEL_DEFAULT, "n:unbound " },
     { "INSERT { ?s :p :o } WHERE { ?s :q ?u }",
       RASQAL_WARNING_LEVEL_DEFAULT, "" },
     { "INSERT { ?s :p :o } WHERE { ?s :q ?u }",
@@ -3286,6 +3345,14 @@ test_variable_use_warnings(rasqal_world* world)
   for(i = 0; tests[i].query; i++)
     failures += check_variable_use_warnings(world, "sparql", tests[i].query,
                                             tests[i].warnings);
+
+  for(i = 0; level_tests[i].query; i++) {
+    rasqal_world_set_warning_level(world,
+      RASQAL_GOOD_CAST(unsigned int, level_tests[i].level));
+    failures += check_variable_use_warnings(world, "sparql",
+                                            level_tests[i].query,
+                                            level_tests[i].warnings);
+  }
 
   for(i = 0; update_tests[i].query; i++) {
     rasqal_world_set_warning_level(world,
