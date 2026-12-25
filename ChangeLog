@@ -1,5 +1,225 @@
 2026-12-25  Dave Beckett <dave@dajobe.org>
 
+	* NEWS.html: Updated the news for 0.9.34
+
+	Summarized the release notes in the style of earlier releases. The
+	release date is still to be filled in.
+
+	- Listed the main new features, fixes, removals and requirements.
+	- Changed the placeholder year from 2024 to 2026.
+
+	* RELEASE.html, docs/rasqal-changes.tsv: Corrected the 0.9.34 release
+	notes and API changes
+
+	A check against the 0.9.33 source found statements about its behavior
+	that were wrong or too broad, and one API change that was not
+	recorded.
+
+	- RELEASE.html: Added issues #141 and #142 and described their
+	  effects.
+	- RELEASE.html: Corrected the note on malformed Unicode escapes.
+	  0.9.33 could change the character as well as drop the text after it.
+	- RELEASE.html: Corrected the note on UUID() and STRUUID(). 0.9.33
+	  used uninitialized memory, so the values were not reliably the nil
+	  UUID. Removed the reference to #124, which was about a generator
+	  that was never in a release.
+	- RELEASE.html: Limited the claim about quadratic time to large graph
+	  patterns. A VALUES block with thousands of variables still takes it.
+	- rasqal-changes.tsv: Recorded that bits 24 to 31 of the
+	  rasqal_expression flags field are reserved for internal use.
+
+	* RELEASE.html: Added the roqet -r fix to the 0.9.34 release notes
+
+	The rejected formats were a problem in 0.9.33, so the fix is a change
+	that users upgrading will see. The false variable warnings were never
+	in a release, so the notes do not mention them.
+
+	- Described the formats that the -r option now accepts.
+
+	* RELEASE.html: Rewrote the 0.9.34 release notes
+
+	The notes covered little after 2024. Described the changes since
+	0.9.33, starting with those that may affect existing queries and
+	programs. Left out fixes for problems that were never in a release,
+	including those in EXISTS and MINUS, which are new.
+
+	- Listed the reported issues that affected 0.9.33.
+	- Described the new requirements, removed features and API changes.
+	- Explained how to use rasqal_evaluation_context after its fields
+	  changed.
+	- Kept the earlier notes on portability and build fixes in shorter
+	  form.
+
+	* src/rasqal_format_html.c, utils/test-roqet-formats.py: Limited the
+	IRIs that HTML results turn into links
+
+	The HTML results writer made a link from every IRI. The IRIs come from
+	the data, so a javascript: IRI became a link that ran a script in the
+	page showing the results. The library has always done this, but it is
+	easier to reach now that roqet -r accepts the html format.
+
+	Fixes #142
+
+	(rasqal_html_uri_is_link): Added to accept http, https, ftp and mailto
+	IRIs.
+	(rasqal_iostream_write_html_literal): Wrote other IRIs as text, inside
+	the same uri span.
+	- test-roqet-formats.py (main): Added checks of the HTML for seven
+	  IRIs.
+
+	* utils/test-roqet-formats.py: Fixed the roqet format test for Raptor
+	without N-Triples output
+
+	The test required the ntriples format, but a Raptor library can be
+	built without that serializer. roqet then correctly leaves it out of
+	the help message and rejects it, and the test failed.
+
+	- test-roqet-formats.py (main): Checked the N-Triples output only when
+	  the help message lists the format, and otherwise that the format is
+	  rejected.
+
+	* utils/Makefile.am, utils/roqet.c, utils/test-roqet-formats.py: Fixed
+	the result formats that roqet -r accepts
+
+	The option checked that Rasqal could read the format instead of write
+	it, so it rejected the json, html and table formats that the help
+	message lists. It also rejected the RDF formats that the manual page
+	gives for graph results, such as ntriples.
+
+	(main): Changed the -r option to accept any format that Rasqal can
+	write or that Raptor can serialize, since the type of the results is
+	not known when the options are read.
+	(print_help): Listed the Raptor serializers for RDF graph results
+	instead of the parsers.
+	- Added test-roqet-formats.py, run by make check, to try every format
+	  that the help message lists.
+
+	* src/rasqal_query_test.c, src/rasqal_query_transform.c,
+	tests/sparql/bugs/rasqal_regression_test.c: Fixed more cases of
+	variable use warnings
+
+	Reviews of the scope-aware check found valid queries that it still
+	warned about, and statements that it did not check.
+
+	A sub-SELECT inside EXISTS can use variables from the solution being
+	tested, but was checked by itself, so the warnings said that the
+	variable was unused outside and never bound inside. A sub-SELECT alias
+	was reported as unused when only the sub-SELECT itself used it, for
+	example in ORDER BY, and so were the variables that COUNT(*) uses in a
+	sub-SELECT with SELECT *. The draft update form DELETE FROM was
+	checked as a query, and DESCRIBE or INSERT without a WHERE clause was
+	not checked.
+
+	(rasqal_use_scope_add_subselect): Passed uses of variables in a
+	sub-SELECT inside EXISTS to the scope outside, which then reports any
+	problem. Counted an alias that the sub-SELECT uses, and the variables
+	that COUNT(*) uses before those of SELECT *. Kept an unbound column of
+	a sub-SELECT from counting as a binding to join with.
+	(rasqal_use_scope_bind_variable, rasqal_variable_use_exists_needs):
+	Recorded bindings inside EXISTS and MINUS, which can supply a variable
+	to a nested EXISTS.
+	(rasqal_use_scope_add_results): Separated returning a variable from
+	using it.
+	(rasqal_use_scope_visit_expression,
+	rasqal_use_scope_add_graph_pattern): Recorded when the scope is inside
+	EXISTS.
+	(rasqal_use_scope_warn): Added the strict warning about a selected
+	variable that is never bound. Gave no warnings after running out of
+	memory.
+	(rasqal_query_build_variables_use): Used the strict style level for
+	the pattern of an update.
+	(rasqal_query_build_updates_variables_use): Checked INSERT templates
+	without a WHERE clause, and skipped DATA updates by their flag. A
+	DELETE template without one is also the pattern to match, so is not
+	checked.
+	(rasqal_query_prepare_common): Checked the query and its updates
+	whether or not there is a query graph pattern.
+	(rasqal_query_check_unused_variables,
+	rasqal_query_projects_unbound_variable): Removed, since the scope has
+	the same information. They searched every sub-SELECT column for each
+	selected variable, which took quadratic time.
+	(test_variable_use_warnings, collect_variable_warnings): Added queries
+	and updates for these cases, and for the strict warning.
+	- rasqal_regression_test.c (is_expected_warning,
+	  get_expected_warnings): Added the warnings expected from the tests
+	  that leave variables unused or unbound on purpose, so that the
+	  suites for issues #38, #49 and #107 run at the full warning level
+	  again.
+
+	* src/rasqal_query_test.c, src/rasqal_query_transform.c,
+	tests/sparql/bugs/rasqal_regression_test.c: Made variable use warnings
+	follow variable scope
+
+	The check for unused and never-bound variables counted mentions of
+	each name over the whole query. It gave a false warning for a variable
+	that a DISTINCT sub-SELECT compares, and it missed unbound variables
+	in SELECT expressions, CONSTRUCT templates and MINUS, and unused
+	variables in sub-SELECTs and in UNION alternatives. SPARQL updates
+	were not checked at all.
+
+	The check now visits the outer query, each sub-SELECT and each update
+	operation as separate scopes. Within a scope it follows which
+	variables are bound, so a second binding counts as a use only where
+	the patterns join.
+
+	Fixes #141
+
+	(rasqal_query_build_variables_use): Replaced the mention counts with a
+	scope for the outer query. Warned about variables that a result
+	expression, a CONSTRUCT template or DESCRIBE needs but nothing binds.
+	(rasqal_use_scope_add_graph_pattern, rasqal_use_scope_add_union,
+	rasqal_use_scope_add_subselect): Added to follow the bindings through
+	a graph pattern. Bindings in MINUS and EXISTS are not visible outside,
+	UNION alternatives do not join with each other, and a sub-SELECT binds
+	only the variables it returns.
+	(rasqal_use_scope_add_results, rasqal_use_scope_add_template): Added
+	for the parts of a query outside its graph pattern. COUNT(*) uses only
+	the variables of its own SELECT.
+	(rasqal_query_build_updates_variables_use): Added to check updates. An
+	unused variable is only a strict style warning there, since updates
+	often match a variable just to test that a property exists.
+	(rasqal_query_prepare_common): Called the update check.
+	(rasqal_query_projects_unbound_variable): Changed to ignore bindings
+	that the outer query cannot see.
+	(test_variable_use_warnings, check_variable_use_warnings): Added
+	queries and updates for each of these cases.
+	- rasqal_regression_test.c: Lowered the warning level for issues #38,
+	  #49 and #107, whose subqueries leave variables unused or unbound on
+	  purpose.
+
+	* src/rasqal_query_test.c, src/rasqal_query_transform.c: Fixed false
+	warnings about unused and unbound variables
+
+	Preparing a query warned that a variable was unused when the query
+	used it only to join patterns, in a CONSTRUCT template, in DESCRIBE or
+	in a SELECT expression, and warned that a SELECT expression's own
+	variable was never bound. The warnings made roqet exit with status 2
+	for correct queries. This began when the variable use map was replaced
+	after 0.9.33.
+
+	The check now counts every place where the query mentions a variable.
+	A variable is unused when the pattern that binds it is the only one.
+
+	(rasqal_query_build_variables_use): Changed to warn about a bound
+	variable only when it has a single mention. Stopped warning for ASK
+	and DESCRIBE *, for COUNT(*), which uses every variable, and for blank
+	nodes, which have no name to select.
+	(rasqal_query_count_mentions,
+	rasqal_query_count_graph_pattern_mentions,
+	rasqal_query_count_expression_mentions): Added to count mentions in
+	one pass over the query. A sub-SELECT counts only the variables it
+	projects, since its other names are private.
+	(rasqal_query_projects_unbound_variable): Added to treat a SELECT
+	expression as binding its variable.
+	(rasqal_query_check_unused_variables): Used the same test, so the
+	strictest warning level no longer reports SELECT expressions.
+	(rasqal_helper_gp_tree_uses_variable_excluding_basic,
+	rasqal_query_conditions_mention_variable,
+	rasqal_query_new_projection_names, rasqal_query_compare_names):
+	Removed as no longer used.
+	(test_variable_use_warnings): Replaced test_having_variable_usage with
+	a table of queries and the warnings expected from each.
+
 	* docs/rasqal-changes.tsv, docs/rasqal-sections.txt: Corrected the API
 	changes recorded for 0.9.34
 
