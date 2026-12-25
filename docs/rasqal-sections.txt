@@ -58,6 +58,7 @@ rasqal_data_graph_print
 rasqal_expression
 rasqal_expression_flags
 rasqal_evaluation_context
+rasqal_bnode_scope
 rasqal_op
 rasqal_compare_flags
 rasqal_pattern_flags
@@ -257,6 +258,7 @@ rasqal_query_results_get_boolean
 rasqal_query_results_get_count
 rasqal_query_results_get_query
 rasqal_query_results_get_triple
+rasqal_query_results_load_graph_iostream
 rasqal_query_results_get_row_by_offset
 rasqal_query_results_get_type
 rasqal_query_results_is_bindings
@@ -295,9 +297,13 @@ rasqal_graph_comparison_options_init
 rasqal_new_query_results_compare
 rasqal_free_query_results_compare
 rasqal_query_results_compare_result
+rasqal_query_results_compare_difference
+rasqal_query_results_compare_triple_difference
 rasqal_query_results_compare_set_options
 rasqal_query_results_compare_execute
 rasqal_query_results_compare_options_init
+rasqal_query_results_compare_add_difference
+rasqal_query_results_compare_add_triple_difference
 rasqal_free_query_results_compare_result
 </SECTION>
 
@@ -453,7 +459,6 @@ is_end
 next_match
 rasqal_expression_s
 rasqal_random
-rasqal_bnode_scope
 support_feature
 triple_present
 </SECTION>
