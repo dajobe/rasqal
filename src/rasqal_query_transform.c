@@ -621,6 +621,34 @@ rasqal_graph_pattern_move_constraints(rasqal_graph_pattern* dest_gp,
 }
 
 
+/*
+ * rasqal_graph_pattern_is_filter_group:
+ * @gp: graph pattern
+ *
+ * INTERNAL - Check if a graph pattern is a group with a FILTER of its own
+ *
+ * Return value: non-0 if so
+ */
+static int
+rasqal_graph_pattern_is_filter_group(rasqal_graph_pattern* gp)
+{
+  int i;
+
+  if(gp->op != RASQAL_GRAPH_PATTERN_OPERATOR_GROUP || !gp->graph_patterns)
+    return 0;
+
+  for(i = 0; i < raptor_sequence_size(gp->graph_patterns); i++) {
+    rasqal_graph_pattern *sgp;
+
+    sgp = (rasqal_graph_pattern*)raptor_sequence_get_at(gp->graph_patterns, i);
+    if(sgp->op == RASQAL_GRAPH_PATTERN_OPERATOR_FILTER)
+      return 1;
+  }
+
+  return 0;
+}
+
+
 /**
  * rasqal_query_remove_empty_group_graph_patterns:
  * @query: query (not used here)
@@ -742,6 +770,7 @@ rasqal_graph_pattern_has_filter(rasqal_graph_pattern* gp)
  * When size = 1 (never for UNION)
  * GROUP { A } -> A unless A is FILTER, BIND or OPTIONAL
  * OPTIONAL { A } -> OPTIONAL { A }
+ * OPTIONAL { GROUP { GROUP { A FILTER } } } is kept
  *
  * When size > 1
  * GROUP { BASIC{2,} } -> merge-BASIC
@@ -782,6 +811,16 @@ rasqal_query_merge_graph_patterns(rasqal_query* query,
   }
 
   if(gp->op != RASQAL_GRAPH_PATTERN_OPERATOR_GROUP) {
+    if(gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_OPTIONAL) {
+      /* This visits a graph pattern before its sub-graph patterns */
+      for(i = 0; i < raptor_sequence_size(gp->graph_patterns); i++) {
+        rasqal_graph_pattern *sgp;
+
+        sgp = (rasqal_graph_pattern*)raptor_sequence_get_at(gp->graph_patterns, i);
+        sgp->is_optional_body = 1;
+      }
+    }
+
 #ifdef RASQAL_DEBUG
     if(rasqal_get_debug_level() >= 2) {
       RASQAL_DEBUG3("Ending graph patterns %d - operator %s: not GROUP\n", gp->gp_index,
@@ -839,6 +878,14 @@ rasqal_query_merge_graph_patterns(rasqal_query* query,
     merge_gp_ok = (op != RASQAL_GRAPH_PATTERN_OPERATOR_FILTER &&
                    op != RASQAL_GRAPH_PATTERN_OPERATOR_BIND &&
                    op != RASQAL_GRAPH_PATTERN_OPERATOR_OPTIONAL);
+
+    /* A FILTER directly in the group of an OPTIONAL is the condition of its
+     * left join and sees variables from outside.  Keep one that is in a
+     * further group from becoming that condition.
+     */
+    if(gp->is_optional_body &&
+       rasqal_graph_pattern_is_filter_group((rasqal_graph_pattern*)raptor_sequence_get_at(gp->graph_patterns, 0)))
+      merge_gp_ok = 0;
     goto merge_check_done;
   }
 

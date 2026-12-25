@@ -241,5 +241,86 @@
         mf:result  <88-scope-result.ttl>
      ]
 
+     [  mf:name    "optional-filter" ;
+        rdfs:comment
+            "FILTER in the group of an OPTIONAL is a join condition" ;
+        mf:action
+            [ qt:query  <optional-filter.rq> ;
+              qt:data   <optional-filter.ttl> ] ;
+        mf:result  <optional-filter-bound-result.ttl>
+     ]
+
+     [  mf:name    "optional-filter-nested" ;
+        rdfs:comment
+            "FILTER in a nested group of an OPTIONAL is not a join condition" ;
+        mf:action
+            [ qt:query  <optional-filter-nested.rq> ;
+              qt:data   <optional-filter.ttl> ] ;
+        mf:result  <optional-filter-unbound-result.ttl>
+     ]
+
+     [  mf:name    "optional-filter-nested-twice" ;
+        rdfs:comment
+            "FILTER nested by two groups in an OPTIONAL is not a join condition" ;
+        mf:action
+            [ qt:query  <optional-filter-nested-twice.rq> ;
+              qt:data   <optional-filter.ttl> ] ;
+        mf:result  <optional-filter-unbound-result.ttl>
+     ]
+
+     [  mf:name    "optional-filter-nested-local" ;
+        rdfs:comment
+            "FILTER in a nested group of an OPTIONAL sees its own group" ;
+        mf:action
+            [ qt:query  <optional-filter-nested-local.rq> ;
+              qt:data   <optional-filter.ttl> ] ;
+        mf:result  <optional-filter-bound-result.ttl>
+     ]
+
+     [  mf:name    "optional-filter-both" ;
+        rdfs:comment
+            "OPTIONAL with a FILTER in its group and in a nested group" ;
+        mf:action
+            [ qt:query  <optional-filter-both.rq> ;
+              qt:data   <optional-filter.ttl> ] ;
+        mf:result  <optional-filter-bound-result.ttl>
+     ]
+
+     [  mf:name    "optional-filter-select" ;
+        rdfs:comment
+            "FILTER beside a subselect in an OPTIONAL is a join condition" ;
+        mf:action
+            [ qt:query  <optional-filter-select.rq> ;
+              qt:data   <optional-filter.ttl> ] ;
+        mf:result  <optional-filter-bound-result.ttl>
+     ]
+
+     [  mf:name    "optional-filter-select-nested" ;
+        rdfs:comment
+            "FILTER beside a subselect in a nested group is not a join condition" ;
+        mf:action
+            [ qt:query  <optional-filter-select-nested.rq> ;
+              qt:data   <optional-filter.ttl> ] ;
+        mf:result  <optional-filter-unbound-result.ttl>
+     ]
+
+     [  mf:name    "optional-filter-bind" ;
+        rdfs:comment
+            "FILTER beside VALUES and BIND in an OPTIONAL is a join condition" ;
+        mf:action
+            [ qt:query  <optional-filter-bind.rq> ;
+              qt:data   <optional-filter.ttl> ] ;
+        mf:result  <optional-filter-bound-result.ttl>
+     ]
+
+     [  mf:name    "optional-filter-bind-nested" ;
+        rdfs:comment
+            "FILTER beside VALUES and BIND in a nested group is not a join condition" ;
+        mf:action
+            [ qt:query  <optional-filter-bind-nested.rq> ;
+              qt:data   <optional-filter.ttl> ] ;
+        mf:result  <optional-filter-unbound-result.ttl>
+     ]
+
     # End of tests
    ).

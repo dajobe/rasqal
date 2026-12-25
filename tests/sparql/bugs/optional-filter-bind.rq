@@ -1,0 +1,4 @@
+SELECT ?s ?o ?r WHERE {
+  ?s <urn:q> ?r
+  OPTIONAL { VALUES ?s { <urn:a> } BIND(1 AS ?o) FILTER(?o = ?r) }
+}
