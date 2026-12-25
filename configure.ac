@@ -398,7 +398,7 @@ int main(void) { printf(__FUNCTION__); }])],
 #     then set AGE to 0.
 #
 # syntax: CURRENT[:REVISION[:AGE]]
-RASQAL_LIBTOOL_VERSION=3:0:0
+RASQAL_LIBTOOL_VERSION=4:0:1
 AC_SUBST(RASQAL_LIBTOOL_VERSION)
 
 
