@@ -239,14 +239,6 @@ rasqal_parse_rdf_iostream_internal(raptor_parser* parser, raptor_iostream* iostr
 }
 
 
-int
-rasqal_parse_rdf_iostream(raptor_parser* parser, raptor_iostream* iostr,
-                          raptor_uri* base_uri)
-{
-  return rasqal_parse_rdf_iostream_internal(parser, iostr, base_uri, NULL);
-}
-
-
 #ifndef HAVE_RAPTOR_PARSER_GET_ERROR_COUNT
 static void
 rasqal_dataset_validation_log_handler(void* user_data, raptor_log_message* message)
@@ -258,16 +250,23 @@ rasqal_dataset_validation_log_handler(void* user_data, raptor_log_message* messa
 }
 
 
-/* Older Raptor versions expose recoverable Turtle errors only through their
+#endif
+
+
+/* Older Raptor versions expose recoverable errors only through their
  * world log handler.  Validate the same chunks in a private world so the
  * original parser still delivers diagnostics to the application's handler.
  * Freeing a Raptor world can clean up global libxml state, so keep it until
  * Rasqal shutdown. Each read still gets a fresh parser. */
-static int
-rasqal_dataset_parse_turtle_iostream(rasqal_world* owner, raptor_parser* parser,
-                                     raptor_iostream* iostr,
-                                     raptor_uri* base_uri)
+int
+rasqal_parse_rdf_iostream(rasqal_world* owner, raptor_parser* parser,
+                          raptor_iostream* iostr, raptor_uri* base_uri)
 {
+#ifdef HAVE_RAPTOR_PARSER_GET_ERROR_COUNT
+  int rc = rasqal_parse_rdf_iostream_internal(parser, iostr, base_uri, NULL);
+  (void)owner;
+  return rc || raptor_parser_get_error_count(parser);
+#else
   raptor_world* world = owner->validation_world;
   raptor_parser* validator;
   unsigned long errors = owner->validation_errors;
@@ -284,14 +283,14 @@ rasqal_dataset_parse_turtle_iostream(rasqal_world* owner, raptor_parser* parser,
                                  rasqal_dataset_validation_log_handler);
     owner->validation_world = world;
   }
-  validator = raptor_new_parser(world, "turtle");
+  validator = raptor_new_parser(world, raptor_parser_get_name(parser));
   if(validator) {
     rc = rasqal_parse_rdf_iostream_internal(parser, iostr, base_uri, validator);
     raptor_free_parser(validator);
   }
   return rc || owner->validation_errors != errors;
-}
 #endif
+}
 
 
 /*
@@ -349,16 +348,7 @@ rasqal_dataset_load_graph_iostream(rasqal_dataset* ds,
   raptor_parser_set_statement_handler(parser, ds,
                                       rasqal_dataset_statement_handler);
 
-#ifdef HAVE_RAPTOR_PARSER_GET_ERROR_COUNT
-  rc = rasqal_parse_rdf_iostream(parser, iostr, base_uri);
-  /* Raptor can report a recoverable error and return success. */
-  rc = rc || raptor_parser_get_error_count(parser);
-#else
-  if(!strcmp(name, "turtle"))
-    rc = rasqal_dataset_parse_turtle_iostream(ds->world, parser, iostr, base_uri);
-  else
-    rc = rasqal_parse_rdf_iostream(parser, iostr, base_uri);
-#endif
+  rc = rasqal_parse_rdf_iostream(ds->world, parser, iostr, base_uri);
 
   raptor_free_parser(parser);
 

@@ -1747,7 +1747,8 @@ rasqal_query_results_read(raptor_iostream *iostr,
  * @iostr: iostream to read from
  * @base_uri: base URI for reading from stream (or NULL)
  *
- * Load an RDF graph format from an iostream into query results
+ * Append an RDF graph from an iostream. On failure, discard only the
+ * triples added by this call.
  *
  * Return value: non-0 on failure
  */
@@ -1758,6 +1759,7 @@ rasqal_query_results_load_graph_iostream(rasqal_query_results* query_results,
                                          raptor_uri* base_uri)
 {
   raptor_parser* parser;
+  int initial_size;
   int rc;
 
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(query_results, rasqal_query_results, 1);
@@ -1786,9 +1788,17 @@ rasqal_query_results_load_graph_iostream(rasqal_query_results* query_results,
   raptor_parser_set_statement_handler(parser, query_results,
                                       rasqal_query_results_statement_handler);
 
-  rc = rasqal_parse_rdf_iostream(parser, iostr, base_uri);
+  initial_size = query_results->results_sequence ?
+                 raptor_sequence_size(query_results->results_sequence) : 0;
+  rc = rasqal_parse_rdf_iostream(query_results->world, parser, iostr, base_uri);
 
   raptor_free_parser(parser);
+
+  if(rc && query_results->results_sequence) {
+    raptor_sequence* triples = query_results->results_sequence;
+    while(raptor_sequence_size(triples) > initial_size)
+      raptor_free_statement((raptor_statement*)raptor_sequence_pop(triples));
+  }
 
   return rc;
 }
@@ -2423,6 +2433,58 @@ test_rdf_results_log_handler(void* user_data, raptor_log_message* message)
 
 
 static int
+test_graph_load_errors(rasqal_world* world, raptor_uri* base, int* errors)
+{
+  static const char* const inputs[] = {
+    "<urn:s> <urn:p> <urn:o> .\nbad:s <urn:p> <urn:o> .",
+    "<urn:keep> <urn:p> <urn:o> .",
+    "<urn:s> <urn:p> <urn:o> .\n<urn:s> <urn:p>",
+    "<urn:s> <urn:p> <urn:o> .\nbad:s <urn:p> <urn:o> .",
+    "<urn:last> <urn:p> <urn:o> ."
+  };
+  rasqal_query_results* results;
+  size_t i;
+  int count = 0;
+  int failed = 0;
+
+  results = rasqal_new_query_results2(world, NULL, RASQAL_QUERY_RESULTS_GRAPH);
+  if(!results)
+    return 1;
+  for(i = 0; i < sizeof(inputs) / sizeof(inputs[0]); i++) {
+    int invalid = i != 1 && i != 4;
+    int rc;
+    raptor_iostream* in = raptor_new_iostream_from_string(
+        world->raptor_world_ptr, RASQAL_GOOD_CAST(void*, inputs[i]),
+        strlen(inputs[i]));
+    if(!in) {
+      failed = 1;
+      break;
+    }
+    *errors = 0;
+    rc = rasqal_query_results_load_graph_iostream(results, "turtle", in, base);
+    raptor_free_iostream(in);
+    if(!!rc != invalid || (*errors > 0) != invalid) {
+      fprintf(stderr, "Graph load %d returned %d with %d errors\n",
+              (int)i, rc, *errors);
+      failed = 1;
+    }
+  }
+  rasqal_query_results_rewind(results);
+  while(rasqal_query_results_get_triple(results)) {
+    count++;
+    if(rasqal_query_results_next_triple(results))
+      break;
+  }
+  if(count != 2) {
+    fprintf(stderr, "Expected two successful graph loads, got %d triples\n", count);
+    failed = 1;
+  }
+  rasqal_free_query_results(results);
+  return failed;
+}
+
+
+static int
 test_rdf_results_parse_errors(void)
 {
   static const char prefix[] =
@@ -2471,6 +2533,7 @@ test_rdf_results_parse_errors(void)
   /* Install directly on Raptor so a Rasqal handler cannot mask replacement. */
   raptor_world_set_log_handler(raptor_world_ptr, &errors,
                                test_rdf_results_log_handler);
+  failed = test_graph_load_errors(world, base, &errors);
   for(i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
     char input[512];
     rasqal_query_results* results;

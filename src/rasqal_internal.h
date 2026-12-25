@@ -1481,7 +1481,7 @@ int rasqal_xsd_date_check(const char* string);
 
 
 /* rasqal_dataset.c */
-int rasqal_parse_rdf_iostream(raptor_parser* parser, raptor_iostream* iostr, raptor_uri* base_uri);
+int rasqal_parse_rdf_iostream(rasqal_world* world, raptor_parser* parser, raptor_iostream* iostr, raptor_uri* base_uri);
 typedef struct rasqal_dataset_s rasqal_dataset;
 typedef struct rasqal_dataset_term_iterator_s rasqal_dataset_term_iterator;
 typedef struct rasqal_dataset_triples_iterator_s rasqal_dataset_triples_iterator;
@@ -2018,7 +2018,7 @@ struct rasqal_world_s {
   int genid_counter;
 
 #ifndef HAVE_RAPTOR_PARSER_GET_ERROR_COUNT
-  /* Private Turtle validator for older Raptor libraries. */
+  /* Private RDF validator for older Raptor libraries. */
   raptor_world* validation_world;
   unsigned long validation_errors;
 #endif
