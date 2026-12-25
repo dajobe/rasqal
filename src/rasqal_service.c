@@ -459,9 +459,11 @@ rasqal_service_execute_as_rowsource(rasqal_service* svc,
   }
     
   read_base_uri = svc->final_uri ? svc->final_uri : svc->service_uri;
+  /* Always read with the default format, SPARQL XML, whatever the
+   * content type of the response is */
   read_formatter = rasqal_new_query_results_formatter(svc->world,
                                                       /* format name */ NULL,
-                                                      svc->content_type,
+                                                      /* mime type */ NULL,
                                                       /* format URI */ NULL);
   if(!read_formatter) {
     rasqal_log_error_simple(svc->world, RAPTOR_LOG_LEVEL_ERROR, NULL,

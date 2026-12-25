@@ -1,0 +1,4 @@
+SELECT ?s ?o ?r WHERE {
+  ?s <urn:q> ?r
+  OPTIONAL { { { SELECT ?s ?o WHERE { ?s <urn:p> ?o } } FILTER(?o = ?r) } }
+}

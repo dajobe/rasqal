@@ -1649,6 +1649,11 @@ rasqal_query_results_set_boolean(rasqal_query_results* query_results, int value)
  * rasqal_query_results_formatter_write() method to perform the
  * formatting.
  *
+ * The format is found as described for
+ * rasqal_new_query_results_formatter().  The default format is used
+ * only if @name, @mime_type and @format_uri are all NULL; it is a
+ * failure if @mime_type is the only one given and matches no format.
+ *
  * Note that after calling this method, the query results will be
  * empty and rasqal_query_results_finished() will return true (non-0)
  *
@@ -1701,7 +1706,12 @@ rasqal_query_results_write(raptor_iostream *iostr,
  * 
  * This uses the #rasqal_query_results_formatter class
  * and the rasqal_query_results_formatter_read() method
- * to perform the formatting. 
+ * to perform the formatting.
+ *
+ * The format is found as described for
+ * rasqal_new_query_results_formatter().  The default format is used
+ * only if @name, @mime_type and @format_uri are all NULL; it is a
+ * failure if @mime_type is the only one given and matches no format.
  *
  * See rasqal_world_get_query_results_format_description() for
  * obtaining the supported format URIs at run time.
@@ -2698,6 +2708,300 @@ test_xml_results(rasqal_world* world)
 }
 
 
+#define FORMAT_READER RASQAL_QUERY_RESULTS_FORMAT_FLAG_READER
+#define FORMAT_WRITER RASQAL_QUERY_RESULTS_FORMAT_FLAG_WRITER
+#define FORMAT_BOTH (FORMAT_READER | FORMAT_WRITER)
+
+/* Another format with the JSON mime types can read when it is built in */
+#ifdef RASQAL_RESULT_FORMAT_SRJ
+#define FORMAT_JSON_FLAGS FORMAT_BOTH
+#else
+#define FORMAT_JSON_FLAGS FORMAT_WRITER
+#endif
+
+
+/*
+ * Check that a lookup constructs @expected (or fails if NULL) and is
+ * supported for exactly the capabilities in @expected_flags
+ */
+static int
+test_format_lookup(rasqal_world* world, const char* name,
+                   const char* uri_string, const char* mime_type,
+                   const char* expected, int expected_flags)
+{
+  raptor_uri* uri = NULL;
+  rasqal_query_results_formatter* formatter;
+  const char* found = NULL;
+  int failed = 0;
+  int flags;
+
+  if(uri_string) {
+    uri = raptor_new_uri(world->raptor_world_ptr,
+                         (const unsigned char*)uri_string);
+    if(!uri)
+      return 1;
+  }
+
+  formatter = rasqal_new_query_results_formatter(world, name, mime_type, uri);
+  if(formatter)
+    found = formatter->factory->desc.names[0];
+  if(expected ? (!found || strcmp(found, expected)) : found != NULL)
+    failed = 1;
+
+  for(flags = 0; flags <= FORMAT_BOTH; flags++) {
+    int supported = expected && (expected_flags & flags) == flags;
+
+    int found_format = rasqal_query_results_formats_check2(world, name, uri,
+                                                           mime_type, flags);
+
+    if((found_format != 0) != supported) {
+      fprintf(stderr, "Format check with flags %d should be %d\n", flags,
+              supported);
+      failed = 1;
+    }
+  }
+
+  if(failed)
+    fprintf(stderr,
+            "Format lookup of name '%s' URI '%s' mime type '%s' found '%s' expected '%s'\n",
+            name ? name : "NULL", uri_string ? uri_string : "NULL",
+            mime_type ? mime_type : "NULL", found ? found : "NULL",
+            expected ? expected : "NULL");
+
+  if(formatter)
+    rasqal_free_query_results_formatter(formatter);
+  if(uri)
+    raptor_free_uri(uri);
+  return failed;
+}
+
+
+static int
+test_registered_format_mime_types(rasqal_world* world)
+{
+  const raptor_syntax_description* desc;
+  unsigned int i;
+  int failed = 0;
+
+  for(i = 0;
+      (desc = rasqal_world_get_query_results_format_description(world, i));
+      i++) {
+    const char* name = desc->names[0];
+    int flags = RASQAL_GOOD_CAST(int, desc->flags);
+    unsigned int j;
+
+    if(!strcmp(name, "json") || !strcmp(name, "srj")) {
+      /* These share mime types and "json" is registered first */
+      name = "json";
+      flags = FORMAT_JSON_FLAGS;
+    }
+
+    for(j = 0; j < desc->mime_types_count; j++)
+      failed |= test_format_lookup(world, NULL, NULL,
+                                   desc->mime_types[j].mime_type, name, flags);
+  }
+  return failed;
+}
+
+
+static int
+test_format_without_mime_types(rasqal_world* world)
+{
+  rasqal_query_results_format_factory* factory;
+  const raptor_type_q* mime_types;
+  int failed;
+
+  factory = (rasqal_query_results_format_factory*)raptor_sequence_get_at(world->query_results_formats, 0);
+  mime_types = factory->desc.mime_types;
+  factory->desc.mime_types = NULL;
+  failed = test_format_lookup(world, NULL, NULL, "text/csv", "csv",
+                              FORMAT_BOTH);
+  failed |= test_format_lookup(world, NULL, NULL, mime_types[0].mime_type,
+                               NULL, 0);
+  factory->desc.mime_types = mime_types;
+  return failed;
+}
+
+
+static char*
+test_write_format(rasqal_world* world, const char* name, const char* uri_string,
+                  const char* mime_type)
+{
+  raptor_uri* base;
+  raptor_uri* uri = NULL;
+  rasqal_query_results* results = NULL;
+  raptor_iostream* iostr = NULL;
+  void* string = NULL;
+
+  base = raptor_new_uri(world->raptor_world_ptr,
+                        (const unsigned char*)"http://example.org/test.csv");
+  if(uri_string)
+    uri = raptor_new_uri(world->raptor_world_ptr,
+                         (const unsigned char*)uri_string);
+  if(base)
+    results = rasqal_new_query_results_from_string(world,
+        RASQAL_QUERY_RESULTS_BINDINGS, base, "v\r\na\r\n", 0);
+  if(results)
+    iostr = raptor_new_iostream_to_string(world->raptor_world_ptr, &string,
+                                          NULL, NULL);
+  if(iostr) {
+    int rc = rasqal_query_results_write(iostr, results, name, mime_type, uri,
+                                        base);
+
+    raptor_free_iostream(iostr);
+    if(rc && string) {
+      raptor_free_memory(string);
+      string = NULL;
+    }
+  }
+
+  if(results)
+    rasqal_free_query_results(results);
+  if(uri)
+    raptor_free_uri(uri);
+  if(base)
+    raptor_free_uri(base);
+  return (char*)string;
+}
+
+
+/* Check that a format writes the same however it is selected */
+static int
+test_format_writes(rasqal_world* world)
+{
+  static const struct {
+    const char* name;
+    const char* uri;
+    const char* mime_type;
+  } cases[] = {
+    { "csv", NULL, "text/csv" },
+    { "turtle", NULL, "application/turtle" },
+    { "turtle", "http://www.w3.org/TeamSubmission/turtle/", NULL },
+    { "rdfxml", NULL, "application/rdf+xml" }
+  };
+  size_t i;
+  int failed = 0;
+
+  for(i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    char* expected = test_write_format(world, cases[i].name, NULL, NULL);
+    char* found = test_write_format(world, NULL, cases[i].uri,
+                                    cases[i].mime_type);
+
+    if(!expected || !*expected || !found || strcmp(expected, found)) {
+      fprintf(stderr, "Format %s wrote '%s' expected '%s'\n", cases[i].name,
+              found ? found : "NULL", expected ? expected : "NULL");
+      failed = 1;
+    }
+    if(expected)
+      raptor_free_memory(expected);
+    if(found)
+      raptor_free_memory(found);
+  }
+  return failed;
+}
+
+
+static int
+test_format_lookups(rasqal_world* world)
+{
+#define CSV_URI "http://www.w3.org/ns/formats/SPARQL_Results_CSV"
+#define XML_URI "http://www.w3.org/ns/formats/SPARQL_Results_XML"
+#define JSON_URI "http://www.w3.org/ns/formats/SPARQL_Results_JSON"
+#define UNKNOWN_URI "http://example.org/unknown"
+#define XML_TYPE "application/sparql-results+xml"
+#define JSON_TYPE "application/sparql-results+json"
+  static const struct {
+    const char* name;
+    const char* uri;
+    const char* mime_type;
+    const char* expected;
+    int flags;
+  } cases[] = {
+    /* default */
+    { NULL, NULL, NULL, "xml", FORMAT_BOTH },
+
+    /* mime types that match no format */
+    { NULL, NULL, "application/unknown", NULL, 0 },
+    { NULL, NULL, "application/unknown; charset=utf-8", NULL, 0 },
+    { NULL, NULL, "", NULL, 0 },
+    { NULL, NULL, " \t", NULL, 0 },
+    { NULL, NULL, "; charset=utf-8", NULL, 0 },
+    { NULL, NULL, "text", NULL, 0 },
+    { NULL, NULL, "text/cs", NULL, 0 },
+    { NULL, NULL, "text/csvx", NULL, 0 },
+    { NULL, NULL, "text/csv junk", NULL, 0 },
+
+    /* mime types of each format */
+    { NULL, NULL, XML_TYPE, "xml", FORMAT_BOTH },
+    { NULL, NULL, JSON_TYPE, "json", FORMAT_JSON_FLAGS },
+    { NULL, NULL, "application/json", "json", FORMAT_JSON_FLAGS },
+    { NULL, NULL, "text/csv", "csv", FORMAT_BOTH },
+    { NULL, NULL, "text/csv; header=present", "csv", FORMAT_BOTH },
+    { NULL, NULL, "text/tab-separated-values", "tsv", FORMAT_BOTH },
+    { NULL, NULL, "application/turtle", "turtle", FORMAT_BOTH },
+    { NULL, NULL, "application/rdf+xml", "rdfxml", FORMAT_BOTH },
+    /* formats that can be written but not read */
+    { NULL, NULL, "text/plain", "table", FORMAT_WRITER },
+    { NULL, NULL, "text/html", "html", FORMAT_WRITER },
+    { NULL, NULL, "application/xhtml+xml", "html", FORMAT_WRITER },
+
+    /* case, parameters and surrounding space */
+    { NULL, NULL, "TEXT/CSV", "csv", FORMAT_BOTH },
+    { NULL, NULL, "Application/SPARQL-Results+XML", "xml", FORMAT_BOTH },
+    { NULL, NULL, "text/csv;charset=utf-8", "csv", FORMAT_BOTH },
+    { NULL, NULL, " \tText/CSV \t; charset=utf-8", "csv", FORMAT_BOTH },
+    { NULL, NULL, "text/csv \t", "csv", FORMAT_BOTH },
+    { NULL, NULL, "text/html; charset=utf-8", "html", FORMAT_WRITER },
+    { NULL, NULL, JSON_TYPE "; charset=utf-8", "json", FORMAT_JSON_FLAGS },
+
+    /* names and URIs */
+    { "xml", NULL, NULL, "xml", FORMAT_BOTH },
+    { "csv", NULL, NULL, "csv", FORMAT_BOTH },
+    { "json", NULL, NULL, "json", FORMAT_WRITER },
+    { "table", NULL, NULL, "table", FORMAT_WRITER },
+    { "CSV", NULL, NULL, NULL, 0 },
+    { "unknown", NULL, NULL, NULL, 0 },
+    { NULL, XML_URI, NULL, "xml", FORMAT_BOTH },
+    { NULL, CSV_URI, NULL, "csv", FORMAT_BOTH },
+    { NULL, JSON_URI, NULL, "json", FORMAT_JSON_FLAGS },
+    { NULL, "http://www.w3.org/TeamSubmission/turtle/", NULL, "turtle",
+      FORMAT_BOTH },
+    { NULL, UNKNOWN_URI, NULL, NULL, 0 },
+
+    /* The first registered format with any identical value is used */
+    { "csv", NULL, "text/csv", "csv", FORMAT_BOTH },
+    { "csv", NULL, XML_TYPE, "xml", FORMAT_BOTH },
+    { "xml", NULL, "text/csv", "xml", FORMAT_BOTH },
+    { "csv", XML_URI, NULL, "xml", FORMAT_BOTH },
+    { "xml", CSV_URI, NULL, "xml", FORMAT_BOTH },
+    { NULL, CSV_URI, XML_TYPE, "xml", FORMAT_BOTH },
+    { NULL, XML_URI, "text/csv", "xml", FORMAT_BOTH },
+
+    /* Values that match no format do not hide those that do */
+    { "csv", NULL, "application/unknown", "csv", FORMAT_BOTH },
+    { NULL, CSV_URI, "application/unknown", "csv", FORMAT_BOTH },
+    { "unknown", UNKNOWN_URI, "text/csv", "csv", FORMAT_BOTH },
+    { "unknown", UNKNOWN_URI, "TEXT/CSV", "csv", FORMAT_BOTH },
+    { "unknown", UNKNOWN_URI, "application/unknown", NULL, 0 },
+
+    /* An identical value is preferred to an equivalent mime type */
+    { "csv", NULL, "Application/SPARQL-Results+XML", "csv", FORMAT_BOTH },
+    { NULL, CSV_URI, XML_TYPE "; charset=utf-8", "csv", FORMAT_BOTH }
+  };
+  size_t i;
+  int failed = 0;
+
+  for(i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+    failed |= test_format_lookup(world, cases[i].name, cases[i].uri,
+                                 cases[i].mime_type, cases[i].expected,
+                                 cases[i].flags);
+  failed |= test_registered_format_mime_types(world);
+  failed |= test_format_without_mime_types(world);
+  failed |= test_format_writes(world);
+  return failed;
+}
+
+
 #define NTESTS 2
 
 const struct {
@@ -2780,6 +3084,11 @@ main(int argc, char *argv[])
 
   if(test_xml_results(world)) {
     fprintf(stderr, "%s: FAILED XML results test\n", program);
+    failures++;
+  }
+
+  if(test_format_lookups(world)) {
+    fprintf(stderr, "%s: FAILED query results format lookup test\n", program);
     failures++;
   }
 

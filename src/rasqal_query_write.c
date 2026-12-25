@@ -36,6 +36,8 @@
 #include <stdlib.h>
 #endif
 #include <stdarg.h>
+#include <errno.h>
+#include <limits.h>
 
 #include "rasqal.h"
 #include "rasqal_internal.h"
@@ -44,6 +46,7 @@
 typedef struct 
 {
   rasqal_world* world;
+  rasqal_query* query;
   raptor_uri* type_uri;
   raptor_uri* base_uri;
   raptor_namespace_stack *nstack;
@@ -83,7 +86,15 @@ rasqal_query_write_sparql_uri(sparql_writer_context *wc,
   unsigned char* string;
   raptor_qname* qname;
 
-  qname = raptor_new_qname_from_namespace_uri(wc->nstack, uri, 10);
+  /* Raptor finds XML names.  All of these are SPARQL local names except
+   * that SPARQL does not allow a final '.'.  A SPARQL local name that is
+   * not an XML name, such as one starting with a digit, is written in full.
+   */
+  string = raptor_uri_as_counted_string(uri, &len);
+  if(len && string[len - 1] == '.')
+    qname = NULL;
+  else
+    qname = raptor_new_qname_from_namespace_uri(wc->nstack, uri, 10);
   if(qname) {
     const raptor_namespace* nspace = raptor_qname_get_namespace(qname);
     if(!raptor_namespace_get_prefix(nspace))
@@ -95,8 +106,6 @@ rasqal_query_write_sparql_uri(sparql_writer_context *wc,
   
   if(wc->base_uri)
     string = raptor_uri_to_relative_counted_uri_string(wc->base_uri, uri, &len);
-  else
-    string = raptor_uri_as_counted_string(uri, &len);
 
   raptor_iostream_write_byte('<', iostr);
   raptor_string_ntriples_write(string, len, '>', iostr);
@@ -104,6 +113,65 @@ rasqal_query_write_sparql_uri(sparql_writer_context *wc,
 
   if(wc->base_uri)
     raptor_free_memory(string);
+}
+
+
+/*
+ * rasqal_query_write_sparql_is_bare_number:
+ * @l: numeric literal
+ *
+ * INTERNAL - Check if a literal can be written without quotes and datatype
+ *
+ * The form of a bare SPARQL number gives its datatype: xsd:integer for
+ * digits alone, xsd:decimal with a '.' followed by a digit and xsd:double
+ * with an exponent.
+ *
+ * Return value: non-0 if the bare form is the same RDF term
+ */
+static int
+rasqal_query_write_sparql_is_bare_number(rasqal_literal* l)
+{
+  static const char digits[] = "0123456789";
+  const char* string = RASQAL_GOOD_CAST(const char*, l->string);
+  const char* p = string;
+  size_t whole;
+  size_t fraction = 0;
+  long value;
+
+  if(*p == '+' || *p == '-')
+    p++;
+  whole = strspn(p, digits);
+  p += whole;
+
+  if(!*p && whole) {
+    if(l->type != RASQAL_LITERAL_DECIMAL)
+      return l->type == RASQAL_LITERAL_INTEGER;
+
+    /* An xsd:integer too large for an int is held as an xsd:decimal, with
+     * nothing to show which it was.  It is much more likely to have been
+     * an integer.
+     */
+    errno = 0;
+    value = strtol(string, NULL, 10);
+    return errno == ERANGE || value < INT_MIN || value > INT_MAX;
+  }
+
+  if(*p == '.') {
+    p++;
+    fraction = strspn(p, digits);
+    p += fraction;
+    if(!*p && fraction)
+      return l->type == RASQAL_LITERAL_DECIMAL;
+  }
+
+  if((*p != 'e' && *p != 'E') || (!whole && !fraction))
+    return 0;
+  p++;
+  if(*p == '+' || *p == '-')
+    p++;
+  whole = strspn(p, digits);
+
+  return whole && !p[whole] && l->type == RASQAL_LITERAL_DOUBLE;
 }
 
 
@@ -146,24 +214,20 @@ rasqal_query_write_sparql_literal(sparql_writer_context *wc,
       raptor_iostream_write_byte(')', iostr);
       break;
 
-    case RASQAL_LITERAL_INTEGER:
-      raptor_iostream_decimal_write(l->value.integer, iostr);
-      break;
-
-    case RASQAL_LITERAL_DOUBLE:
-    case RASQAL_LITERAL_FLOAT:
-    case RASQAL_LITERAL_DECIMAL:
-      raptor_iostream_counted_string_write(l->string, l->string_len, iostr);
-      break;
-
     case RASQAL_LITERAL_VARIABLE:
       rasqal_query_write_sparql_variable(wc, iostr, l->value.variable);
       break;
 
+    case RASQAL_LITERAL_INTEGER:
+    case RASQAL_LITERAL_DOUBLE:
+    case RASQAL_LITERAL_FLOAT:
+    case RASQAL_LITERAL_DECIMAL:
     case RASQAL_LITERAL_BOOLEAN:
       /* Bare 0 and 1 parse as integers, so retain their Boolean datatype. */
-      if(l->string == rasqal_xsd_boolean_true ||
-         l->string == rasqal_xsd_boolean_false) {
+      if((l->type == RASQAL_LITERAL_BOOLEAN) ?
+         (l->string == rasqal_xsd_boolean_true ||
+          l->string == rasqal_xsd_boolean_false) :
+         rasqal_query_write_sparql_is_bare_number(l)) {
         raptor_iostream_counted_string_write(l->string, l->string_len, iostr);
         break;
       }
@@ -354,17 +418,81 @@ rasqal_query_write_sparql_expression_op(sparql_writer_context *wc,
 }
 
 
+/* Find an operation whose value is for the evaluator of the query to choose */
+static int
+rasqal_query_write_sparql_find_evaluator_op(void* user_data,
+                                            rasqal_expression* e)
+{
+  (void)user_data;
+
+  return e->op == RASQAL_EXPR_NOW || e->op == RASQAL_EXPR_CURRENT_DATETIME ||
+         e->op == RASQAL_EXPR_UUID || e->op == RASQAL_EXPR_STRUUID ||
+         e->op == RASQAL_EXPR_FUNCTION;
+}
+
+
+/*
+ * rasqal_query_write_sparql_constant_iri:
+ * @wc: writer context
+ * @e: expression
+ *
+ * INTERNAL - Get the IRI made by an IRI() or URI() call on a constant string
+ *
+ * IRI() resolves a relative IRI against the base URI of the query, which
+ * another evaluator of the written query may not have.
+ *
+ * Return value: new URI or NULL if @e is not such a call
+ */
+static raptor_uri*
+rasqal_query_write_sparql_constant_iri(sparql_writer_context *wc,
+                                       rasqal_expression* e)
+{
+  rasqal_query* query = wc->query;
+  rasqal_literal* l;
+  raptor_uri* uri = NULL;
+  int error = 0;
+
+  if((e->op != RASQAL_EXPR_IRI && e->op != RASQAL_EXPR_URI) ||
+     !query->base_uri || !rasqal_expression_is_constant(e->arg1) ||
+     rasqal_expression_visit(e->arg1,
+                             rasqal_query_write_sparql_find_evaluator_op, NULL))
+    return NULL;
+
+  l = rasqal_expression_evaluate2(e->arg1, query->eval_context, &error);
+  if(l && !error) {
+    if(l->type == RASQAL_LITERAL_URI)
+      uri = raptor_uri_copy(l->value.uri);
+    else if(l->type == RASQAL_LITERAL_XSD_STRING ||
+            (l->type == RASQAL_LITERAL_STRING && !l->language && !l->datatype))
+      uri = raptor_new_uri_relative_to_base(wc->world->raptor_world_ptr,
+                                            query->base_uri, l->string);
+  }
+  if(l)
+    rasqal_free_literal(l);
+
+  return uri;
+}
+
+
 static void
 rasqal_query_write_sparql_expression(sparql_writer_context *wc,
-                                     raptor_iostream* iostr, 
+                                     raptor_iostream* iostr,
                                      rasqal_expression* e)
 {
+  raptor_uri* uri;
   int i;
   int size;
 
   /* Optional arguments such as that of BNODE() may be absent */
   if(!e)
     return;
+
+  uri = rasqal_query_write_sparql_constant_iri(wc, e);
+  if(uri) {
+    rasqal_query_write_sparql_uri(wc, iostr, uri);
+    raptor_free_uri(uri);
+    return;
+  }
 
   switch(e->op) {
     case RASQAL_EXPR_CURRENT_DATETIME:
@@ -496,7 +624,7 @@ rasqal_query_write_sparql_expression(sparql_writer_context *wc,
       rasqal_query_write_sparql_uri(wc, iostr, e->name);
       raptor_iostream_counted_string_write("( ", 2, iostr);
       if(e->flags & RASQAL_EXPR_FLAG_DISTINCT)
-        raptor_iostream_counted_string_write(" DISTINCT ", 10, iostr);
+        raptor_iostream_counted_string_write("DISTINCT ", 9, iostr);
       size = raptor_sequence_size(e->args);
       for(i = 0; i < size ; i++) {
         rasqal_expression* arg;
@@ -511,6 +639,8 @@ rasqal_query_write_sparql_expression(sparql_writer_context *wc,
     case RASQAL_EXPR_CAST:
       rasqal_query_write_sparql_uri(wc, iostr, e->name);
       raptor_iostream_counted_string_write("( ", 2, iostr);
+      if(e->flags & RASQAL_EXPR_FLAG_DISTINCT)
+        raptor_iostream_counted_string_write("DISTINCT ", 9, iostr);
       rasqal_query_write_sparql_expression(wc, iostr, e->arg1);
       raptor_iostream_counted_string_write(" )", 2, iostr);
       break;
@@ -666,16 +796,30 @@ typedef enum {
 
 
 static int
-rasqal_query_write_sparql_condition_needs_parentheses(rasqal_expression* e,
+rasqal_query_write_sparql_condition_needs_parentheses(sparql_writer_context *wc,
+                                                       rasqal_expression* e,
                                                        sparql_condition_clause clause)
 {
-  if(!e || clause == SPARQL_ORDER_BY)
+  raptor_uri* uri;
+
+  if(!e)
     return 0;
 
+  /* A constant ORDER BY condition may have been folded to a literal */
   if(e->op == RASQAL_EXPR_LITERAL) {
     if(e->flags & RASQAL_EXPR_FLAG_GROUP_ALIAS)
       return 0;
     return clause == SPARQL_HAVING || !rasqal_literal_as_variable(e->literal);
+  }
+
+  if(clause == SPARQL_ORDER_BY)
+    return 0;
+
+  /* This is written as an IRI and not as a function call */
+  uri = rasqal_query_write_sparql_constant_iri(wc, e);
+  if(uri) {
+    raptor_free_uri(uri);
+    return 1;
   }
 
   return e->op == RASQAL_EXPR_IN || e->op == RASQAL_EXPR_NOT_IN ||
@@ -698,7 +842,7 @@ rasqal_query_write_sparql_expression_sequence(sparql_writer_context *wc,
 
   for(i = 0; i < size; i++) {
     rasqal_expression* e = (rasqal_expression*)raptor_sequence_get_at(seq, i);
-    int wrap = rasqal_query_write_sparql_condition_needs_parentheses(e, clause);
+    int wrap = rasqal_query_write_sparql_condition_needs_parentheses(wc, e, clause);
     if(i > 0)
       raptor_iostream_write_byte(' ', iostr);
     if(wrap)
@@ -880,8 +1024,7 @@ rasqal_query_write_sparql_group(sparql_writer_context *wc,
   /* Group simplification can leave a graph pattern without its own braces. */
   if(op == RASQAL_GRAPH_PATTERN_OPERATOR_BASIC ||
      op == RASQAL_GRAPH_PATTERN_OPERATOR_GROUP ||
-     op == RASQAL_GRAPH_PATTERN_OPERATOR_SELECT ||
-     op == RASQAL_GRAPH_PATTERN_OPERATOR_UNION) {
+     op == RASQAL_GRAPH_PATTERN_OPERATOR_SELECT) {
     rasqal_query_write_sparql_graph_pattern(wc, iostr, gp, indent, newline);
     return;
   }
@@ -966,18 +1109,26 @@ rasqal_query_write_sparql_graph_pattern(sparql_writer_context *parent_wc,
       raptor_iostream_write_byte(' ', iostr);
     }
 
-    /* A FILTER directly in the group of an OPTIONAL is its join condition
-     * and can use variables from outside the group.  One in a further
-     * group cannot, so the depth must match the original query.
+    /* Another group here could change the join condition of an OPTIONAL */
+    rasqal_query_write_sparql_group(wc, iostr, child, indent, newline);
+    return;
+  }
+
+  if(op == RASQAL_GRAPH_PATTERN_OPERATOR_UNION) {
+    /* Only the operands have braces.  The caller writes those of any group
+     * around the UNION, so that parsing the result adds no further group.
      */
-    if(op == RASQAL_GRAPH_PATTERN_OPERATOR_OPTIONAL &&
-       child->filter_in_subgroup) {
-      raptor_iostream_counted_string_write("{\n", 2, iostr);
-      rasqal_query_write_indent(iostr, indent + 2);
-      rasqal_query_write_sparql_group(wc, iostr, child, indent + 2, 1);
-      rasqal_query_write_sparql_close_group(iostr, indent, newline);
-    } else
-      rasqal_query_write_sparql_group(wc, iostr, child, indent, newline);
+    seq = rasqal_graph_pattern_get_sub_graph_pattern_sequence(gp);
+    size = seq ? raptor_sequence_size(seq) : 0;
+    for(gp_index = 0; gp_index < size; gp_index++) {
+      rasqal_graph_pattern* sgp;
+
+      sgp = rasqal_graph_pattern_get_sub_graph_pattern(gp, gp_index);
+      if(gp_index)
+        raptor_iostream_counted_string_write(" UNION ", 7, iostr);
+      rasqal_query_write_sparql_group(wc, iostr, sgp, indent,
+                                      gp_index == size - 1);
+    }
     return;
   }
 
@@ -1026,23 +1177,12 @@ rasqal_query_write_sparql_graph_pattern(sparql_writer_context *parent_wc,
         continue;
       }
       
-      if(!gp_index)
-        rasqal_query_write_indent(iostr, indent);
-      else {
-        if(op == RASQAL_GRAPH_PATTERN_OPERATOR_UNION)
-          /* infix verb */
-          raptor_iostream_counted_string_write(" UNION ", 7, iostr);
-        else {
-          /* must be prefix verb */
-          raptor_iostream_write_byte('\n', iostr);
-          rasqal_query_write_indent(iostr, indent);
-        }
-      }
+      /* must be prefix verb */
+      if(gp_index > filters_count)
+        raptor_iostream_write_byte('\n', iostr);
+      rasqal_query_write_indent(iostr, indent);
       
-      if(op == RASQAL_GRAPH_PATTERN_OPERATOR_UNION)
-        rasqal_query_write_sparql_group(wc, iostr, sgp, indent, 1);
-      else
-        rasqal_query_write_sparql_graph_pattern(wc, iostr, sgp, indent, 1);
+      rasqal_query_write_sparql_graph_pattern(wc, iostr, sgp, indent, 1);
     }
     if(gp_index < size)
       raptor_iostream_write_byte('\n', iostr);
@@ -1184,6 +1324,7 @@ rasqal_query_write_sparql_20060406_graph_pattern(rasqal_graph_pattern* gp,
 
   memset(&wc, '\0', sizeof(wc));
   wc.world = world;
+  wc.query = gp->query;
   wc.base_uri = NULL;
   wc.type_uri = raptor_new_uri_for_rdf_concept(world->raptor_world_ptr,
                                                RASQAL_GOOD_CAST(const unsigned char*, "type"));
@@ -1210,6 +1351,7 @@ rasqal_query_write_sparql_20060406(raptor_iostream *iostr,
   
   memset(&wc, '\0', sizeof(wc));
   wc.world = query->world;
+  wc.query = query;
   wc.base_uri = NULL;
 
   wc.type_uri = raptor_new_uri_for_rdf_concept(query->world->raptor_world_ptr,
@@ -1312,8 +1454,7 @@ rasqal_query_write_sparql_20060406(raptor_iostream *iostr,
         }
         if(update->where) {
           raptor_iostream_counted_string_write("WHERE ", 6, iostr);
-          rasqal_query_write_sparql_graph_pattern(&wc, iostr,
-                                                  update->where, 0, 1);
+          rasqal_query_write_sparql_group(&wc, iostr, update->where, 0, 1);
           raptor_iostream_write_byte('\n', iostr);
         }
       } else {
@@ -1441,18 +1582,9 @@ rasqal_query_write_sparql_20060406(raptor_iostream *iostr,
     raptor_iostream_counted_string_write("}\n", 2, iostr);
   }
   if(query->query_graph_pattern) {
-    unsigned int indent = 0;
     raptor_iostream_counted_string_write("WHERE ", 6, iostr);
-    if(query->query_graph_pattern->op != RASQAL_GRAPH_PATTERN_OPERATOR_SELECT) {
-      raptor_iostream_counted_string_write("{\n", 2, iostr);
-      indent = 2;
-      rasqal_query_write_indent(iostr, indent);
-    }
-    rasqal_query_write_sparql_graph_pattern(&wc, iostr,
-                                            query->query_graph_pattern,
-                                            indent, 1);
-    if(indent)
-      raptor_iostream_counted_string_write("}\n", 2, iostr);
+    rasqal_query_write_sparql_group(&wc, iostr, query->query_graph_pattern,
+                                    0, 1);
   }
 
   rasqal_query_write_sparql_modifiers(&wc, iostr, query->modifier, 0);

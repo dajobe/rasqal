@@ -592,14 +592,11 @@ struct rasqal_graph_pattern_s {
   /* Sub-pattern flag - marks patterns that are sub-patterns (EXISTS, GRAPH, etc.) */
   unsigned int is_subpattern : 1;
 
+  /* Set on the group of an OPTIONAL while preparing a query */
+  unsigned int is_optional_body : 1;
+
   /* Memory management flag - marks patterns that free their triples sequence */
   unsigned int frees_triples : 1;
-
-  /* Group with a FILTER that was written inside a further group, such as
-   * { { ... FILTER } }.  Merging the groups hides this, but it decides
-   * whether the FILTER is the join condition of an OPTIONAL.
-   */
-  unsigned int filter_in_subgroup : 1;
 
   /* SELECT graph pattern: sequence of #rasqal_data_graph */
   raptor_sequence* data_graphs;

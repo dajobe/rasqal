@@ -161,6 +161,79 @@ rasqal_finish_result_formats(rasqal_world* world)
 }
 
 
+/*
+ * rasqal_mime_type_get_type:
+ * @mime_type: mime type string
+ * @len_p: pointer to store length of the type/subtype
+ *
+ * INTERNAL - Find the type/subtype part of a mime type
+ *
+ * Skips parameters and any space or tab around the type/subtype.
+ *
+ * Return value: pointer into @mime_type to the start of the type/subtype
+ */
+static const char*
+rasqal_mime_type_get_type(const char* mime_type, size_t* len_p)
+{
+  size_t len;
+
+  mime_type += strspn(mime_type, " \t");
+
+  len = strcspn(mime_type, ";");
+  while(len > 0 && (mime_type[len - 1] == ' ' || mime_type[len - 1] == '\t'))
+    len--;
+
+  *len_p = len;
+  return mime_type;
+}
+
+
+/*
+ * rasqal_mime_type_equals:
+ * @mime_type1: first mime type
+ * @mime_type2: second mime type
+ *
+ * INTERNAL - Compare the type/subtype of two mime types ignoring case
+ *
+ * Return value: non-0 if they are the same
+ */
+static int
+rasqal_mime_type_equals(const char* mime_type1, const char* mime_type2)
+{
+  size_t len1;
+  size_t len2;
+
+  mime_type1 = rasqal_mime_type_get_type(mime_type1, &len1);
+  mime_type2 = rasqal_mime_type_get_type(mime_type2, &len2);
+
+  return len1 == len2 && !rasqal_strncasecmp(mime_type1, mime_type2, len1);
+}
+
+
+/*
+ * rasqal_get_query_results_formatter_factory:
+ * @world: rasqal world
+ * @name: the query results format name (or NULL)
+ * @uri: #raptor_uri query results format uri (or NULL)
+ * @mime_type: mime type (or NULL)
+ * @flags: bitmask of capabilities that the format must have (or 0)
+ *
+ * INTERNAL - Find a query results format by name, URI or mime type
+ *
+ * Only formats with all the capabilities in @flags are considered.
+ *
+ * If @name, @uri and @mime_type are all NULL, the result is the
+ * first registered format.
+ *
+ * Otherwise the result is the first registered format with a name,
+ * URI or mime type that is identical to the corresponding argument.
+ * No argument has priority over another; the order of registration
+ * decides.  If there is no such format, the result is the first
+ * registered format with the same type/subtype as @mime_type,
+ * ignoring case and parameters.
+ *
+ * Return value: factory or NULL if no format matches
+ */
 static rasqal_query_results_format_factory*
 rasqal_get_query_results_formatter_factory(rasqal_world* world,
                                            const char *name, raptor_uri* uri,
@@ -168,15 +241,13 @@ rasqal_get_query_results_formatter_factory(rasqal_world* world,
                                            int flags)
 {
   int i;
-  rasqal_query_results_format_factory* factory = NULL;
-  
-  for(i = 0; 1; i++) {
+  rasqal_query_results_format_factory* factory;
+  rasqal_query_results_format_factory* mime_type_factory = NULL;
+
+  for(i = 0;
+      (factory = (rasqal_query_results_format_factory*)raptor_sequence_get_at(world->query_results_formats, i));
+      i++) {
     int factory_flags = 0;
-    
-    factory = (rasqal_query_results_format_factory*)raptor_sequence_get_at(world->query_results_formats,
-                                                                           i);
-    if(!factory)
-      break;
 
     if(factory->get_rowsource)
       factory_flags |= RASQAL_QUERY_RESULTS_FORMAT_FLAG_READER;
@@ -187,14 +258,14 @@ rasqal_get_query_results_formatter_factory(rasqal_world* world,
     if(flags && (factory_flags & flags) != flags)
       continue;
 
-    if(!name && !uri)
+    if(!name && !uri && !mime_type)
       /* the default is the first registered format */
-      break;
+      return factory;
 
     if(name) {
       int namei;
       const char* fname;
-      
+
       for(namei = 0; (fname = factory->desc.names[namei]); namei++) {
         if(!strcmp(fname, name))
           return factory;
@@ -204,31 +275,30 @@ rasqal_get_query_results_formatter_factory(rasqal_world* world,
     if(uri && factory->desc.uri_strings) {
       int j;
       const char* uri_string = RASQAL_GOOD_CAST(const char*, raptor_uri_as_string(uri));
-      const char* factory_uri_string = NULL;
-      
-      for(j = 0;
-          (factory_uri_string = factory->desc.uri_strings[j]);
-          j++) {
-        if(!strcmp(uri_string, factory_uri_string))
-          break;
-      }
-      if(factory_uri_string)
-        /* got an exact match syntax for URI - return result */
-        break;
-    }
+      const char* factory_uri_string;
 
-    if(mime_type) {
-      int mti;
-      const char* mname;
-      
-      for(mti = 0; (mname = factory->desc.mime_types[mti].mime_type); mti++) {
-        if(!strcmp(mname, mime_type))
+      for(j = 0; (factory_uri_string = factory->desc.uri_strings[j]); j++) {
+        if(!strcmp(uri_string, factory_uri_string))
           return factory;
       }
     }
+
+    if(mime_type && factory->desc.mime_types) {
+      int mti;
+      const char* mname;
+
+      for(mti = 0; (mname = factory->desc.mime_types[mti].mime_type); mti++) {
+        if(!strcmp(mname, mime_type))
+          return factory;
+
+        /* Used only if no format has an identical name, URI or mime type */
+        if(!mime_type_factory && rasqal_mime_type_equals(mname, mime_type))
+          mime_type_factory = factory;
+      }
+    }
   }
-  
-  return factory;
+
+  return mime_type_factory;
 }
 
 
@@ -237,11 +307,21 @@ rasqal_get_query_results_formatter_factory(rasqal_world* world,
  * @world: rasqal_world object
  * @name: the query results format name (or NULL)
  * @uri: #raptor_uri query results format uri (or NULL)
- * @mime_type: mime type name
+ * @mime_type: mime type (or NULL)
  * @flags: bitmask of flags to signify that format is needed for reading (#RASQAL_QUERY_RESULTS_FORMAT_FLAG_READER ) or writing ( #RASQAL_QUERY_RESULTS_FORMAT_FLAG_WRITER )
  * 
  * Check if a query results formatter exists for the requested format.
- * 
+ *
+ * Only formats with all the capabilities in @flags are considered.
+ * If @name, @uri and @mime_type are all NULL, this checks for the
+ * default format, which is the first registered one.
+ *
+ * Otherwise a format exists if any of the given values matches one of
+ * its names, URIs or mime types.  @mime_type is compared by
+ * type/subtype, ignoring case, parameters such as "; charset=utf-8"
+ * and surrounding space or tab.  A @mime_type given alone that matches
+ * no format is not supported; it does not select the default format.
+ *
  * Return value: non-0 if a formatter exists.
  **/
 int
@@ -266,10 +346,14 @@ rasqal_query_results_formats_check2(rasqal_world* world,
  * @world: rasqal_world object
  * @name: the query results format name (or NULL)
  * @uri: #raptor_uri query results format uri (or NULL)
- * @mime_type: mime type name
+ * @mime_type: mime type (or NULL)
  * @flags: bitmask of flags to signify that format is needed for reading (#RASQAL_QUERY_RESULTS_FORMAT_FLAG_READER ) or writing ( #RASQAL_QUERY_RESULTS_FORMAT_FLAG_WRITER )
  *
  * Check if a query results formatter exists for the requested format.
+ *
+ * The format is found in the same way as for
+ * rasqal_query_results_formats_check2(), so a @mime_type given alone
+ * that matches no format is not supported and the result is non-0.
  *
  * @Deprecated: use rasqal_query_results_formats_check2() since the
  * implementation of this function returned an inverted boolean result.
@@ -296,10 +380,20 @@ rasqal_query_results_formats_check(rasqal_world* world,
  * Constructor - create a new rasqal_query_results_formatter for an identified format.
  *
  * A query results format can be found by name, mime type or URI, all
- * of which are optional.  If multiple fields are given, the first
- * match is given that matches the name, URI, mime_type in that
- * order.  The default query results format will be used if all are
- * format identifying fields are NULL.
+ * of which are optional.  If all of them are NULL, the default query
+ * results format is used, which is the first registered one.
+ *
+ * If more than one is given, the result is the first registered format
+ * for which any of them is identical to one of its names, URIs or mime
+ * types.  None has priority over the others.
+ *
+ * If there is no identical match, @mime_type is compared by
+ * type/subtype, ignoring case, parameters such as "; charset=utf-8"
+ * and surrounding space or tab.  A @mime_type given alone that matches
+ * no format does not select the default format; the result is NULL.
+ *
+ * The format found may support only reading or only writing.  Use
+ * rasqal_query_results_formats_check2() to check for a capability.
  *
  * See rasqal_world_get_query_results_format_description() for
  * obtaining the supported format URIs at run time.
@@ -340,7 +434,9 @@ rasqal_new_query_results_formatter(rasqal_world* world,
   }
   
   if(formatter->factory->init) {
-    if(formatter->factory->init(formatter, name)) {
+    /* A format found by URI or mime type is initialized by its own name */
+    if(formatter->factory->init(formatter,
+                                name ? name : factory->desc.names[0])) {
       rasqal_free_query_results_formatter(formatter);
       return NULL;
     }
@@ -366,6 +462,11 @@ rasqal_new_query_results_formatter(rasqal_world* world,
  * block of characters, the content identifier or a mime type.  The
  * content identifier is typically a filename or URI or some other
  * identifier.
+ *
+ * The @mime_type is only one input to the guess and is compared
+ * exactly, including case and parameters.  Use
+ * rasqal_new_query_results_formatter() to select a format by mime
+ * type alone.
  * 
  * Return value: a new #rasqal_query_results_formatter object or NULL on failure
  **/
@@ -707,6 +808,11 @@ compare_syntax_score(const void *a, const void *b) {
  * by a block of characters, the content identifier or a mime type.
  * The content identifier is typically a filename or URI or some
  * other identifier.
+ *
+ * The @mime_type is only one input to the guess and is compared
+ * exactly, including case and parameters.  Use
+ * rasqal_query_results_formats_check2() to find if there is a format
+ * for a mime type.
  * 
  * Return value: a query results format name or NULL if no guess
  * could be made

@@ -3894,14 +3894,14 @@ FunctionCall: IRIref '(' DistinctOpt ArgListNoBraces ParamsOpt ')'
     YYERROR_MSG("FunctionCall: cannot create expr");
 }
 |
-IRIrefBrace ArgListNoBraces ')'
+IRIrefBrace DistinctOpt ArgListNoBraces ')'
 {
   raptor_uri* uri = rasqal_literal_as_uri($1);
   
-  if(!$2) {
-    $2 = raptor_new_sequence(sparql_expression_free_handler,
+  if(!$3) {
+    $3 = raptor_new_sequence(sparql_expression_free_handler,
                              sparql_expression_print_handler);
-    if(!$2) {
+    if(!$3) {
       rasqal_free_literal($1);
       YYERROR_MSG("FunctionCall: cannot create sequence");
     }
@@ -3909,15 +3909,17 @@ IRIrefBrace ArgListNoBraces ')'
 
   uri = raptor_uri_copy(uri);
 
-  if(raptor_sequence_size($2) == 1 &&
+  if(raptor_sequence_size($3) == 1 &&
      rasqal_xsd_is_datatype_uri(rq->world, uri)) {
-    rasqal_expression* e = (rasqal_expression*)raptor_sequence_pop($2);
+    rasqal_expression* e = (rasqal_expression*)raptor_sequence_pop($3);
     $$ = rasqal_new_cast_expression(rq->world, uri, e);
-    raptor_free_sequence($2);
+    if($$)
+      $$->flags |= $2;
+    raptor_free_sequence($3);
   } else {
     $$ = rasqal_new_function_expression(rq->world,
-                                        uri, $2, NULL /* params */,
-                                        0 /* flags */);
+                                        uri, $3, NULL /* params */,
+                                        $2 /* flags */);
   }
   rasqal_free_literal($1);
 
