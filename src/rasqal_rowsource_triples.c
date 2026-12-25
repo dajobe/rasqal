@@ -107,8 +107,11 @@ typedef struct
   rasqal_variable** variable_index_map;  /* [var_idx] → variable pointer */
 } rasqal_triples_rowsource_context;
 
-/* This is an lvalue */
-#define column_var_matrix_lookup(con, col_idx, var_idx) con->column_variable_matrix[((col_idx * con->variable_count) + var_idx)]
+/* This is an lvalue.  The index is calculated as size_t since the matrix of
+ * a large query can have more than INT_MAX entries.
+ */
+#define column_var_matrix_lookup(con, col_idx, var_idx) \
+  (con)->column_variable_matrix[(RASQAL_GOOD_CAST(size_t, col_idx) * RASQAL_GOOD_CAST(size_t, (con)->variable_count)) + RASQAL_GOOD_CAST(size_t, var_idx)]
 
 /*
  * rasqal_triples_rowsource_is_variable_already_bound_earlier:
@@ -948,11 +951,18 @@ rasqal_new_triples_rowsource(rasqal_world *world,
 
   /* Allocate fixed-size 2D matrix */
   if(con->variable_count > 0) {
+    size_t columns = RASQAL_GOOD_CAST(size_t, con->triples_count);
+    size_t variables = RASQAL_GOOD_CAST(size_t, con->variable_count);
     int i;
 
-    con->column_variable_matrix = RASQAL_CALLOC(char*,
-                                               con->triples_count * con->variable_count,
-                                               sizeof(char));
+    /* Fail if the matrix size does not fit in a size_t */
+    if(columns > ~RASQAL_GOOD_CAST(size_t, 0) / variables) {
+      rasqal_triples_rowsource_finish(NULL, con);
+      return NULL;
+    }
+
+    con->column_variable_matrix = RASQAL_CALLOC(char*, columns * variables,
+                                                sizeof(char));
     if(!con->column_variable_matrix) {
       rasqal_triples_rowsource_finish(NULL, con);
       return NULL;
