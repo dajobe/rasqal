@@ -497,6 +497,11 @@ rasqal_query_write_sparql_constant_iri(sparql_writer_context *wc,
 }
 
 
+#if defined(__GNUC__) || defined(__clang__)
+/* Require an explicit writer decision for every rasqal_op. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic error "-Wswitch-enum"
+#endif
 static void
 rasqal_query_write_sparql_expression(sparql_writer_context *wc,
                                      raptor_iostream* iostr,
@@ -540,13 +545,6 @@ rasqal_query_write_sparql_expression(sparql_writer_context *wc,
     case RASQAL_EXPR_REM:
     case RASQAL_EXPR_STR_EQ:
     case RASQAL_EXPR_STR_NEQ:
-    case RASQAL_EXPR_STRLANG:
-    case RASQAL_EXPR_STRDT:
-    case RASQAL_EXPR_STRSTARTS:
-    case RASQAL_EXPR_STRENDS:
-    case RASQAL_EXPR_CONTAINS:
-    case RASQAL_EXPR_STRBEFORE:
-    case RASQAL_EXPR_STRAFTER:
       raptor_iostream_counted_string_write("( ", 2, iostr);
       rasqal_query_write_sparql_expression(wc, iostr, e->arg1);
       raptor_iostream_write_byte(' ', iostr);
@@ -604,31 +602,32 @@ rasqal_query_write_sparql_expression(sparql_writer_context *wc,
     case RASQAL_EXPR_SHA512:
     case RASQAL_EXPR_UUID:
     case RASQAL_EXPR_STRUUID:
-      rasqal_query_write_sparql_expression_op(wc, iostr, e);
-      raptor_iostream_counted_string_write("( ", 2, iostr);
-      if(e->flags & RASQAL_EXPR_FLAG_DISTINCT)
-        raptor_iostream_counted_string_write("DISTINCT ", 9, iostr);
-      rasqal_query_write_sparql_expression(wc, iostr, e->arg1);
-      raptor_iostream_counted_string_write(" )", 2, iostr);
-      break;
-      
+    case RASQAL_EXPR_STRLANG:
+    case RASQAL_EXPR_STRDT:
+    case RASQAL_EXPR_STRSTARTS:
+    case RASQAL_EXPR_STRENDS:
+    case RASQAL_EXPR_CONTAINS:
+    case RASQAL_EXPR_STRBEFORE:
+    case RASQAL_EXPR_STRAFTER:
     case RASQAL_EXPR_LANGMATCHES:
     case RASQAL_EXPR_REGEX:
     case RASQAL_EXPR_IF:
     case RASQAL_EXPR_SUBSTR:
-    case RASQAL_EXPR_REPLACE:
+    case RASQAL_EXPR_REPLACE: {
+      rasqal_expression* const args[] = { e->arg1, e->arg2, e->arg3, e->arg4 };
+
       rasqal_query_write_sparql_expression_op(wc, iostr, e);
       raptor_iostream_counted_string_write("( ", 2, iostr);
-      rasqal_query_write_sparql_expression(wc, iostr, e->arg1);
-      raptor_iostream_counted_string_write(", ", 2, iostr);
-      rasqal_query_write_sparql_expression(wc, iostr, e->arg2);
-      if((e->op == RASQAL_EXPR_REGEX || e->op == RASQAL_EXPR_IF ||
-          e->op == RASQAL_EXPR_SUBSTR) && e->arg3) {
-        raptor_iostream_counted_string_write(", ", 2, iostr);
-        rasqal_query_write_sparql_expression(wc, iostr, e->arg3);
+      if(e->flags & RASQAL_EXPR_FLAG_DISTINCT)
+        raptor_iostream_counted_string_write("DISTINCT ", 9, iostr);
+      for(i = 0; i < 4 && args[i]; i++) {
+        if(i > 0)
+          raptor_iostream_counted_string_write(", ", 2, iostr);
+        rasqal_query_write_sparql_expression(wc, iostr, args[i]);
       }
       raptor_iostream_counted_string_write(" )", 2, iostr);
       break;
+    }
 
     case RASQAL_EXPR_TILDE:
     case RASQAL_EXPR_BANG:
@@ -742,9 +741,12 @@ rasqal_query_write_sparql_expression(sparql_writer_context *wc,
     case RASQAL_EXPR_STR_MATCH:
     case RASQAL_EXPR_STR_NMATCH:
     default:
-      RASQAL_FATAL2("Expression op %u cannot be written as a SPARQL expresson", e->op);
+      RASQAL_FATAL2("Expression op %u cannot be written as a SPARQL expression", e->op);
   }
 }
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 
 static void

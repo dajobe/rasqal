@@ -102,6 +102,7 @@ static const struct {
   { "104", tests_104, 0 },
   { "107", tests_107, 100 },
   { "116", tests_116, 0 },
+  { "119", tests_119, 0 },
   { "122", tests_122, 0 },
   { NULL, NULL, 0 }
 };

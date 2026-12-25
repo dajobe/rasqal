@@ -19,6 +19,7 @@ import subprocess
 import sys
 import threading
 import unittest
+from urllib.parse import parse_qs, urlsplit
 
 SELECT = "SELECT ?s WHERE { ?s ?p ?o }"
 
@@ -112,7 +113,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
     """Return the canned response for a path and record the request."""
 
     def do_GET(self):
-        path = self.path.split("?")[0]
+        request = urlsplit(self.path)
+        path = request.path
+        self.server.queries.extend(parse_qs(request.query).get("query", []))
         self.server.requests.append((path, self.headers.get_all("User-Agent")))
         status, content_type, body = RESPONSES[path]
         location = None
@@ -147,6 +150,7 @@ class ServiceTest(unittest.TestCase):
 
         cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         cls.server.requests = []
+        cls.server.queries = []
         cls.thread = threading.Thread(target=cls.server.serve_forever)
         cls.thread.start()
         cls.addClassCleanup(cls.stop_server)
@@ -165,6 +169,7 @@ class ServiceTest(unittest.TestCase):
 
     def setUp(self):
         self.server.requests.clear()
+        self.server.queries.clear()
 
     @classmethod
     def run_roqet(cls, *args):
@@ -225,6 +230,26 @@ class ServiceTest(unittest.TestCase):
 
     def test_service_user_agent(self):
         self.check_user_agent(self.service("/rows"))
+
+    def test_service_expression_text(self):
+        query = (
+            f"SELECT ?s WHERE {{ SERVICE <{self.uri('/rows')}> {{ "
+            'VALUES ?input { "Ab" } '
+            'BIND(REPLACE(?input, "a", "x", "i") AS ?s) '
+            'FILTER(sameTerm(?s, "xb") && STRSTARTS(?s, "x")) } }'
+        )
+        result = self.run_roqet("-q", "-W", "0", "-e", query)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.server.queries), 1)
+
+        # Execute the actual text sent over HTTP with the local query engine.
+        remote = self.run_roqet(
+            "-q", "-W", "0", "-r", "tsv", "-e", self.server.queries[0]
+        )
+        self.assertEqual(remote.returncode, 0, remote.stderr)
+        header, row = remote.stdout.splitlines()
+        bindings = dict(zip(header.split("\t"), row.split("\t")))
+        self.assertEqual(bindings["?s"], '"xb"')
 
     def queries(self, path):
         """Get the results of requesting path in each way."""
