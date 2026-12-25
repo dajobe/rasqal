@@ -601,7 +601,6 @@ rasqal_literal_set_typed_value(rasqal_literal* l, rasqal_literal_type type,
 
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(l, rasqal_literal, 1);
 
-retype:
   /* Integer subtypes share the xsd:integer lexical form */
   l->valid = rasqal_xsd_datatype_check((type == RASQAL_LITERAL_INTEGER_SUBTYPE) ?
                                        RASQAL_LITERAL_INTEGER : type,
@@ -659,18 +658,14 @@ retype:
         if(*eptr)
           return 1;
 
-        if(errno == ERANGE) {
-          /* under or overflow of strtol() so fallthrough to DECIMAL */
-
-        } else if(long_i >= INT_MIN && long_i <= INT_MAX) {
+        if(errno != ERANGE && long_i >= INT_MIN && long_i <= INT_MAX) {
           l->value.integer = RASQAL_GOOD_CAST(int, long_i);
           break;
         }
       }
       
-      /* Will not fit in an int so turn it into a decimal */
-      type = RASQAL_LITERAL_DECIMAL;
-      goto retype;
+      /* Use decimal storage for oversized integers, keeping the RDF datatype. */
+      goto store_decimal;
 
     case RASQAL_LITERAL_DOUBLE:
     case RASQAL_LITERAL_FLOAT:
@@ -688,6 +683,7 @@ retype:
       break;
 
     case RASQAL_LITERAL_DECIMAL:
+    store_decimal:
       if(1) {
         size_t slen = 0;
         rasqal_xsd_decimal* new_d;
@@ -705,10 +701,11 @@ retype:
           rasqal_free_xsd_decimal(new_d);
           return 1;
         }
-        if(l->value.decimal) {
+        if(original_type == RASQAL_LITERAL_DECIMAL && l->value.decimal) {
           rasqal_free_xsd_decimal(l->value.decimal);
         }
         l->value.decimal = new_d;
+        l->type = RASQAL_LITERAL_DECIMAL;
 
         /* old l->string is now invalid and MAY need to be freed */
         if(l->string && original_type != RASQAL_LITERAL_DECIMAL)
@@ -840,6 +837,12 @@ rasqal_literal_string_to_native(rasqal_literal *l, int flags)
     return 0;
   
   native_type = rasqal_xsd_datatype_uri_to_type(l->world, l->datatype);
+  /* Oversized integers already have a native numeric value. */
+  if(l->type == RASQAL_LITERAL_DECIMAL &&
+     (native_type == RASQAL_LITERAL_INTEGER ||
+      native_type == RASQAL_LITERAL_INTEGER_SUBTYPE))
+    return 0;
+
   /* plain literal - nothing to do */
   if(native_type == RASQAL_LITERAL_STRING)
     return 0;
@@ -2641,7 +2644,8 @@ rasqal_literal_compare(rasqal_literal* l1, rasqal_literal* l2, int flags,
     case RASQAL_LITERAL_INTEGER:
     case RASQAL_LITERAL_BOOLEAN:
     case RASQAL_LITERAL_INTEGER_SUBTYPE:
-      result = new_lits[0]->value.integer - new_lits[1]->value.integer;
+      result = (new_lits[0]->value.integer > new_lits[1]->value.integer) -
+               (new_lits[0]->value.integer < new_lits[1]->value.integer);
       break;
 
     case RASQAL_LITERAL_DOUBLE:
@@ -3171,7 +3175,6 @@ rasqal_literal_has_qname(rasqal_literal *l)
 rasqal_literal*
 rasqal_literal_as_node(rasqal_literal* l)
 {
-  raptor_uri* dt_uri;
   rasqal_literal* new_l = NULL;
   
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(l, rasqal_literal, NULL);
@@ -3214,17 +3217,7 @@ rasqal_literal_as_node(rasqal_literal* l)
         }
         memcpy((void*)new_l->string, l->string, l->string_len + 1);
 
-        if(l->type <= RASQAL_LITERAL_LAST_XSD) {
-          dt_uri = rasqal_xsd_datatype_type_to_uri(l->world, l->type);
-          if(!dt_uri) {
-            rasqal_free_literal(new_l);
-            return NULL;
-          }
-        } else {
-          /* from the case: above this is UDT and INTEGER_SUBTYPE */
-          dt_uri = l->datatype;
-        }
-        new_l->datatype = raptor_uri_copy(dt_uri);
+        new_l->datatype = raptor_uri_copy(l->datatype);
         new_l->flags = NULL;
       }
       break;
@@ -3392,6 +3385,7 @@ rasqal_literal_cast(rasqal_literal* l, raptor_uri* to_datatype, int flags,
 
   /* Boolean casts must canonicalize even an existing "0" or "1" term. */
   if(from_native_type == to_native_type &&
+     l->datatype && raptor_uri_equals(l->datatype, to_datatype) &&
      to_native_type != RASQAL_LITERAL_BOOLEAN) {
     return rasqal_new_literal_from_literal(l);
 

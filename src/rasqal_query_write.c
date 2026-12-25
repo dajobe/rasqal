@@ -36,8 +36,6 @@
 #include <stdlib.h>
 #endif
 #include <stdarg.h>
-#include <errno.h>
-#include <limits.h>
 
 #include "rasqal.h"
 #include "rasqal_internal.h"
@@ -155,36 +153,26 @@ static int
 rasqal_query_write_sparql_is_bare_number(rasqal_literal* l)
 {
   static const char digits[] = "0123456789";
-  const char* string = RASQAL_GOOD_CAST(const char*, l->string);
-  const char* p = string;
+  const char* p = RASQAL_GOOD_CAST(const char*, l->string);
+  rasqal_literal_type datatype =
+    rasqal_xsd_datatype_uri_to_type(l->world, l->datatype);
   size_t whole;
   size_t fraction = 0;
-  long value;
 
   if(*p == '+' || *p == '-')
     p++;
   whole = strspn(p, digits);
   p += whole;
 
-  if(!*p && whole) {
-    if(l->type != RASQAL_LITERAL_DECIMAL)
-      return l->type == RASQAL_LITERAL_INTEGER;
-
-    /* An xsd:integer too large for an int is held as an xsd:decimal, with
-     * nothing to show which it was.  It is much more likely to have been
-     * an integer.
-     */
-    errno = 0;
-    value = strtol(string, NULL, 10);
-    return errno == ERANGE || value < INT_MIN || value > INT_MAX;
-  }
+  if(!*p && whole)
+    return datatype == RASQAL_LITERAL_INTEGER;
 
   if(*p == '.') {
     p++;
     fraction = strspn(p, digits);
     p += fraction;
     if(!*p && fraction)
-      return l->type == RASQAL_LITERAL_DECIMAL;
+      return datatype == RASQAL_LITERAL_DECIMAL;
   }
 
   if((*p != 'e' && *p != 'E') || (!whole && !fraction))
@@ -194,7 +182,7 @@ rasqal_query_write_sparql_is_bare_number(rasqal_literal* l)
     p++;
   whole = strspn(p, digits);
 
-  return whole && !p[whole] && l->type == RASQAL_LITERAL_DOUBLE;
+  return whole && !p[whole] && datatype == RASQAL_LITERAL_DOUBLE;
 }
 
 
@@ -260,18 +248,10 @@ rasqal_query_write_sparql_literal(sparql_writer_context *wc,
     case RASQAL_LITERAL_XSD_STRING:
     case RASQAL_LITERAL_UDT:
     case RASQAL_LITERAL_INTEGER_SUBTYPE:
-      if(1) {
-        raptor_uri* dt_uri;
-        
-        raptor_iostream_write_byte('"', iostr);
-        raptor_string_ntriples_write(l->string, l->string_len, '"', iostr);
-        raptor_iostream_counted_string_write("\"^^", 3, iostr);
-        if(l->type <= RASQAL_LITERAL_LAST_XSD)
-          dt_uri = rasqal_xsd_datatype_type_to_uri(l->world, l->type);
-        else
-          dt_uri = l->datatype;
-        rasqal_query_write_sparql_uri(wc, iostr, dt_uri);
-      }
+      raptor_iostream_write_byte('"', iostr);
+      raptor_string_ntriples_write(l->string, l->string_len, '"', iostr);
+      raptor_iostream_counted_string_write("\"^^", 3, iostr);
+      rasqal_query_write_sparql_uri(wc, iostr, l->datatype);
       break;
 
     case RASQAL_LITERAL_UNKNOWN:

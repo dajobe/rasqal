@@ -251,6 +251,65 @@ class ServiceTest(unittest.TestCase):
         bindings = dict(zip(header.split("\t"), row.split("\t")))
         self.assertEqual(bindings["?s"], '"xb"')
 
+    def test_numeric_literal_round_trip(self):
+        xsd = "http://www.w3.org/2001/XMLSchema#"
+        cases = [
+            ("2147483647", "decimal"),
+            ("+02147483648", "decimal"),
+            ("-2147483648", "decimal"),
+            ("-2147483649", "decimal"),
+            ("2147483647", "integer"),
+            ("+02147483648", "integer"),
+            ("-2147483648", "integer"),
+            ("-2147483649", "integer"),
+            ("18446744073709551616", "integer"),
+            ("+02147483648", "long"),
+            ("-2147483649", "long"),
+            ("18446744073709551615", "unsignedLong"),
+        ]
+        terms = [f'"{value}"^^<{xsd}{kind}>' for value, kind in cases]
+        values = "VALUES ?s { " + " ".join(terms) + " }"
+        local = "SELECT ?s WHERE { " + values + " }"
+        written = self.run_roqet("-n", "-W", "0", "-d", "sparql", "-e", local)
+        self.assertEqual(written.returncode, 0, written.stderr)
+
+        endpoint = self.uri("/rows")
+        service = f"SELECT ?s WHERE {{ SERVICE <{endpoint}> {{ {values} }} }}"
+        result = self.run_roqet("-q", "-W", "0", "-e", service)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.server.queries), 1)
+
+        expected = sorted(
+            value if kind == "integer" else term
+            for (value, kind), term in zip(cases, terms)
+        )
+        for query in (local, written.stdout, self.server.queries[0]):
+            result = self.run_roqet("-q", "-W", "0", "-r", "tsv", "-e", query)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            header, *rows = result.stdout.splitlines()
+            self.assertEqual(header, "?s")
+            self.assertEqual(sorted(rows), expected)
+
+    def test_numeric_literal_arithmetic_and_comparison(self):
+        query = (
+            "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
+            "SELECT ?ok WHERE { "
+            'VALUES (?large ?decimal ?subtype) { '
+            '(2147483648 "2147483648"^^xsd:decimal "2147483648"^^xsd:long) } '
+            "FILTER(?large = ?decimal && ?large = ?subtype "
+            "&& !sameTerm(?large, ?decimal) && !sameTerm(?large, ?subtype) "
+            "&& sameTerm(?large, xsd:integer(?large)) "
+            "&& sameTerm(?decimal, xsd:decimal(?large)) "
+            "&& ?subtype > 2147483647 && -2147483649 < -2147483648 "
+            "&& -2147483648 < 2147483647 "
+            "&& ?large + 1 = 2147483649 && ?subtype - 1 = 2147483647 "
+            "&& ?large * 2 = 4294967296 && ?decimal / 2 = 1073741824) "
+            'BIND("ok" AS ?ok) }'
+        )
+        result = self.run_roqet("-q", "-W", "0", "-r", "tsv", "-e", query)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, '?ok\n"ok"\n')
+
     def queries(self, path):
         """Get the results of requesting path in each way."""
         for query in (self.protocol, self.service):

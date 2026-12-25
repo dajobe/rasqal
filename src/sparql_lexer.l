@@ -1690,7 +1690,7 @@ sparql_token_print(rasqal_world* world, int token, YYSTYPE *lval)
     case INTEGER_LITERAL:
     case INTEGER_POSITIVE_LITERAL:
     case INTEGER_NEGATIVE_LITERAL:
-      raptor_snprintf(buffer, ST_BUFFER_LEN, "INTEGER_LITERAL(%d)", lval->literal->value.integer);
+      raptor_snprintf(buffer, ST_BUFFER_LEN, "INTEGER_LITERAL(%s)", lval->literal->string);
       return buffer;
 
     case DOUBLE_LITERAL:
