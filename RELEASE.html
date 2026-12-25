@@ -72,6 +72,8 @@
 <li><a href="https://github.com/dajobe/rasqal/issues/134">134</a>: SPARQL writer changes digit-only xsd:decimal literals outside the int range to integers</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/136">136</a>: DELETE WHERE accepts nested GRAPH blocks and extra groups outside the quad pattern grammar</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/137">137</a>: SPARQL IRI lexer accepts malformed Unicode escapes and silently changes the IRI</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/141">141</a>: Variable use warnings ignore variable scope: false and missing warnings</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/142">142</a>: HTML results make a link from any IRI, including javascript:</li>
 </ul>
 
 <h3>Changes that may affect existing queries and programs</h3>
@@ -80,7 +82,8 @@
 ignoring or altering part of it:</p>
 <ul>
 <li>Malformed <code>\u</code> and <code>\U</code> escapes in SPARQL
-literals and IRIs.  0.9.33 dropped the rest of the text.  Fixes <a href="https://github.com/dajobe/rasqal/issues/137">Issue #137</a></li>
+literals and IRIs.  0.9.33 dropped the rest of the text or changed it,
+for example by using only the digits before the mistake.  Fixes <a href="https://github.com/dajobe/rasqal/issues/137">Issue #137</a></li>
 <li>Characters that SPARQL does not allow in an IRI reference, such as
 spaces, braces and control characters, whether written directly or as
 an escape.  Fixes <a href="https://github.com/dajobe/rasqal/issues/122">Issue #122</a></li>
@@ -120,6 +123,17 @@ from making network requests.  Fixes <a href="https://github.com/dajobe/rasqal/i
 <p><code>roqet(1)</code> now prints the warnings that make it exit with
 status 2.  0.9.33 gave the exit status without the message.  Use
 <code>-W 0</code> to turn off both.</p>
+
+<p>The warnings about variables that are bound but unused, or used but
+never bound, now check each <code>SELECT</code> separately and also check
+<code>UNION</code> alternatives and the templates of SPARQL updates.  This
+removes some warnings and adds others, so the exit status of
+<code>roqet(1)</code> can change for a query that has not.  Fixes <a href="https://github.com/dajobe/rasqal/issues/141">Issue #141</a></p>
+
+<p>HTML query results now make a link only from <code>http</code>,
+<code>https</code>, <code>ftp</code> and <code>mailto</code> IRIs, and show
+others as text.  A <code>javascript:</code> IRI in the data was a link that
+ran a script when followed.  Fixes <a href="https://github.com/dajobe/rasqal/issues/142">Issue #142</a></p>
 
 <p>Removed the experimental <code>laqrs</code> query language, including
 <code>LET</code>, and the <code>mkr</code> query results format.
@@ -219,8 +233,8 @@ empty text.  Fixes <a href="https://github.com/dajobe/rasqal/issues/46">Issue #4
 for each solution.  Fixes <a href="https://github.com/dajobe/rasqal/issues/61">Issue #61</a></p>
 
 <p>Fixed <code>UUID()</code> and <code>STRUUID()</code> when built without
-a UUID library.  They returned the nil UUID, and now use random data from
-the operating system.  Fixes <a href="https://github.com/dajobe/rasqal/issues/113">Issue #113</a> and <a href="https://github.com/dajobe/rasqal/issues/124">Issue #124</a></p>
+a UUID library.  They returned values made from uninitialized memory, and
+now use random data from the operating system.  Fixes <a href="https://github.com/dajobe/rasqal/issues/113">Issue #113</a></p>
 
 <p>A prepared query with aggregates can be executed more than once and
 gives the same results each time.  Fixes <a href="https://github.com/dajobe/rasqal/issues/102">Issue #102</a></p>
@@ -236,8 +250,9 @@ use of the index were measured as up to about 5% slower.</p>
 <p><code>SELECT DISTINCT</code> with a <code>LIMIT</code> and no
 <code>ORDER BY</code> stops when it has enough rows.  Fixes <a href="https://github.com/dajobe/rasqal/issues/25">Issue #25</a></p>
 
-<p>Parsing and preparing queries with many triples, variables or blank
-nodes no longer takes quadratic time.  Fixes <a href="https://github.com/dajobe/rasqal/issues/33">Issue #33</a></p>
+<p>Parsing and preparing queries with large graph patterns, such as
+thousands of triples, variables or blank nodes, is much faster and no
+longer takes quadratic time.  Fixes <a href="https://github.com/dajobe/rasqal/issues/33">Issue #33</a></p>
 
 
 <h3>SERVICE and SPARQL protocol changes</h3>

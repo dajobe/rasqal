@@ -131,6 +131,7 @@
 0.9.33	type	-	-	0.9.34	type	rasqal_graph_comparison_options	-	Added for graph comparison in the query results comparison module
 0.9.33	type	-	-	0.9.34	type	rasqal_bnode_scope	-	Opaque type used by #rasqal_evaluation_context. For internal use.
 0.9.33	type	rasqal_evaluation_context	-	0.9.34	type	rasqal_evaluation_context	-	Added query and graph_origin fields for EXISTS and bnode_scope field for BNODE. Create with rasqal_new_evaluation_context(). Code that allocates the structure itself must be recompiled and must set it all to zero before use.
+0.9.33	type	rasqal_expression	-	0.9.34	type	rasqal_expression	-	Reserved bits 24 to 31 (0xFF000000) of the flags field for internal use. Applications should preserve them when they change the other flags
 0.9.33	type	rasqal_update_operation	-	0.9.34	type	rasqal_update_operation	-	Added using_graphs field for USING and USING NAMED
 0.9.33	type	-	-	0.9.34	type	rasqal_query_results_compare_difference	-	Added for structured difference reporting in query results comparison
 0.9.33	type	-	-	0.9.34	type	rasqal_query_results_compare_triple_difference	-	Added for structured triple difference reporting in query results comparison
