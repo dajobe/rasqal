@@ -1459,6 +1459,7 @@ check_service_query(rasqal_query* query, const char* expected)
   rasqal_algebra_node* node = NULL;
   rasqal_graph_pattern* body;
   rasqal_query* remote = NULL;
+  raptor_uri* remote_base = NULL;
   char* pattern = NULL;
   int failed = 1;
 
@@ -1475,8 +1476,14 @@ check_service_query(rasqal_query* query, const char* expected)
      !node->query_string)
     goto tidy;
 
+  /* An endpoint resolves relative IRIs against a base of its own */
+  remote_base = raptor_new_uri(query->world->raptor_world_ptr,
+                               (const unsigned char*)"http://remote.example/");
+  if(!remote_base)
+    goto tidy;
   remote = rasqal_new_query(query->world, "sparql", NULL);
-  failed = !remote || rasqal_query_prepare(remote, node->query_string, NULL) ||
+  failed = !remote ||
+           rasqal_query_prepare(remote, node->query_string, remote_base) ||
            strcmp((const char*)node->query_string, expected) ||
            compare_graph_patterns(pattern, remote->query_graph_pattern);
   if(failed)
@@ -1485,6 +1492,8 @@ check_service_query(rasqal_query* query, const char* expected)
   tidy:
   if(remote)
     rasqal_free_query(remote);
+  if(remote_base)
+    raptor_free_uri(remote_base);
   if(node)
     rasqal_free_algebra_node(node);
   rasqal_free_memory(pattern);
@@ -1742,6 +1751,141 @@ test_bind_round_trips(rasqal_world* world)
 }
 
 
+/* Check that a SERVICE body keeps its IRIs when sent to an endpoint */
+static int
+test_service_iris(rasqal_world* world)
+{
+#define TEST_BASE "BASE <http://example.org/base/> "
+#define TEST_PREFIX "PREFIX ex: <http://example.org/ns#> "
+#define TEST_SERVICE "SELECT * WHERE { SERVICE <http://example.org/sparql> "
+  static const struct {
+    const char* request;
+    const char* expected;
+  } cases[] = {
+    {
+      TEST_BASE TEST_SERVICE "{ <a> <p> ?o } }",
+      "SELECT *\n"
+      "WHERE {\n"
+      "  <http://example.org/base/a> <http://example.org/base/p> ?o .\n"
+      "}\n"
+    },
+    {
+      TEST_PREFIX TEST_SERVICE "{ ex:a ex:p ?o } }",
+      "SELECT *\n"
+      "WHERE {\n"
+      "  <http://example.org/ns#a> <http://example.org/ns#p> ?o .\n"
+      "}\n"
+    },
+    {
+      TEST_BASE "PREFIX ex: <ns#> " TEST_SERVICE "{ <a> ex:p ?o } }",
+      "SELECT *\n"
+      "WHERE {\n"
+      "  <http://example.org/base/a> <http://example.org/base/ns#p> ?o .\n"
+      "}\n"
+    },
+    {
+      /* No BASE: relative to the URI of the query document */
+      TEST_SERVICE "{ <a> <#p> ?o } }",
+      "SELECT *\n"
+      "WHERE {\n"
+      "  <http://example.org/dir/a> <http://example.org/dir/query.rq#p> ?o .\n"
+      "}\n"
+    },
+    {
+      /* The XML namespace has no prefix in SPARQL unless it is declared */
+      TEST_SERVICE "{ ?s <http://www.w3.org/XML/1998/namespacelang> ?o } }",
+      "SELECT *\n"
+      "WHERE {\n"
+      "  ?s <http://www.w3.org/XML/1998/namespacelang> ?o .\n"
+      "}\n"
+    },
+    {
+      /* IRIs outside triple subjects and predicates */
+      TEST_BASE TEST_PREFIX
+      "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
+      TEST_SERVICE "{ ?s a ex:C ; <p> \"1\"^^<dt> "
+      "GRAPH <g> { ?s <q> ?o } "
+      "BIND(<fn>(?o, ex:v) AS ?z) VALUES ?v { <v> } "
+      "SERVICE <inner> { ?s <r> ?z } "
+      "FILTER(xsd:integer(?o) = 1 && ?o != <x>) } }",
+      "SELECT *\n"
+      "WHERE {\n"
+      "  {\n"
+      "    ?s a <http://example.org/ns#C> .\n"
+      "    ?s <http://example.org/base/p> "
+      "\"1\"^^<http://example.org/base/dt> .\n"
+      "  }\n\n"
+      "  GRAPH <http://example.org/base/g> {\n"
+      "    {\n"
+      "      ?s <http://example.org/base/q> ?o .\n"
+      "    }\n"
+      "  }\n\n"
+      "  BIND(<http://example.org/base/fn>( ?o, <http://example.org/ns#v> ) "
+      "AS ?z)\n\n"
+      "  VALUES ?v { <http://example.org/base/v> }\n\n"
+      "  SERVICE <http://example.org/base/inner> {\n"
+      "    ?s <http://example.org/base/r> ?z .\n"
+      "  }\n"
+      "  FILTER( ( ( <http://www.w3.org/2001/XMLSchema#integer>( ?o ) = 1 ) "
+      "&& ( ?o != <http://example.org/base/x> ) ) )\n"
+      "}\n"
+    }
+  };
+#undef TEST_BASE
+#undef TEST_PREFIX
+#undef TEST_SERVICE
+  raptor_uri* document_uri;
+  size_t i;
+  int failures = 0;
+
+  document_uri = raptor_new_uri(world->raptor_world_ptr,
+                                (const unsigned char*)"http://example.org/dir/query.rq");
+  if(!document_uri)
+    return 1;
+
+  for(i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+
+    if(!query ||
+       rasqal_query_prepare(query, (const unsigned char*)cases[i].request,
+                            document_uri) ||
+       check_service_query(query, cases[i].expected)) {
+      fprintf(stderr, "SERVICE IRIs changed for %s\n", cases[i].request);
+      failures++;
+    }
+    if(query)
+      rasqal_free_query(query);
+  }
+  raptor_free_uri(document_uri);
+  return failures;
+}
+
+
+/* Check IRIs in a whole query, which unlike a SERVICE body has PREFIXes */
+static int
+test_iri_round_trip(rasqal_world* world)
+{
+  static const unsigned char request[] =
+    "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> SELECT * WHERE { "
+    "?s <http://www.w3.org/XML/1998/namespacelang> ?o "
+    "FILTER(xsd:integer(?o) = 1 && <http://example.org/fn>(?o)) }";
+  static const char expected[] =
+    "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>\n"
+    "SELECT *\n"
+    "WHERE {\n"
+    "  {\n"
+    "    {\n"
+    "      ?s <http://www.w3.org/XML/1998/namespacelang> ?o .\n"
+    "    }\n"
+    "    FILTER( ( ( xsd:integer( ?o ) = 1 ) && "
+    "<http://example.org/fn>( ?o ) ) )\n"
+    "  }\n"
+    "}\n";
+
+  return test_query_round_trip(world, "sparql", request, expected, NULL);
+}
+
+
 static void
 count_unused_warnings(void* user_data, raptor_log_message* message)
 {
@@ -1834,6 +1978,17 @@ main(int argc, char **argv) {
   }
 
   if(test_bind_round_trips(world)) {
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_service_iris(world)) {
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_iri_round_trip(world)) {
+    fprintf(stderr, "%s: IRI round trip failed\n", program);
     rc = 1;
     goto tidy;
   }

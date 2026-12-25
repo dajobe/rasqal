@@ -480,7 +480,7 @@ rasqal_query_write_sparql_expression(sparql_writer_context *wc,
       break;
 
     case RASQAL_EXPR_FUNCTION:
-      raptor_uri_write(e->name, iostr);
+      rasqal_query_write_sparql_uri(wc, iostr, e->name);
       raptor_iostream_counted_string_write("( ", 2, iostr);
       if(e->flags & RASQAL_EXPR_FLAG_DISTINCT)
         raptor_iostream_counted_string_write(" DISTINCT ", 10, iostr);
@@ -496,7 +496,7 @@ rasqal_query_write_sparql_expression(sparql_writer_context *wc,
       break;
 
     case RASQAL_EXPR_CAST:
-      raptor_uri_write(e->name, iostr);
+      rasqal_query_write_sparql_uri(wc, iostr, e->name);
       raptor_iostream_counted_string_write("( ", 2, iostr);
       rasqal_query_write_sparql_expression(wc, iostr, e->arg1);
       raptor_iostream_counted_string_write(" )", 2, iostr);
@@ -1105,10 +1105,21 @@ rasqal_query_write_sparql_projection(sparql_writer_context *wc,
 }
 
 
+/*
+ * rasqal_query_write_sparql_20060406_graph_pattern:
+ * @gp: graph pattern
+ * @iostr: iostream to write to
+ *
+ * INTERNAL - Write a graph pattern as a complete SELECT * query
+ *
+ * All URIs are written in absolute form, without BASE or PREFIX, so that
+ * the query means the same wherever it is evaluated.
+ *
+ * Return value: non-0 on failure
+ */
 int
 rasqal_query_write_sparql_20060406_graph_pattern(rasqal_graph_pattern* gp,
-                                                 raptor_iostream *iostr,
-                                                 raptor_uri* base_uri)
+                                                 raptor_iostream *iostr)
 {
   rasqal_world* world = gp->query->world;
   sparql_writer_context wc;
@@ -1118,18 +1129,12 @@ rasqal_query_write_sparql_20060406_graph_pattern(rasqal_graph_pattern* gp,
   wc.base_uri = NULL;
   wc.type_uri = raptor_new_uri_for_rdf_concept(world->raptor_world_ptr,
                                                RASQAL_GOOD_CAST(const unsigned char*, "type"));
-  wc.nstack = raptor_new_namespaces(world->raptor_world_ptr, 1);
-
-  if(base_uri)
-    /* from now on all URIs are relative to this */
-    wc.base_uri = raptor_uri_copy(base_uri);
+  wc.nstack = raptor_new_namespaces(world->raptor_world_ptr, 0);
 
   raptor_iostream_counted_string_write("SELECT *\nWHERE ", 15, iostr);
   rasqal_query_write_sparql_group(&wc, iostr, gp, 0);
 
   raptor_free_uri(wc.type_uri);
-  if(wc.base_uri)
-    raptor_free_uri(wc.base_uri);
   raptor_free_namespaces(wc.nstack);
 
   return 0;
@@ -1151,7 +1156,8 @@ rasqal_query_write_sparql_20060406(raptor_iostream *iostr,
 
   wc.type_uri = raptor_new_uri_for_rdf_concept(query->world->raptor_world_ptr,
                                                RASQAL_GOOD_CAST(const unsigned char*, "type"));
-  wc.nstack = raptor_new_namespaces(query->world->raptor_world_ptr, 1);
+  /* No default namespaces: SPARQL requires a PREFIX for each one used */
+  wc.nstack = raptor_new_namespaces(query->world->raptor_world_ptr, 0);
 
   if(base_uri) {
     raptor_iostream_counted_string_write("BASE ", 5, iostr);

@@ -1684,8 +1684,7 @@ rasqal_algebra_service_graph_pattern_to_algebra(rasqal_query* query,
   if(!iostr)
     goto fail;
 
-  rasqal_query_write_sparql_20060406_graph_pattern(inner_gp, iostr,
-                                                   query->base_uri);
+  rasqal_query_write_sparql_20060406_graph_pattern(inner_gp, iostr);
   raptor_free_iostream(iostr); iostr = NULL;
 
   RASQAL_DEBUG2("Formatted query string is '%s'", string);
