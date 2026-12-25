@@ -13,74 +13,374 @@
 <p>Not yet released.
 </p>
 
-<h3>Portability Changes</h3>
+<p>Issues Fixed:</p>
+<ul>
+<li><a href="https://github.com/dajobe/rasqal/issues/12">12</a>: Support for pcre2</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/18">18</a>: Unable to parse queries containing FILTER NOT EXISTS</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/24">24</a>: Huge difference of performances between two similar queries</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/25">25</a>: Performance hit with &quot;SELECT DISTINCT&quot;</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/26">26</a>: out of memory in parsing large sparql insert</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/27">27</a>: rasqal_ntriples.c:806: bad call to memset ?</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/28">28</a>: SPARQL service requests send no User-Agent and misread graph results</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/30">30</a>: Remove bundled N-Triples parser and require Raptor 2.0.12+</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/31">31</a>: DELETE/INSERT without WITH and USING clauses are not supported in updates</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/32">32</a>: Large object and predicate lists overflow the SPARQL parser stack</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/33">33</a>: Parsing queries with many variables or blank nodes is quadratic</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/35">35</a>: Raptor 2.0.17 breaks CONCAT, GROUP_CONCAT and query input from stdin</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/36">36</a>: Triple-quoted SPARQL literals silently become empty with Raptor 2.0.17</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/38">38</a>: SELECT * exposes variables private to subqueries, MINUS and EXISTS</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/40">40</a>: Uppercase Boolean lexical forms are silently rewritten to lowercase</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/46">46</a>: CONCAT of STR(true) and a string can return corrupt output</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/48">48</a>: Single-variable VALUES builds one wide row instead of one row per value</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/50">50</a>: VALUES rows lack the variable mapping needed for expression evaluation</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/54">54</a>: HAVING rejects a matching GROUP BY variable</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/55">55</a>: GROUP BY with an aliased arithmetic expression collapses distinct keys</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/56">56</a>: Independent subqueries sharing a SELECT alias overwrite each other's expressions</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/59">59</a>: GROUP_CONCAT ignores SEPARATOR and drops a shared language tag</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/61">61</a>: BNODE(str) reuses a blank node across separate solutions</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/66">66</a>: JOIN and MINUS treat different decimal spellings as compatible bindings</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/70">70</a>: GRAPH ?g loses rows from other named graphs when a subquery uses ORDER BY or GROUP BY</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/74">74</a>: GROUP BY without an aggregate returns one row per input instead of one per group</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/78">78</a>: Header-only CSV and TSV binding results fail to load</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/86">86</a>: DISTINCT and triple matching distinguish plain strings from explicit xsd:string literals</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/87">87</a>: GROUP BY merges decimal terms with different lexical forms</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/94">94</a>: A top-level OPTIONAL with no matches drops the empty solution</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/95">95</a>: HAVING treats COUNT as a scalar expression when the aggregate is absent from SELECT</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/97">97</a>: COUNT(?o) counts unbound values after an unmatched OPTIONAL</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/100">100</a>: ORDER BY evaluates an unprojected COUNT as a scalar expression</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/102">102</a>: Re-executing a prepared SELECT with COUNT(*) returns no rows after the first run</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/107">107</a>: Sibling subqueries sharing a GROUP BY alias overwrite each other's grouping expressions</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/111">111</a>: SERVICE fetches remote results when the noNet feature is set</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/112">112</a>: SPARQL writer omits the braces around a subselect, so SERVICE sends an invalid query</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/113">113</a>: UUID() and STRUUID() return the nil UUID when built with the internal generator</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/114">114</a>: SPARQL writer emits BIND as LAQRS LET, so SERVICE sends an invalid query</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/115">115</a>: SERVICE sends relative IRIs without the query's BASE</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/116">116</a>: VALUES with no variables fails query execution</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/118">118</a>: SERVICE with an endpoint variable bound by VALUES fails during algebra construction</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/119">119</a>: Query writer drops arguments of REPLACE and sameTerm and writes string functions as infix operators</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/120">120</a>: sparql_parse() ignores the parser return value, so some failed parses run as valid queries</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/121">121</a>: Query results format lookup by MIME type alone returns the default format</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/122">122</a>: Query writer emits characters that are not allowed in a SPARQL IRI reference</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/123">123</a>: Explicit group inside OPTIONAL loses its FILTER scope, giving wrong results</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/124">124</a>: Internal UUID generator draws from a 32-bit seeded stream, so UUID() and STRUUID() repeat across queries</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/125">125</a>: SERVICE returns partial rows when the endpoint response fails part-way through</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/128">128</a>: CSV and TSV results readers accept invalid variable headers</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/129">129</a>: RDF result-set reader emits bindings after Turtle parse errors</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/131">131</a>: SPARQL Update rejects GRAPH before the source of ADD, MOVE and COPY</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/132">132</a>: CREATE GRAPH sets SILENT even when omitted</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/133">133</a>: SPARQL Update writer drops WHERE from DELETE WHERE</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/134">134</a>: SPARQL writer changes digit-only xsd:decimal literals outside the int range to integers</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/136">136</a>: DELETE WHERE accepts nested GRAPH blocks and extra groups outside the quad pattern grammar</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/137">137</a>: SPARQL IRI lexer accepts malformed Unicode escapes and silently changes the IRI</li>
+</ul>
 
-<p>Update to use Bison 3.4+ and helper scripts similar to
-Raptor changes.</p>
+<h3>Changes that may affect existing queries and programs</h3>
 
-<p>Replace <code>sprintf()</code> with <code>snprintf()</code> and
-fix gcc pragma format wrappers.</p>
+<p>Rasqal now rejects some input that 0.9.33 accepted, usually by
+ignoring or altering part of it:</p>
+<ul>
+<li>Malformed <code>\u</code> and <code>\U</code> escapes in SPARQL
+literals and IRIs.  0.9.33 dropped the rest of the text.  Fixes <a href="https://github.com/dajobe/rasqal/issues/137">Issue #137</a></li>
+<li>Characters that SPARQL does not allow in an IRI reference, such as
+spaces, braces and control characters, whether written directly or as
+an escape.  Fixes <a href="https://github.com/dajobe/rasqal/issues/122">Issue #122</a></li>
+<li>Queries and updates where parsing ended early, for example at a name
+with an undeclared prefix.  0.9.33 could run the part before it:
+<code>CLEAR ex:g</code> was accepted as <code>CLEAR</code>.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/120">Issue #120</a></li>
+<li><code>DELETE WHERE</code> with blank nodes, nested
+<code>GRAPH</code> blocks, extra groups or anything else that is not a
+quad pattern.  Fixes <a href="https://github.com/dajobe/rasqal/issues/136">Issue #136</a></li>
+<li>A <code>SELECT</code> alias for a variable that a trailing
+<code>VALUES</code> already binds.</li>
+<li>CSV and TSV query results with malformed or duplicate variable
+names.  A header using the variable prefix of the other format, such as
+<code>x</code> rather than <code>?x</code> in TSV, is still accepted and
+gives a warning.  Fixes <a href="https://github.com/dajobe/rasqal/issues/128">Issue #128</a></li>
+</ul>
 
-<p>Windows / Visual Studio 2015 fixes with respect to snprintf,
-duplicate RASQAL_API and missing includes.
-</p>
+<p>Some valid queries return different answers because 0.9.33 was wrong.
+The query engine changes below describe them.</p>
 
-<p>Compilation warning pragmas extended to cover other false format
-string issues.  Generally we know the integer will fit the size.</p>
+<p>Programs that allocate a <code>rasqal_evaluation_context</code>
+themselves, for example on the stack, must be recompiled and must set the
+whole structure to zero before using it.  The structure gained fields
+that <code>rasqal_expression_evaluate2()</code> reads, so a program built
+with 0.9.33 that does this can crash.  Use
+<code>rasqal_new_evaluation_context()</code> instead; programs that
+already do need no change.</p>
 
-<p>clang workarounds for false warning pragmas.
-</p>
+<p>A query results format lookup by MIME type alone now returns the
+format with that type, or fails if there is none.  It previously always
+returned the SPARQL XML format.  Fixes <a href="https://github.com/dajobe/rasqal/issues/121">Issue #121</a></p>
 
-<p>Add support in time code for <code>__tm__gmtoff</code> field in
-struct tm as well as the previous <code>tm_gmtoff</code> field test.
-Restructure configure tests and inclusion of time headers to support
-this.
-</p>
+<p>The <code>noNet</code> feature now also stops <code>SERVICE</code>
+from making network requests.  Fixes <a href="https://github.com/dajobe/rasqal/issues/111">Issue #111</a></p>
 
-<p>Multiple miscellaneous portability fixes.</p>
+<p><code>roqet(1)</code> now prints the warnings that make it exit with
+status 2.  0.9.33 gave the exit status without the message.  Use
+<code>-W 0</code> to turn off both.</p>
+
+<p>Removed the experimental <code>laqrs</code> query language, including
+<code>LET</code>, and the <code>mkr</code> query results format.
+Use <code>BIND</code> in place of <code>LET</code>.</p>
+
+<p>Raptor 2.0.15 or newer is now required, which removed Rasqal's own
+copy of the N-Triples term parser.  Fixes <a href="https://github.com/dajobe/rasqal/issues/27">Issue #27</a> and <a href="https://github.com/dajobe/rasqal/issues/30">Issue #30</a></p>
 
 
-<h3>Internal Changes</h3>
+<h3>SPARQL changes</h3>
 
-<p>Updated libsv to latest version.</p>
+<p>Added <code>FILTER EXISTS</code> and <code>FILTER NOT EXISTS</code>,
+which 0.9.33 could not parse.  Fixes <a href="https://github.com/dajobe/rasqal/issues/18">Issue #18</a></p>
+
+<p>Added execution of <code>MINUS</code>, which 0.9.33 parsed but did not
+evaluate.</p>
+
+<p>Added SPARQL Update support for <code>DELETE</code> with
+<code>INSERT</code> without needing <code>WITH</code>, and for
+<code>USING</code> and <code>USING NAMED</code>.  Fixes <a href="https://github.com/dajobe/rasqal/issues/31">Issue #31</a></p>
+
+<p>Accepted <code>GRAPH</code> before the source graph of
+<code>ADD</code>, <code>MOVE</code> and <code>COPY</code>, and stopped
+<code>CREATE GRAPH</code> always being <code>SILENT</code>.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/131">Issue #131</a> and <a href="https://github.com/dajobe/rasqal/issues/132">Issue #132</a></p>
+
+<p>Fixed <code>DELETE WHERE</code> to support several
+<code>GRAPH</code> blocks and to use only the triples of its own
+pattern.</p>
+
+<p>Accepted repeated semicolons in triples, and <code>DISTINCT</code> in
+extension function calls and casts.</p>
+
+<p>Fixed parsing of signed numbers in expressions such as
+<code>3 -1</code> and <code>1 +2 *3</code>, which gave wrong answers or
+wrote outside a buffer.</p>
+
+<p>Large triple blocks, object lists and predicate lists no longer
+overflow the parser stack.  Fixes <a href="https://github.com/dajobe/rasqal/issues/26">Issue #26</a> and <a href="https://github.com/dajobe/rasqal/issues/32">Issue #32</a></p>
 
 
-<h3>General Changes</h3>
+<h3>Query engine changes</h3>
 
-<p>Several dead code and use after free fixes found by Coverity.</p>
+<p>Fixed the scope of variables in subqueries, <code>UNION</code>,
+<code>BIND</code>, <code>FILTER</code> and <code>OPTIONAL</code>.
+<code>SELECT *</code> no longer returns variables private to a subquery,
+independent subqueries can use the same alias, and a
+<code>FILTER</code> in a nested group inside <code>OPTIONAL</code> applies
+only to that group.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/38">Issue #38</a>, <a href="https://github.com/dajobe/rasqal/issues/56">Issue #56</a>, <a href="https://github.com/dajobe/rasqal/issues/107">Issue #107</a> and <a href="https://github.com/dajobe/rasqal/issues/123">Issue #123</a></p>
 
-<p>Merge pull request https://github.com/dajobe/rasqal/pull/6 from
-Michael Stahl (mistmist) upstreaming LibreOffice patches.  Thanks for
-the pull request and patches.
-</p>
+<p>Fixed <code>VALUES</code> with one variable, with no variables and
+when used by expressions.  Fixes <a href="https://github.com/dajobe/rasqal/issues/48">Issue #48</a>, <a href="https://github.com/dajobe/rasqal/issues/50">Issue #50</a> and <a href="https://github.com/dajobe/rasqal/issues/116">Issue #116</a></p>
 
-<p>Update autoconf to remove obsolete macros such as AC_HEADER_STDC.
-</p>
+<p>Fixed grouping and aggregates:</p>
+<ul>
+<li><code>GROUP BY</code> without an aggregate returns one row per group.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/74">Issue #74</a></li>
+<li><code>GROUP BY</code> with an expression alias groups by the value of
+the expression.  Fixes <a href="https://github.com/dajobe/rasqal/issues/55">Issue #55</a></li>
+<li><code>GROUP BY</code> with no input rows returns no groups, and an
+aggregate without <code>GROUP BY</code> then returns one row.</li>
+<li><code>HAVING</code> and <code>ORDER BY</code> can use the grouping
+variables and aggregates that are not selected.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/54">Issue #54</a>, <a href="https://github.com/dajobe/rasqal/issues/95">Issue #95</a> and <a href="https://github.com/dajobe/rasqal/issues/100">Issue #100</a></li>
+<li><code>COUNT</code> ignores unbound values and
+<code>COUNT(DISTINCT *)</code> counts distinct rows.  Fixes <a href="https://github.com/dajobe/rasqal/issues/97">Issue #97</a></li>
+<li><code>GROUP_CONCAT</code> uses its <code>SEPARATOR</code> and keeps a
+language shared by all values.  Fixes <a href="https://github.com/dajobe/rasqal/issues/59">Issue #59</a></li>
+</ul>
 
-<p>Use raptor_www_set_http_accept2 for raptor2 2.0.16 or newer
-as the older one has been deprecated, to avoid a compile warning.
-</p>
+<p>Fixed <code>GRAPH</code> with a variable losing the results of some
+named graphs when it contains a subquery with <code>ORDER BY</code> or
+<code>GROUP BY</code>.  Fixes <a href="https://github.com/dajobe/rasqal/issues/70">Issue #70</a></p>
 
-<h3>Query Engine Fixes</h3>
+<p>An <code>OPTIONAL</code> with nothing before it now returns one
+solution when it does not match, and a <code>BIND</code> or
+<code>SELECT</code> expression that fails leaves its variable unbound and
+keeps the row.  Fixes <a href="https://github.com/dajobe/rasqal/issues/94">Issue #94</a></p>
 
-<p>Fix rasqal_query_convert_blank_node_to_anonymous_variable()
-ownership issue after conversion.
-</p>
+<p>Joins, grouping and matching now compare RDF terms.  Numbers with
+different spellings such as <code>1.0</code> and <code>01.0</code> are
+different terms, and plain literals match the same
+<code>xsd:string</code> literals.  Boolean literals keep their spelling.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/40">Issue #40</a>, <a href="https://github.com/dajobe/rasqal/issues/66">Issue #66</a>, <a href="https://github.com/dajobe/rasqal/issues/86">Issue #86</a> and <a href="https://github.com/dajobe/rasqal/issues/87">Issue #87</a></p>
 
-<p>Clean up if rasqal_new_triples_source() constructor fails.
-</p>
+<p>Fixed integer arithmetic outside the range of an <code>int</code>,
+which wrapped around, and division and <code>ABS()</code> of doubles
+between -1 and 1.</p>
 
-<p>Free langtag name in lexer token destructor sparql_token_free().
-</p>
+<p>Fixed <code>CONCAT()</code> of computed values returning corrupt or
+empty text.  Fixes <a href="https://github.com/dajobe/rasqal/issues/46">Issue #46</a></p>
 
-<p>Pass back error if seq fails in
-rasqal_empty_rowsource_read_all_rows()
-</p>
+<p>Fixed the minutes of timezones when formatting dates and times.</p>
 
-<p>Merge pull request https://github.com/dajobe/rasqal/pull/13 from
-fweimer-rh configure: "Fix incorrect argument type in
-gcry_md_open". Thanks for the pull request and patch.
-</p>
+<p><code>BNODE()</code> with a string argument now makes a new blank node
+for each solution.  Fixes <a href="https://github.com/dajobe/rasqal/issues/61">Issue #61</a></p>
+
+<p>Fixed <code>UUID()</code> and <code>STRUUID()</code> when built without
+a UUID library.  They returned the nil UUID, and now use random data from
+the operating system.  Fixes <a href="https://github.com/dajobe/rasqal/issues/113">Issue #113</a> and <a href="https://github.com/dajobe/rasqal/issues/124">Issue #124</a></p>
+
+<p>A prepared query with aggregates can be executed more than once and
+gives the same results each time.  Fixes <a href="https://github.com/dajobe/rasqal/issues/102">Issue #102</a></p>
+
+
+<h3>Performance changes</h3>
+
+<p>Triples are now indexed as they are scanned, so joins no longer read
+all the data for every binding.  The query in <a href="https://github.com/dajobe/rasqal/issues/24">Issue #24</a> took about 17 seconds
+and now takes 0.1 seconds.  A few queries that stop early or make little
+use of the index were measured as up to about 5% slower.</p>
+
+<p><code>SELECT DISTINCT</code> with a <code>LIMIT</code> and no
+<code>ORDER BY</code> stops when it has enough rows.  Fixes <a href="https://github.com/dajobe/rasqal/issues/25">Issue #25</a></p>
+
+<p>Parsing and preparing queries with many triples, variables or blank
+nodes no longer takes quadratic time.  Fixes <a href="https://github.com/dajobe/rasqal/issues/33">Issue #33</a></p>
+
+
+<h3>SERVICE and SPARQL protocol changes</h3>
+
+<p><code>SERVICE</code> can now take its endpoint from a variable.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/118">Issue #118</a></p>
+
+<p>A failed or truncated response is now an error, or an empty solution
+with <code>SILENT</code>, rather than returning the rows read before the
+failure.  Fixes <a href="https://github.com/dajobe/rasqal/issues/125">Issue #125</a></p>
+
+<p>Requests now send a <code>User-Agent</code>, and unreadable responses
+are reported with their media type.  Fixes <a href="https://github.com/dajobe/rasqal/issues/28">Issue #28</a></p>
+
+<p>Queries sent to an endpoint now use absolute IRIs.  Rasqal gives a
+warning if one of them is a <code>file:</code> IRI, as happens when a
+relative IRI is used without <code>BASE</code>.  Fixes <a href="https://github.com/dajobe/rasqal/issues/115">Issue #115</a></p>
+
+
+<h3>SPARQL query writer changes</h3>
+
+<p>Fixed the writer so that the queries it writes can be parsed again
+with the same meaning.  This affects queries sent to
+<code>SERVICE</code> endpoints as well as those written by
+<code>rasqal_query_write()</code>.  The fixes cover <code>BIND</code>,
+subqueries, <code>UNION</code>, <code>OPTIONAL</code> filters, function
+calls, numeric literals, IRIs and <code>DELETE WHERE</code>.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/112">Issue #112</a>, <a href="https://github.com/dajobe/rasqal/issues/114">Issue #114</a>, <a href="https://github.com/dajobe/rasqal/issues/119">Issue #119</a>, <a href="https://github.com/dajobe/rasqal/issues/133">Issue #133</a> and <a href="https://github.com/dajobe/rasqal/issues/134">Issue #134</a></p>
+
+
+<h3>Query result format changes</h3>
+
+<p>Added a reader and writer for the SPARQL Results JSON format with the
+name <code>srj</code>.  It needs the YAJL library when building.  The
+reader also accepts the older <code>typed-literal</code> terms and ignores
+extra members outside terms.  The <code>json</code> writer is still
+available without YAJL.</p>
+
+<p>Added writing of <code>ASK</code> results as CSV and TSV.</p>
+
+<p>Fixed reading CSV and TSV results that have a header and no rows.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/78">Issue #78</a></p>
+
+<p>Results in RDF that contain syntax errors are now rejected.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/129">Issue #129</a></p>
+
+
+<h3>API changes</h3>
+
+<p>No public functions were removed or had their arguments changed.</p>
+
+<p>Added a class to compare two query results, including graphs, and
+report the differences: <code>rasqal_new_query_results_compare()</code>,
+<code>rasqal_query_results_compare_execute()</code> and related functions
+and types.</p>
+
+<p>Added <code>rasqal_query_results_load_graph_iostream()</code> to load
+an RDF graph into a query results.</p>
+
+<p>Added <code>rasqal_evaluation_context_set_graph_origin()</code> and
+<code>rasqal_evaluation_context_get_graph_origin()</code>.</p>
+
+<p>Added fields at the end of <code>rasqal_evaluation_context</code>, as
+described above, and <code>using_graphs</code> at the end of
+<code>rasqal_update_operation</code>.</p>
+
+<p>Added <code>RASQAL_EXPR_EXISTS</code>,
+<code>RASQAL_EXPR_NOT_EXISTS</code>,
+<code>RASQAL_GRAPH_PATTERN_OPERATOR_EXISTS</code>,
+<code>RASQAL_GRAPH_PATTERN_OPERATOR_NOT_EXISTS</code> and
+<code>RASQAL_UPDATE_FLAGS_DELETE_WHERE</code>.  Renamed
+<code>RASQAL_GRAPH_PATTERN_OPERATOR_LET</code> to
+<code>RASQAL_GRAPH_PATTERN_OPERATOR_BIND</code>, keeping the old name as
+an alias.</p>
+
+<p>The shared library version is now 4:0:1, which keeps the same major
+version as 0.9.33.  Some internal functions that were exported by
+mistake, and were never in the public header, are gone.</p>
+
+
+<h3>Utility changes</h3>
+
+<p>Added <code>rasqal-compare(1)</code> to compare query results or RDF
+graphs in files.</p>
+
+<p><code>roqet(1)</code> now checks the argument of <code>-W</code>.</p>
+
+<p>Added an example Model Context Protocol server that runs SPARQL
+queries, <code>rasqal-mcp-server</code>.  It is neither supported nor
+installed.</p>
+
+
+<h3>Configuration and build changes</h3>
+
+<p>Added support for PCRE2, which is used in preference to PCRE.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/12">Issue #12</a></p>
+
+<p>Fixed Rasqal for changes in Raptor 2.0.17 that caused empty strings.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/35">Issue #35</a> and <a href="https://github.com/dajobe/rasqal/issues/36">Issue #36</a></p>
+
+<p>Building from GIT sources now requires Bison 3.4 or newer, Flex 2.6.4
+or 2.7.3 or newer, and Python 3, and uses the new
+<a href="https://github.com/dajobe/libfsp">libfsp</a> submodule.
+Building from a release tarball needs none of these, although
+<code>make check</code> needs Python 3.</p>
+
+<p>Fixed the libuuid check in <code>configure</code> with recent
+compilers, from <a href="https://github.com/dajobe/rasqal/pull/21">Pull Request #21</a> by Arsen Arsenovi&#263;, and the
+<code>gcry_md_open()</code> check, from <a href="https://github.com/dajobe/rasqal/pull/13">Pull Request #13</a> by Florian Weimer.
+Thanks.</p>
+
+<p>Fixed the <code>configure</code> checks for <code>gmtime_r()</code> and
+<code>timegm()</code>, and added support for the
+<code>__tm_gmtoff</code> field in <code>struct tm</code>.</p>
+
+<p>Fixed building in a separate directory, and updated
+<code>configure</code> to remove obsolete autoconf macros.</p>
+
+<p>Portability fixes for Windows and Visual Studio 2015 from LibreOffice
+in <a href="https://github.com/dajobe/rasqal/pull/6">Pull Request #6</a> by Michael Stahl and David Ostrovsky.  Thanks.</p>
+
+
+<h3>Other changes</h3>
+
+<p>Fixed several crashes, buffer overflows and memory leaks in the SPARQL
+parser, the query results readers and the query engine, many of them found
+by fuzzing.  Queries and results from untrusted sources could trigger
+some of these.</p>
+
+<p>Fixed callbacks being called through incompatible function pointers,
+from <a href="https://github.com/dajobe/rasqal/pull/106">Pull Request #106</a> by Mike Kruskal, and made an internal table constant, from
+<a href="https://github.com/dajobe/rasqal/pull/20">Pull Request #20</a> by Caol&#225;n McNamara.  Thanks.</p>
+
+<p>Fixed typos in <a href="https://github.com/dajobe/rasqal/pull/7">Pull Request #7</a> by Bruce Mitchener.  Thanks.</p>
+
+<p>Replaced the Perl and C test scripts with a Python 3 test framework,
+which runs the W3C SPARQL 1.1 test suites.</p>
+
+<p>Replaced <code>sprintf()</code> with <code>snprintf()</code>, worked
+around false GCC and Clang warnings, and fixed errors found by
+Coverity.</p>
+
+<p>Updated libsv and libmtwist to the latest versions.</p>
 
 
 <h2 id="rel0_9_33"><a name="rel0_9_33">Rasqal 0.9.33 changes</a></h2>
