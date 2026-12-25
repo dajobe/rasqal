@@ -115,7 +115,8 @@ EXTRA_DIST= \
 $(man_MANS) \
 roqet.html \
 rasqal-compare.html \
-test-mcp-server.py
+test-mcp-server.py \
+test-roqet-formats.py
 
 if MAINTAINER_MODE
 roqet.html: $(srcdir)/roqet.1 $(srcdir)/../scripts/fix-groff-xhtml.py
@@ -151,6 +152,10 @@ analyze: $(SOURCES)
 	done; \
 	set -e; exit $$result
 endif
+
+# Test the roqet result formats
+check-local: roqet$(EXEEXT)
+	@$(PYTHON3) $(srcdir)/test-roqet-formats.py ./roqet$(EXEEXT)
 
 # Test the MCP server
 test-mcp-server: rasqal-mcp-server
