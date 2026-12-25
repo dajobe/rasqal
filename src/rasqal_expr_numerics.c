@@ -368,17 +368,17 @@ rasqal_expression_evaluate_digest(rasqal_expression *e,
   
 
 #ifdef RASQAL_UUID_INTERNAL
-typedef union {
-  unsigned char b[16];
-  int16_t w[8];
-} uuid_t;
+/* An array like the libuuid uuid_t so that it is passed by reference.
+ * Not called uuid_t since system headers may define that.
+ */
+typedef unsigned char rasqal_uuid_t[RASQAL_UUID_LEN];
 
 /*
  * rasqal_uuid_generate:
  * @eval_context: evaluation context
- * @uuid: uuid object
+ * @uuid: uuid object to fill in
  *
- * INTERNAL - Generate a random UUID based on rasqal random
+ * INTERNAL - Generate a random (version 4) UUID based on rasqal random
  *
  * Byte offset
  *  0 1 2 3  4 5  6 7  8 9 101112131415
@@ -387,17 +387,25 @@ typedef union {
  * where x is any hexadecimal digit and y is one of 8, 9, a, or b.
  */
 static void
-rasqal_uuid_generate(rasqal_evaluation_context *eval_context, uuid_t ptr)
+rasqal_uuid_generate(rasqal_evaluation_context *eval_context,
+                     rasqal_uuid_t uuid)
 {
-  int16_t* out = ptr.w;
-  unsigned char* outc = ptr.b;
-  unsigned int i;
-  for(i = 0; i < (RASQAL_UUID_LEN / sizeof(int16_t)); i++) {
-    *out++ = rasqal_random_irand(eval_context->random);
+  int i;
+
+  for(i = 0; i < RASQAL_UUID_LEN; i++) {
+    unsigned int r;
+
+    /* Use bits 7 to 14, which are random for any RAND_MAX. When it is
+     * 0x7fff they are the top 8 of 15 bits; when it is 0x7fffffff they
+     * are in the middle of 31 bits and the higher bits are not used.
+     * The lowest 7 bits are avoided as some generators make them weak.
+     */
+    r = RASQAL_GOOD_CAST(unsigned int, rasqal_random_irand(eval_context->random));
+    uuid[i] = RASQAL_GOOD_CAST(unsigned char, (r >> 7) & 0xFF);
   }
 
-  outc[6] = (outc[6] & 0x0F) | 0x40;
-  outc[8] = (outc[8] & 0x3F) | 0x80;
+  uuid[6] = (uuid[6] & 0x0F) | 0x40;
+  uuid[8] = (uuid[8] & 0x3F) | 0x80;
 }
 #endif
 
@@ -419,16 +427,22 @@ rasqal_expression_evaluate_uuid(rasqal_expression *e,
 {
   rasqal_world* world;
 #if defined(RASQAL_UUID_OSSP)
-  uuid_t* data;
+  uuid_t* data = NULL;
+  uuid_rc_t rc;
+  size_t data_len = RASQAL_UUID_STRING_LEN + 1;
+#else
+#ifdef RASQAL_UUID_INTERNAL
+  rasqal_uuid_t data; /* static */
 #else
   uuid_t data; /* static */
+#endif
+  unsigned short hex;
+  unsigned char c;
   int i;
 #endif
   size_t output_len = RASQAL_UUID_STRING_LEN;
   unsigned char* output;
   unsigned char* p;
-  unsigned short hex;
-  unsigned char c;
   raptor_uri* u;
   rasqal_literal* l;
 
@@ -446,11 +460,14 @@ rasqal_expression_evaluate_uuid(rasqal_expression *e,
   uuid_generate(data);
 #endif
 #if defined(RASQAL_UUID_OSSP)
-  uuid_create(&data);
-  uuid_make(data, UUID_MAKE_V1);
+  if(uuid_create(&data) != UUID_RC_OK)
+    return NULL;
+  if(uuid_make(data, UUID_MAKE_V1) != UUID_RC_OK) {
+    uuid_destroy(data);
+    return NULL;
+  }
 #endif
 #ifdef RASQAL_UUID_INTERNAL
-  memset(&data, '\0', sizeof(data));
   rasqal_uuid_generate(eval_context, data);
 #endif
 
@@ -472,15 +489,15 @@ rasqal_expression_evaluate_uuid(rasqal_expression *e,
   }
 
 #if defined(RASQAL_UUID_OSSP)
-  uuid_export(data, UUID_FMT_STR, p, /* data_len */ NULL);
+  rc = uuid_export(data, UUID_FMT_STR, &p, &data_len);
   uuid_destroy(data);
+  if(rc != UUID_RC_OK) {
+    RASQAL_FREE(char*, output);
+    return NULL;
+  }
 #else
   for(i = 0; i < RASQAL_UUID_LEN; i++) {
-#ifdef RASQAL_UUID_INTERNAL
-    c = data.b[i];
-#else
     c = data[i];
-#endif
 
     hex = (c & 0xf0) >> 4;
     *p++ = RASQAL_GOOD_CAST(unsigned char, (hex < 10) ? ('0' + hex) : ('a' + hex - 10));

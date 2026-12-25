@@ -1684,6 +1684,8 @@ rasqal_expression_is_constant(rasqal_expression* e)
       
     case RASQAL_EXPR_BNODE:
     case RASQAL_EXPR_RAND:
+    case RASQAL_EXPR_UUID:
+    case RASQAL_EXPR_STRUUID:
     case RASQAL_EXPR_COUNT:
     case RASQAL_EXPR_SUM:
     case RASQAL_EXPR_AVG:
@@ -1785,8 +1787,6 @@ rasqal_expression_is_constant(rasqal_expression* e)
     case RASQAL_EXPR_SHA256:
     case RASQAL_EXPR_SHA384:
     case RASQAL_EXPR_SHA512:
-    case RASQAL_EXPR_UUID:
-    case RASQAL_EXPR_STRUUID:
       result = (e->arg1) ? rasqal_expression_is_constant(e->arg1) : 1;
       break;
 

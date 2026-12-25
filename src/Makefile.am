@@ -58,6 +58,7 @@ rasqal_rowsource_aggregation_test$(EXEEXT) \
 rasqal_literal_test$(EXEEXT) \
 rasqal_regex_test$(EXEEXT) \
 rasqal_random_test$(EXEEXT) \
+rasqal_uuid_test$(EXEEXT) \
 rasqal_xsd_datatypes_test$(EXEEXT) \
 rasqal_query_results_test$(EXEEXT) \
 rasqal_query_results_compare_test$(EXEEXT) \
@@ -372,6 +373,9 @@ rasqal_expr_unbound_test_LDADD = librasqal.la
 rasqal_random_test_SOURCES = rasqal_random.c
 rasqal_random_test_CPPFLAGS = -DSTANDALONE
 rasqal_random_test_LDADD = librasqal.la
+
+rasqal_uuid_test_SOURCES = rasqal_uuid_test.c
+rasqal_uuid_test_LDADD = librasqal.la
 
 rasqal_xsd_datatypes_test_SOURCES = rasqal_xsd_datatypes.c
 rasqal_xsd_datatypes_test_CPPFLAGS = -DSTANDALONE
