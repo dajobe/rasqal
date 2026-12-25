@@ -1,0 +1,108 @@
+name: Release CI
+
+# Run by hand only, from the Actions tab or with
+# gh workflow run release-ci.yml --ref BRANCH
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PACKAGES: >-
+    autoconf
+    automake
+    bison
+    build-essential
+    flex
+    gtk-doc-tools
+    libcurl4-gnutls-dev
+    libgmp-dev
+    libmhash-dev
+    libmpfr-dev
+    libpcre2-dev
+    libtool
+    libxml2-dev
+    libxslt1-dev
+    libyajl-dev
+    pkg-config
+    python-is-python3
+    uuid-dev
+
+jobs:
+  distcheck:
+    name: Distribution check, stable Raptor
+    # Raptor releases up to 2.0.16 do not compile on Ubuntu 26.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      # groff and tidy generate the HTML manual pages in the tarball;
+      # lynx generates its text files.
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          # shellcheck disable=SC2086
+          sudo apt-get install -y --no-install-recommends \
+            $PACKAGES groff lynx tidy
+
+      - name: Install Raptor
+        run: .github/scripts/install-raptor.sh stable
+
+      - name: Configure
+        run: ./autogen.sh --enable-gtk-doc
+
+      - name: Build
+        run: make
+
+      - name: Check configuration
+        run: .github/scripts/check-build.sh full
+
+      - name: Distribution check
+        run: make distcheck
+
+      - name: Upload source tarball
+        uses: actions/upload-artifact@v7
+        with:
+          name: source-tarball
+          path: rasqal-*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  oldest-raptor:
+    name: GCC, oldest supported Raptor
+    # Raptor releases up to 2.0.16 do not compile on Ubuntu 26.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          # shellcheck disable=SC2086
+          sudo apt-get install -y --no-install-recommends $PACKAGES
+
+      - name: Install Raptor
+        run: .github/scripts/install-raptor.sh oldest
+
+      - name: Configure
+        run: ./autogen.sh --disable-gtk-doc
+
+      - name: Build
+        run: make
+
+      - name: Check configuration
+        run: .github/scripts/check-build.sh full
+
+      - name: Test
+        run: make check VERBOSE=1
