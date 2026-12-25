@@ -1342,6 +1342,27 @@ check_boolean_terms(rasqal_query* query)
 }
 
 
+static void*
+write_query_to_string(rasqal_query* query)
+{
+  raptor_iostream* iostr;
+  void* output = NULL;
+  int rc;
+
+  iostr = raptor_new_iostream_to_string(query->world->raptor_world_ptr,
+                                        &output, NULL, rasqal_alloc_memory);
+  if(!iostr)
+    return NULL;
+  rc = rasqal_query_write(iostr, query, NULL, NULL);
+  raptor_free_iostream(iostr);
+  if(rc && output) {
+    rasqal_free_memory(output);
+    return NULL;
+  }
+  return output;
+}
+
+
 static int
 test_query_round_trip(rasqal_world* world, const char* language,
                       const unsigned char* request,
@@ -1349,7 +1370,6 @@ test_query_round_trip(rasqal_world* world, const char* language,
                       int (*check)(rasqal_query*))
 {
   rasqal_query* query = rasqal_new_query(world, language, NULL);
-  raptor_iostream* iostr;
   void* output = NULL;
   int rc = 1;
 
@@ -1358,16 +1378,9 @@ test_query_round_trip(rasqal_world* world, const char* language,
   if(rasqal_query_prepare(query, request, NULL) || (check && check(query)))
     goto tidy;
 
-  iostr = raptor_new_iostream_to_string(world->raptor_world_ptr, &output,
-                                        NULL, rasqal_alloc_memory);
-  if(!iostr)
+  output = write_query_to_string(query);
+  if(!output)
     goto tidy;
-  rc = rasqal_query_write(iostr, query, NULL, NULL);
-  raptor_free_iostream(iostr);
-  if(rc || !output) {
-    rc = 1;
-    goto tidy;
-  }
   if(expected && strcmp((const char*)output, expected)) {
     fprintf(stderr, "Unexpected serialized query:\n%s", (const char*)output);
     rc = 1;
@@ -1377,6 +1390,14 @@ test_query_round_trip(rasqal_world* world, const char* language,
   query = rasqal_new_query(world, language, NULL);
   rc = !query || rasqal_query_prepare(query, (const unsigned char*)output, NULL) ||
        (check && check(query));
+  if(!rc && expected) {
+    void* written_again = write_query_to_string(query);
+    rc = !written_again || strcmp((const char*)written_again, (const char*)output);
+    if(rc)
+      fprintf(stderr, "Serialized query changed after parsing again\n");
+    if(written_again)
+      rasqal_free_memory(written_again);
+  }
 
   tidy:
   if(output)
@@ -1388,17 +1409,8 @@ test_query_round_trip(rasqal_world* world, const char* language,
 
 
 static int
-check_subselect_service(rasqal_query* query)
+check_service_query(rasqal_query* query, const char* expected)
 {
-  static const char expected[] =
-    "SELECT *\n"
-    "WHERE {\n"
-    "  SELECT ?s\n"
-    "  WHERE {\n"
-    "    ?s a <http://xmlns.com/foaf/0.1/Organization> .\n"
-    "  }\n"
-    "  LIMIT 1\n"
-    "}\n";
   rasqal_algebra_node* node;
   rasqal_query* remote = NULL;
   int failed = 1;
@@ -1420,6 +1432,78 @@ check_subselect_service(rasqal_query* query)
     rasqal_free_query(remote);
   rasqal_free_algebra_node(node);
   return failed;
+}
+
+
+static int
+check_subselect_service(rasqal_query* query)
+{
+  return check_service_query(query,
+    "SELECT *\n"
+    "WHERE {\n"
+    "  SELECT ?s\n"
+    "  WHERE {\n"
+    "    ?s a <http://xmlns.com/foaf/0.1/Organization> .\n"
+    "  }\n"
+    "  LIMIT 1\n"
+    "}\n");
+}
+
+
+static int
+check_union_service(rasqal_query* query)
+{
+  return check_service_query(query,
+    "SELECT *\n"
+    "WHERE {\n"
+    "  {\n"
+    "    ?s ?q ?r .\n"
+    "  }\n"
+    " UNION {\n"
+    "    MINUS {\n"
+    "      SELECT ?s\n"
+    "      WHERE {\n"
+    "        ?s ?p ?o .\n"
+    "      }\n"
+    "      LIMIT 1\n"
+    "    }\n"
+    "  }\n"
+    "}\n");
+}
+
+
+static int
+test_union_operand_round_trips(rasqal_world* world)
+{
+  static const char* const operands[] = {
+    "MINUS { ?s ?q ?r }",
+    "MINUS { SELECT ?s WHERE { ?s ?p ?o } LIMIT 1 }",
+    "GRAPH <urn:graph> { ?s ?q ?r }",
+    "SERVICE <http://example.org/sparql> { ?s ?q ?r }",
+    "VALUES ?s { 1 2 }"
+  };
+  static const char other[] = "?s ?p ?o";
+  unsigned char request[256];
+  size_t i;
+  int position;
+
+  for(i = 0; i < sizeof(operands) / sizeof(operands[0]); i++) {
+    for(position = 0; position < 2; position++) {
+      const char* left = position == 0 ? operands[i] : other;
+      const char* right = position == 0 ? other : operands[i];
+      raptor_snprintf((char*)request, sizeof(request),
+                      "SELECT ?s WHERE { { %s } UNION { %s } }", left, right);
+      if(test_query_round_trip(world, "sparql", request, NULL, NULL)) {
+        fprintf(stderr, "UNION round trip failed for %s\n", request);
+        return 1;
+      }
+    }
+  }
+
+  return test_query_round_trip(world, "sparql", (const unsigned char*)
+    "SELECT ?s WHERE { SERVICE <http://example.org/sparql> { { ?s ?q ?r } "
+    "UNION { MINUS { SELECT ?s WHERE { ?s ?p ?o } LIMIT 1 } } } }",
+    NULL, check_union_service);
 }
 
 
@@ -1497,6 +1581,50 @@ test_subselect_round_trips(rasqal_world* world)
       "  ORDER BY DESC( ?n )\n"
       "  LIMIT 0 OFFSET 2\n"
       "  VALUES ?k { 1 2 UNDEF }\n"
+      "}\n",
+      NULL
+    },
+    {
+      "SELECT ?s ?r ?o WHERE { ?s ?q ?r OPTIONAL { "
+      "{ SELECT ?s ?o WHERE { ?s ?p ?o } } FILTER(?o = ?r) } }",
+      "SELECT ?s ?r ?o\n"
+      "WHERE {\n"
+      "  {\n"
+      "    {\n"
+      "      ?s ?q ?r .\n"
+      "    }\n\n"
+      "    OPTIONAL {\n"
+      "      {\n"
+      "        SELECT ?s ?o\n"
+      "        WHERE {\n"
+      "          ?s ?p ?o .\n"
+      "        }\n"
+      "      }\n"
+      "      FILTER( ( ?o = ?r ) )\n"
+      "    }\n"
+      "  }\n"
+      "}\n",
+      NULL
+    },
+    {
+      "SELECT ?s WHERE { ?s ?q ?r FILTER NOT EXISTS { "
+      "{ SELECT ?s WHERE { ?s ?p ?o } } FILTER(?s != ?r) } }",
+      "SELECT ?s\n"
+      "WHERE {\n"
+      "  {\n"
+      "    {\n"
+      "      ?s ?q ?r .\n"
+      "    }\n"
+      "    FILTER( NOT EXISTS {\n"
+      "      {\n"
+      "        SELECT ?s\n"
+      "        WHERE {\n"
+      "          ?s ?p ?o .\n"
+      "        }\n"
+      "      }\n"
+      "      FILTER( ( ?s != ?r ) )\n"
+      "    } )\n"
+      "  }\n"
       "}\n",
       NULL
     }
@@ -1603,6 +1731,12 @@ main(int argc, char **argv) {
   }
 
   if(test_subselect_round_trips(world)) {
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_union_operand_round_trips(world)) {
+    fprintf(stderr, "%s: UNION operand round trip failed\n", program);
     rc = 1;
     goto tidy;
   }
