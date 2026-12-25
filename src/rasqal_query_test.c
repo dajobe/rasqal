@@ -2888,14 +2888,15 @@ test_iri_round_trips(rasqal_world* world)
 {
   static const unsigned char constructors[] =
     "BASE <http://example.org/base/> SELECT (IRI(\"a\") AS ?u) WHERE { "
-    "?s ?p ?o } GROUP BY IRI(\"g\") HAVING IRI(\"h\") ORDER BY IRI(\"j\")";
+    "?s ?p ?o } GROUP BY IRI(\"g\") HAVING IRI(\"h a%20b<>{}|^\") "
+    "ORDER BY IRI(\"j\")";
   static const char expected_constructors[] =
     "SELECT ( <http://example.org/base/a> AS ?u )\n"
     "WHERE {\n"
     "  ?s ?p ?o .\n"
     "}\n"
     "GROUP BY ( <http://example.org/base/g> )\n"
-    "HAVING ( <http://example.org/base/h> )\n"
+    "HAVING ( <http://example.org/base/h%20a%20b%3C%3E%7B%7D%7C%5E> )\n"
     "ORDER BY ( <http://example.org/base/j> )\n";
   /* Only names that SPARQL allows after a prefix can be abbreviated */
   static const unsigned char names[] =

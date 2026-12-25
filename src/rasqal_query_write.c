@@ -85,6 +85,7 @@ rasqal_query_write_sparql_uri(sparql_writer_context *wc,
                               raptor_iostream* iostr, raptor_uri* uri)
 {
   size_t len;
+  size_t i, start = 0;
   unsigned char* string;
   raptor_qname* qname;
 
@@ -114,7 +115,23 @@ rasqal_query_write_sparql_uri(sparql_writer_context *wc,
     string = raptor_uri_to_relative_counted_uri_string(wc->base_uri, uri, &len);
 
   raptor_iostream_write_byte('<', iostr);
-  raptor_string_ntriples_write(string, len, '>', iostr);
+  /* API and computed IRIs can contain characters that the parser rejects
+   * even when written as Unicode escapes. Leave existing %HH intact.
+   */
+  for(i = 0; i < len; i++) {
+    static const char hex[] = "0123456789ABCDEF";
+    unsigned char c = string[i];
+    if(c > 0x20 && !strchr("<>\"{}|^`\\", c))
+      continue;
+    if(i > start)
+      raptor_iostream_counted_string_write(string + start, i - start, iostr);
+    raptor_iostream_write_byte('%', iostr);
+    raptor_iostream_write_byte(hex[c >> 4], iostr);
+    raptor_iostream_write_byte(hex[c & 15], iostr);
+    start = i + 1;
+  }
+  if(start < len)
+    raptor_iostream_counted_string_write(string + start, len - start, iostr);
   raptor_iostream_write_byte('>', iostr);
 
   if(wc->base_uri)

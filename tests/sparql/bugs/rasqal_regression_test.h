@@ -27,7 +27,7 @@
 
 typedef enum {
   INLINE_QUERY,
-  INVALID_QUERY,
+  INVALID_QUERY, /* prepare fails with one error containing expected */
   NAMED_GRAPH_QUERY,
   TWO_NAMED_GRAPHS_QUERY,
   GRAPH_PAIR_QUERY, /* graph-a.ttl as :graph, graph-b.ttl as :other */
@@ -112,5 +112,6 @@ extern const regression_test tests_103[];
 extern const regression_test tests_104[];
 extern const regression_test tests_107[];
 extern const regression_test tests_116[];
+extern const regression_test tests_122[];
 
 #endif

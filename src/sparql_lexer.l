@@ -146,6 +146,7 @@ typedef enum {
 static int rasqal_sparql_name_check(unsigned char *string, size_t length, sparql_name_check_flags check_flags);
 static unsigned char *sparql_copy_name(rasqal_query *rq, const unsigned char *text, size_t len, sparql_name_check_flags check_flags);
 static raptor_uri* sparql_copy_qname(rasqal_query *rq, const unsigned char *text, size_t len);
+static int sparql_check_iri_chars(rasqal_query *rq, const unsigned char *string, size_t len);
 static unsigned char *sparql_copy_string_token(rasqal_query* rq, unsigned char *text, size_t len, int delim);
 static int sparql_stringbuffer_append_sparql_string(rasqal_query* rq, raptor_stringbuffer* stringbuffer, const unsigned char *text, size_t len, int delim);
 
@@ -268,10 +269,25 @@ BNAME "_:"{NCNAME2}
  */
 BNAME2 "<_:"{NCNAME2}">"
 
+/* SPARQL 1.1 [139] IRIREF ::= '<' ([^<>"{}|^`\]-[#x00-#x20])* '>'
+ *
+ * '\' is allowed here only to start an escape.  Characters that are
+ * written as escapes are checked after decoding.
+ */
+IRICHAR [^\x00-\x20<>\"{}|^`]
+IRICHAR1 [^\x00-\x20<>\"{}|^`=]
+
 /* The initial char conditions are to ensure this doesn't grab < or <= 
  * as operators.  starting with <_: is caught by BNAME2 above.
  **/
-QUOTEDURI \<[^><= ][^>]*\>|"<>"
+QUOTEDURI \<{IRICHAR1}{IRICHAR}*\>|"<>"
+
+/* An IRI reference up to the first literal character that is not allowed.
+ *
+ * This matches no valid token: "<" is not an operator before a letter,
+ * and QUOTEDURI needs a '>' where this has the bad character.
+ */
+BADQUOTEDURI \<[A-Za-z]{IRICHAR}*[\x01-\x20<\"{}|^`]
 
 INTEGER [0-9]+
 DECIMAL [0-9]+"."[0-9]*|"."[0-9]+
@@ -721,14 +737,22 @@ EXPONENT [eE][+-]?[0-9]+
                   yylval->uri = raptor_uri_copy(rq->base_uri);
                 else {
                   unsigned char* uri_string;
+                  size_t uri_len;
 
                   yytext[yyleng-1] = '\0';
                   uri_string = rasqal_escaped_name_to_utf8_string(RASQAL_GOOD_CAST(unsigned char*, yytext) + 1,
-                                                                  yyleng-1,
-                                                                  NULL,
+                                                                  yyleng-2,
+                                                                  &uri_len,
                                                                   sparql_syntax_error, rq);
-                  if(!uri_string)
-                    YY_REPORT_ERROR_EOF("rasqal_escaped_name_to_utf8_string failed");
+                  if(!uri_string) {
+                    sparql_syntax_error(rq, "Failed to decode SPARQL IRI reference");
+                    yyterminate();
+                  }
+
+                  if(sparql_check_iri_chars(rq, uri_string, uri_len)) {
+                    RASQAL_FREE(char*, uri_string);
+                    yyterminate();
+                  }
 
                   yylval->uri = raptor_new_uri_relative_to_base(rq->world->raptor_world_ptr, rq->base_uri, uri_string);
                   RASQAL_FREE(char*, uri_string);
@@ -736,6 +760,11 @@ EXPONENT [eE][+-]?[0-9]+
                     YY_REPORT_ERROR_EOF("raptor_new_uri_relative_to_base failed");
                  }
                  return have_brace ? URI_LITERAL_BRACE : URI_LITERAL; }
+
+{BADQUOTEDURI}	{ sparql_syntax_error(rq, "IRI reference contains a character that is not allowed: U+%04X (a less-than operator before a letter needs a space after it)",
+                                      RASQAL_GOOD_CAST(unsigned int, yytext[yyleng-1]));
+                  yyterminate();
+                }
 
 \#[^\r\n]*(\r\n|\r|\n)	{ /* # comment */
         	rqe->lineno++;
@@ -893,6 +922,36 @@ sparql_copy_qname(rasqal_query *rq, const unsigned char *text, size_t len)
   RASQAL_FREE(char*, s);
   
   return uri;
+}
+
+
+/*
+ * sparql_check_iri_chars:
+ * @rq: query
+ * @string: IRI reference after decoding escapes, as UTF-8
+ * @len: length of @string, which may contain NULs
+ *
+ * INTERNAL - Check for characters that the SPARQL IRIREF token excludes.
+ *
+ * They are all ASCII so never match a byte of a longer UTF-8 sequence.
+ *
+ * Return value: non-0 if there is one, after reporting a syntax error
+ */
+static int
+sparql_check_iri_chars(rasqal_query *rq, const unsigned char *string,
+                       size_t len)
+{
+  size_t i;
+
+  for(i = 0; i < len; i++) {
+    if(string[i] <= 0x20 || strchr("<>\"{}|^`\\", string[i])) {
+      sparql_syntax_error(rq, "IRI reference contains a character that is not allowed: U+%04X",
+                          RASQAL_GOOD_CAST(unsigned int, string[i]));
+      return 1;
+    }
+  }
+
+  return 0;
 }
 
 

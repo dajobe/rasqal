@@ -102,18 +102,29 @@ static const struct {
   { "104", tests_104, 0 },
   { "107", tests_107, 100 },
   { "116", tests_116, 0 },
+  { "122", tests_122, 0 },
   { NULL, NULL, 0 }
 };
+
+
+typedef struct {
+  const char* expected; /* NULL once seen */
+  int count;
+} error_state;
 
 
 static void
 expected_error(void* data, raptor_log_message* message)
 {
-  const char** expected = (const char**)data;
+  error_state* errors = (error_state*)data;
 
-  if(*expected && message->level == RAPTOR_LOG_LEVEL_ERROR &&
-     strstr(message->text, *expected))
-    *expected = NULL;
+  if(message->level != RAPTOR_LOG_LEVEL_ERROR &&
+     message->level != RAPTOR_LOG_LEVEL_FATAL)
+    return;
+
+  errors->count++;
+  if(errors->expected && strstr(message->text, errors->expected))
+    errors->expected = NULL;
 }
 
 
@@ -260,6 +271,8 @@ run_test(rasqal_world* world, const char* issue, const regression_test* test)
   void* actual = NULL;
   void* written = NULL;
   size_t actual_len = 0;
+  /* The log handler refers to this until the query is freed */
+  error_state errors = { NULL, 0 };
   int failed = 1;
   int diagnostic = 0;
   int rc;
@@ -280,8 +293,14 @@ run_test(rasqal_world* world, const char* issue, const regression_test* test)
   if(!query)
     goto tidy;
   if(test->kind == INVALID_QUERY) {
-    rasqal_world_set_log_handler(world, &expected, expected_error);
-    failed = !rasqal_query_prepare(query, text, NULL) || expected != NULL;
+    errors.expected = expected;
+    rasqal_world_set_log_handler(world, &errors, expected_error);
+    rc = rasqal_query_prepare(query, text, NULL);
+    failed = !rc || errors.expected || errors.count != 1;
+    if(failed)
+      fprintf(stderr, "Expected one error \"%s\" received %d%s%s\n", expected,
+              errors.count, errors.expected ? " without it" : "",
+              rc ? "" : ", query accepted");
     goto tidy;
   }
   if(rasqal_query_prepare(query, text, NULL))
