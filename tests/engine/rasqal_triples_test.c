@@ -119,6 +119,59 @@ SELECT ?p ?v ?w \
 
 #define EXPECTED_RESULTS_COUNT 2  /* Lists with at least 2 elements, starting from the head */
 
+#ifdef RASQAL_QUERY_SPARQL
+/* Join on both blank nodes and rdf:nil. The three lists ending in rdf:nil
+ * must each match all three final elements, in their original order. */
+static int
+test_list_joins(rasqal_world *world, raptor_uri *base_uri)
+{
+  const unsigned char *text = (const unsigned char*)
+    "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> "
+    "SELECT ?v ?w FROM <> WHERE {"
+    " ?n rdf:rest ?tail . ?n rdf:first ?v ."
+    " ?other rdf:rest ?tail . ?other rdf:first ?w }";
+  static const int expected[][2] = {
+    {1, 1}, {1, 22}, {1, 333}, {11, 11},
+    {22, 1}, {22, 22}, {22, 333}, {111, 111}, {222, 222},
+    {333, 1}, {333, 22}, {333, 333}
+  };
+  const size_t rows = sizeof(expected) / sizeof(expected[0]);
+  rasqal_query *query = rasqal_new_query(world, QUERY_LANGUAGE, NULL);
+  rasqal_query_results *results = NULL;
+  size_t row = 0;
+  int failed = 1;
+
+  if(!query || rasqal_query_prepare(query, text, base_uri))
+    goto done;
+  results = rasqal_query_execute(query);
+  if(!results)
+    goto done;
+  while(!rasqal_query_results_finished(results)) {
+    int i;
+    if(row >= rows)
+      goto done;
+    for(i = 0; i < 2; i++) {
+      rasqal_literal *v = rasqal_query_results_get_binding_value(results, i);
+      int error = 0;
+      if(!v || rasqal_literal_as_integer(v, &error) != expected[row][i] || error)
+        goto done;
+    }
+    row++;
+    rasqal_query_results_next(results);
+  }
+  failed = row != rows;
+
+  done:
+  if(failed)
+    fprintf(stderr, "List join failed after %lu rows\n", (unsigned long)row);
+  if(results)
+    rasqal_free_query_results(results);
+  if(query)
+    rasqal_free_query(query);
+  return failed;
+}
+#endif
+
 
 #ifdef NO_QUERY_LANGUAGE
 int
@@ -211,6 +264,15 @@ main(int argc, char **argv) {
   }
 
 #ifdef RASQAL_QUERY_SPARQL
+  rc |= test_list_joins(world, data_file_uri);
+  rc |= test_stored_ask(world, data_file_uri,
+      "PREFIX : <http://example.org/ns#> "
+      "ASK FROM <> WHERE { :x :list1 ?a . :x :list2 ?b . "
+      ":x :list3 ?c . :x :list0 () }", 1);
+  rc |= test_stored_ask(world, data_file_uri,
+      "PREFIX : <http://example.org/ns#> "
+      "ASK FROM <> WHERE { :x :list1 ?a . :x :list2 ?b . "
+      ":x :list3 ?c . :x :list1 () }", 0);
   rc |= test_stored_ask(world, data_file_uri,
       "ASK FROM <> WHERE { ?s <http://example.org/ns#list1> ?o }", 1);
   rc |= test_stored_ask(world, data_file_uri,

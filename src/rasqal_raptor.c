@@ -41,18 +41,53 @@
 #include "rasqal_internal.h"
 
 
-struct rasqal_raptor_triple_s {
-  struct rasqal_raptor_triple_s *next;
-  rasqal_triple *triple;
-};
+/*
+ * Triples are held in source order in an array and named by their
+ * 1-based number, so that 0 can mean "none".
+ *
+ * They are indexed as a side effect of scanning.  Every triple numbered up
+ * to indexed_count is on three chains, one for each of its subject,
+ * predicate and object.  A lookup walks the chain for one of its terms and
+ * only when that runs out does it move the shared indexed_count on, until
+ * another triple joins its chain.  So a lookup that ends early indexes no
+ * more than it read, no triple is indexed twice and there is no point at
+ * which the engine has to guess if building an index will pay off.
+ *
+ * Chains are in source order so matches are returned in the same order as
+ * by a scan.
+ */
+#define RASQAL_RAPTOR_CHAINS 3
 
-typedef struct rasqal_raptor_triple_s rasqal_raptor_triple;
+typedef struct {
+  rasqal_triple *triple;
+
+  /* next triple on the subject, predicate and object chains.  Chains are
+   * circular: the last triple links to the first */
+  unsigned int next[RASQAL_RAPTOR_CHAINS];
+} rasqal_raptor_triple;
+
+/* A chain of triples whose terms have the same hash; not always equal */
+typedef struct {
+  /* last triple on the chain or 0 if empty */
+  unsigned int tail;
+  unsigned int count;
+} rasqal_raptor_chain;
 
 typedef struct {
   rasqal_world* world;
 
-  rasqal_raptor_triple *head;
-  rasqal_raptor_triple *tail;
+  rasqal_raptor_triple *triples;
+  unsigned int triples_count;
+  /* allocated size of above */
+  unsigned int triples_size;
+
+  /* RASQAL_RAPTOR_CHAINS tables of (chains_mask + 1) chains or NULL */
+  rasqal_raptor_chain *chains;
+  size_t chains_mask;
+  /* triples 1..indexed_count are on chains */
+  unsigned int indexed_count;
+  /* non-0 after the first lookup that could use a chain */
+  int looked_up;
 
   /* index used while reading triples into the two arrays below.
    * This is used to connect a triple to the URI literal of the source
@@ -112,21 +147,33 @@ rasqal_raptor_statement_handler(void *user_data,
                                 raptor_statement *statement)
 {
   rasqal_raptor_triples_source_user_data* rtsc;
-  rasqal_raptor_triple *triple;
-  
+  rasqal_triple *triple;
+
   rtsc = (rasqal_raptor_triples_source_user_data*)user_data;
 
-  triple = RASQAL_MALLOC(rasqal_raptor_triple*, sizeof(rasqal_raptor_triple));
-  if(!triple) {
-    rtsc->oom_error = 1;
-    return;
+  if(rtsc->triples_count == rtsc->triples_size) {
+    rasqal_raptor_triple *triples;
+    unsigned int size = rtsc->triples_size ? rtsc->triples_size * 2 : 16;
+
+    size_t bytes = size * sizeof(*triples);
+
+    /* Check that neither of the above overflowed */
+    if(size <= rtsc->triples_size || bytes / sizeof(*triples) != size) {
+      rtsc->oom_error = 1;
+      return;
+    }
+
+    triples = RASQAL_REALLOC(rasqal_raptor_triple*, rtsc->triples, bytes);
+    if(!triples) {
+      rtsc->oom_error = 1;
+      return;
+    }
+    rtsc->triples = triples;
+    rtsc->triples_size = size;
   }
 
-  triple->next = NULL;
-  triple->triple = raptor_statement_as_rasqal_triple(rtsc->world,
-                                                     statement);
-  if(!triple->triple) {
-    RASQAL_FREE(rasqal_raptor_triple*, triple);
+  triple = raptor_statement_as_rasqal_triple(rtsc->world, statement);
+  if(!triple) {
     rtsc->oom_error = 1;
     return;
   }
@@ -134,15 +181,10 @@ rasqal_raptor_statement_handler(void *user_data,
   /* this origin URI literal is shared amongst the triples and
    * freed only in rasqal_raptor_free_triples_source
    */
-  rasqal_triple_set_origin(triple->triple, 
+  rasqal_triple_set_origin(triple,
                            rtsc->source_literals[rtsc->source_index]);
 
-  if(rtsc->tail)
-    rtsc->tail->next = triple;
-  else
-    rtsc->head = triple;
-
-  rtsc->tail = triple;
+  rtsc->triples[rtsc->triples_count++].triple = triple;
 }
 
 
@@ -492,13 +534,199 @@ rasqal_raptor_triple_match(rasqal_world* world,
 }
 
 
+/* Position in the triples matching a pattern */
+typedef struct {
+  /* current triple or NULL at the end */
+  rasqal_triple *triple;
+  /* number of the above or 0 before the start */
+  unsigned int number;
+  /* chain to follow or NULL to scan all triples */
+  rasqal_raptor_chain *chain;
+  /* which of the chains of a triple @chain is */
+  int position;
+} rasqal_raptor_cursor;
+
+
+/* Terms equal by RASQAL_COMPARE_RDF must have equal hashes: these are the
+ * same URI, blank node identifier or literal lexical form. */
+static size_t
+rasqal_raptor_term_hash(rasqal_literal *term)
+{
+  const unsigned char *string;
+  size_t len;
+  size_t hash;
+  /* half the bits of a word */
+  const size_t half = sizeof(size_t) * 4;
+
+  if(term->type == RASQAL_LITERAL_URI)
+    string = raptor_uri_as_counted_string(term->value.uri, &len);
+  else {
+    /* As done by the comparison, since it can alter the lexical form */
+    rasqal_literal_string_to_native(term, 0);
+    string = term->string;
+    len = term->string_len;
+  }
+
+  hash = len;
+  if(!string)
+    return hash;
+
+  /* Hash by word; the terms of most triples are long URIs */
+  while(len >= sizeof(size_t)) {
+    size_t word;
+    memcpy(&word, string, sizeof(word));
+    hash = (hash ^ word) * 0x9E3779B1U;
+    hash ^= hash >> half;
+    string += sizeof(size_t);
+    len -= sizeof(size_t);
+  }
+  while(len--)
+    hash = (hash ^ *string++) * 0x01000193U;
+
+  /* Mix high bits into the low bits that choose a chain */
+  hash = (hash ^ (hash >> half)) * 0x9E3779B1U;
+  return hash ^ (hash >> half);
+}
+
+
+static rasqal_raptor_chain*
+rasqal_raptor_get_chain(rasqal_raptor_triples_source_user_data *rtsc,
+                        int position, rasqal_literal *term)
+{
+  size_t bucket = rasqal_raptor_term_hash(term) & rtsc->chains_mask;
+
+  return &rtsc->chains[RASQAL_GOOD_CAST(size_t, position) *
+                       (rtsc->chains_mask + 1) + bucket];
+}
+
+
+/* Add the next triple in source order to the end of its chains */
+static void
+rasqal_raptor_index_next_triple(rasqal_raptor_triples_source_user_data *rtsc)
+{
+  rasqal_raptor_triple *entry = &rtsc->triples[rtsc->indexed_count++];
+  unsigned int number = rtsc->indexed_count;
+  rasqal_literal *terms[RASQAL_RAPTOR_CHAINS];
+  int i;
+
+  terms[0] = entry->triple->subject;
+  terms[1] = entry->triple->predicate;
+  terms[2] = entry->triple->object;
+
+  for(i = 0; i < RASQAL_RAPTOR_CHAINS; i++) {
+    rasqal_raptor_chain *chain = rasqal_raptor_get_chain(rtsc, i, terms[i]);
+
+    if(chain->tail) {
+      rasqal_raptor_triple *last = &rtsc->triples[chain->tail - 1];
+      entry->next[i] = last->next[i];
+      last->next[i] = number;
+    } else
+      entry->next[i] = number;
+
+    chain->tail = number;
+    chain->count++;
+  }
+}
+
+
+/* Move to the next match or to the end */
+static void
+rasqal_raptor_cursor_next(rasqal_raptor_triples_source_user_data *rtsc,
+                          rasqal_raptor_cursor *cursor,
+                          rasqal_triple *match, unsigned int parts)
+{
+  rasqal_raptor_chain *chain = cursor->chain;
+
+  while(1) {
+    if(chain) {
+      /* At the end of the chain, or it is empty: look for more triples */
+      while(cursor->number == chain->tail) {
+        if(rtsc->indexed_count == rtsc->triples_count)
+          goto end;
+        rasqal_raptor_index_next_triple(rtsc);
+      }
+      /* The last triple links to the first */
+      cursor->number = rtsc->triples[(cursor->number ? cursor->number :
+                                      chain->tail) - 1].next[cursor->position];
+    } else {
+      if(cursor->number == rtsc->triples_count)
+        goto end;
+      cursor->number++;
+    }
+
+    cursor->triple = rtsc->triples[cursor->number - 1].triple;
+    if(rasqal_raptor_triple_match(rtsc->world, cursor->triple, match, parts))
+      return;
+  }
+
+  end:
+  cursor->triple = NULL;
+}
+
+
+/* Move to the first match or to the end */
+static void
+rasqal_raptor_cursor_start(rasqal_raptor_triples_source_user_data *rtsc,
+                           rasqal_raptor_cursor *cursor,
+                           rasqal_triple *match, unsigned int parts)
+{
+  /* In order of preference when the chains are the same length */
+  static const int positions[RASQAL_RAPTOR_CHAINS] = { 0, 2, 1 };
+  rasqal_literal *terms[RASQAL_RAPTOR_CHAINS];
+  int i;
+
+  cursor->triple = NULL;
+  cursor->number = 0;
+  cursor->chain = NULL;
+  cursor->position = 0;
+
+  terms[0] = match->subject;
+  terms[1] = match->predicate;
+  terms[2] = match->object;
+
+  if((terms[0] || terms[1] || terms[2]) && rtsc->triples_count) {
+    if(!rtsc->looked_up)
+      /* A query with one lookup gets nothing from chains */
+      rtsc->looked_up = 1;
+    else if(!rtsc->chains) {
+      size_t size = 16;
+
+      while(size < rtsc->triples_count / 2)
+        size *= 2;
+      /* On failure this continues with a scan */
+      rtsc->chains = RASQAL_CALLOC(rasqal_raptor_chain*,
+                                   size * RASQAL_RAPTOR_CHAINS,
+                                   sizeof(rasqal_raptor_chain));
+      rtsc->chains_mask = size - 1;
+    }
+  }
+
+  if(rtsc->chains) {
+    for(i = 0; i < RASQAL_RAPTOR_CHAINS; i++) {
+      int position = positions[i];
+      rasqal_raptor_chain *chain;
+
+      if(!terms[position])
+        continue;
+      chain = rasqal_raptor_get_chain(rtsc, position, terms[position]);
+      if(!cursor->chain || chain->count < cursor->chain->count) {
+        cursor->chain = chain;
+        cursor->position = position;
+      }
+    }
+  }
+
+  rasqal_raptor_cursor_next(rtsc, cursor, match, parts);
+}
+
+
 /* non-0 if present */
 static int
 rasqal_raptor_triple_present(rasqal_triples_source *rts, void *user_data, 
                              rasqal_triple *t) 
 {
   rasqal_raptor_triples_source_user_data* rtsc;
-  rasqal_raptor_triple *triple;
+  rasqal_raptor_cursor cursor;
   unsigned int parts = RASQAL_TRIPLE_SPO;
   
   rtsc = (rasqal_raptor_triples_source_user_data*)user_data;
@@ -506,12 +734,9 @@ rasqal_raptor_triple_present(rasqal_triples_source *rts, void *user_data,
   if(t->origin)
     parts = (rasqal_triple_parts)(parts | RASQAL_TRIPLE_GRAPH);
 
-  for(triple = rtsc->head; triple; triple = triple->next) {
-    if(rasqal_raptor_triple_match(rtsc->world, triple->triple, t, parts))
-      return 1;
-  }
+  rasqal_raptor_cursor_start(rtsc, &cursor, t, parts);
 
-  return 0;
+  return cursor.triple != NULL;
 }
 
 
@@ -520,19 +745,19 @@ static void
 rasqal_raptor_free_triples_source(void *user_data)
 {
   rasqal_raptor_triples_source_user_data* rtsc;
-  rasqal_raptor_triple *cur;
+  unsigned int number;
   int i;
 
   rtsc = (rasqal_raptor_triples_source_user_data*)user_data;
-  cur = rtsc->head;
-  while(cur) {
-    rasqal_raptor_triple *next = cur->next;
-    rasqal_triple_set_origin(cur->triple, NULL); /* shared URI literal */
-    if(cur->triple)
-      rasqal_free_triple(cur->triple);
-    RASQAL_FREE(rasqal_raptor_triple, cur);
-    cur = next;
+  for(number = 0; number < rtsc->triples_count; number++) {
+    rasqal_triple *triple = rtsc->triples[number].triple;
+    rasqal_triple_set_origin(triple, NULL); /* shared URI literal */
+    rasqal_free_triple(triple);
   }
+  if(rtsc->triples)
+    RASQAL_FREE(rasqal_raptor_triple*, rtsc->triples);
+  if(rtsc->chains)
+    RASQAL_FREE(rasqal_raptor_chain*, rtsc->chains);
 
   for(i = 0; i < rtsc->sources_count; i++) {
     if(rtsc->source_literals[i])
@@ -561,7 +786,7 @@ rasqal_raptor_register_triples_source_factory(rasqal_triples_source_factory *fac
 
 
 typedef struct {
-  rasqal_raptor_triple *cur;
+  rasqal_raptor_cursor cursor;
   rasqal_raptor_triples_source_user_data* source_context;
   rasqal_triple match;
 
@@ -586,9 +811,9 @@ rasqal_raptor_bind_match(struct rasqal_triples_match_s* rtm,
 
 #ifdef RASQAL_DEBUG
   if(rasqal_get_debug_level() >= 2) {
-    if(rtmc->cur) {
+    if(rtmc->cursor.triple) {
       RASQAL_DEBUG1("  matched statement ");
-      rasqal_triple_print(rtmc->cur->triple, stderr);
+      rasqal_triple_print(rtmc->cursor.triple, stderr);
       fputc('\n', stderr);
     } else
       RASQAL_FATAL1("  matched NO statement - BUG\n");
@@ -598,15 +823,15 @@ rasqal_raptor_bind_match(struct rasqal_triples_match_s* rtm,
   /* set variable values from the fields of statement */
 
   if(bindings[0] && (parts & RASQAL_TRIPLE_SUBJECT)) {
-    rasqal_literal *l = rtmc->cur->triple->subject;
+    rasqal_literal *l = rtmc->cursor.triple->subject;
     rasqal_variable_set_value(bindings[0], rasqal_new_literal_from_literal(l));
     result = RASQAL_TRIPLE_SUBJECT;
   }
 
   if(bindings[1] && (parts & RASQAL_TRIPLE_PREDICATE)) {
     if(bindings[0] == bindings[1]) {
-      if(!rasqal_literal_equals_flags(rtmc->cur->triple->subject,
-                                      rtmc->cur->triple->predicate,
+      if(!rasqal_literal_equals_flags(rtmc->cursor.triple->subject,
+                                      rtmc->cursor.triple->predicate,
                                       RASQAL_COMPARE_RDF, &error))
         return (rasqal_triple_parts)0;
       if(error)
@@ -614,7 +839,7 @@ rasqal_raptor_bind_match(struct rasqal_triples_match_s* rtm,
       
       RASQAL_DEBUG1("subject and predicate values match\n");
     } else {
-      rasqal_literal *l = rtmc->cur->triple->predicate;
+      rasqal_literal *l = rtmc->cursor.triple->predicate;
       rasqal_variable_set_value(bindings[1], rasqal_new_literal_from_literal(l));
       result = (rasqal_triple_parts)(result | RASQAL_TRIPLE_PREDICATE);
     }
@@ -624,8 +849,8 @@ rasqal_raptor_bind_match(struct rasqal_triples_match_s* rtm,
     int bind = 1;
     
     if(bindings[0] == bindings[2]) {
-      if(!rasqal_literal_equals_flags(rtmc->cur->triple->subject,
-                                      rtmc->cur->triple->object,
+      if(!rasqal_literal_equals_flags(rtmc->cursor.triple->subject,
+                                      rtmc->cursor.triple->object,
                                       RASQAL_COMPARE_RDF, &error))
         return (rasqal_triple_parts)0;
       if(error)
@@ -637,8 +862,8 @@ rasqal_raptor_bind_match(struct rasqal_triples_match_s* rtm,
     if(bindings[1] == bindings[2] &&
        !(bindings[0] == bindings[1]) /* don't do this check if ?x ?x ?x */
        ) {
-      if(!rasqal_literal_equals_flags(rtmc->cur->triple->predicate,
-                                      rtmc->cur->triple->object,
+      if(!rasqal_literal_equals_flags(rtmc->cursor.triple->predicate,
+                                      rtmc->cursor.triple->object,
                                       RASQAL_COMPARE_RDF, &error))
         return (rasqal_triple_parts)0;
       if(error)
@@ -649,7 +874,7 @@ rasqal_raptor_bind_match(struct rasqal_triples_match_s* rtm,
     }
     
     if(bind) {
-      rasqal_literal *l = rtmc->cur->triple->object;
+      rasqal_literal *l = rtmc->cursor.triple->object;
       rasqal_variable_set_value(bindings[2], rasqal_new_literal_from_literal(l));
       result = (rasqal_triple_parts)(result | RASQAL_TRIPLE_OBJECT);
     }
@@ -657,7 +882,7 @@ rasqal_raptor_bind_match(struct rasqal_triples_match_s* rtm,
 
   if(bindings[3] && (parts & RASQAL_TRIPLE_ORIGIN)) {
     rasqal_literal *l;
-    l = rasqal_new_literal_from_literal(rtmc->cur->triple->origin);
+    l = rasqal_new_literal_from_literal(rtmc->cursor.triple->origin);
     rasqal_variable_set_value(bindings[3], l);
     result = (rasqal_triple_parts)(result | RASQAL_TRIPLE_ORIGIN);
   }
@@ -676,43 +901,43 @@ rasqal_raptor_next_match(struct rasqal_triples_match_s* rtm, void *user_data)
 
 #if 0
   if(rtmc->bind_parts & RASQAL_TRIPLE_SUBJECT) {
-    rasqal_variable* v = rasqal_literal_as_variable(rtmc->cur->triple->subject);
+    rasqal_variable* v = rasqal_literal_as_variable(rtmc->cursor.triple->subject);
     if(v)
       rasqal_variable_set_value(v, NULL);
   }
   if(rtmc->bind_parts & RASQAL_TRIPLE_PREDICATE) {
-    rasqal_variable* v = rasqal_literal_as_variable(rtmc->cur->triple->predicate);
+    rasqal_variable* v = rasqal_literal_as_variable(rtmc->cursor.triple->predicate);
     if(v)
       rasqal_variable_set_value(v, NULL);
   }
   if(rtmc->bind_parts & RASQAL_TRIPLE_OBJECT) {
-    rasqal_variable* v = rasqal_literal_as_variable(rtmc->cur->triple->object);
+    rasqal_variable* v = rasqal_literal_as_variable(rtmc->cursor.triple->object);
     if(v)
       rasqal_variable_set_value(v, NULL);
   }
   if(rtmc->bind_parts & RASQAL_TRIPLE_ORIGIN) {
-    rasqal_variable* v = rasqal_literal_as_variable(rtmc->cur->triple->origin);
+    rasqal_variable* v = rasqal_literal_as_variable(rtmc->cursor.triple->origin);
     if(v)
       rasqal_variable_set_value(v, NULL);
   }
 #endif
 
-  while(rtmc->cur) {
-    rtmc->cur = rtmc->cur->next;
+  /* This can be called again after the end */
+  if(!rtmc->cursor.triple)
+    return;
+
+  rasqal_raptor_cursor_next(rtmc->source_context, &rtmc->cursor,
+                            &rtmc->match, rtmc->parts);
+
 #ifdef RASQAL_DEBUG
-    if(rasqal_get_debug_level() >= 2) {
-      if(!rtmc->cur) {
-        RASQAL_DEBUG1("triple match ended when matching ");
-        rasqal_triple_print(&rtmc->match, stderr);
-        fputc('\n', stderr);
-      }
+  if(rasqal_get_debug_level() >= 2) {
+    if(!rtmc->cursor.triple) {
+      RASQAL_DEBUG1("triple match ended when matching ");
+      rasqal_triple_print(&rtmc->match, stderr);
+      fputc('\n', stderr);
     }
-#endif
-    if(rtmc->cur &&
-       rasqal_raptor_triple_match(rtm->world, rtmc->cur->triple, &rtmc->match,
-                                  rtmc->parts))
-      break;
   }
+#endif
 }
 
 static int
@@ -722,7 +947,7 @@ rasqal_raptor_is_end(struct rasqal_triples_match_s* rtm, void *user_data)
 
   rtmc = (rasqal_raptor_triples_match_context*)rtm->user_data;
 
-  return !rtmc || rtmc->cur == NULL;
+  return !rtmc || rtmc->cursor.triple == NULL;
 }
 
 
@@ -773,7 +998,6 @@ rasqal_raptor_init_triples_match(rasqal_triples_match* rtm,
   rtm->user_data = rtmc;
 
   rtmc->source_context = rtsc;
-  rtmc->cur = rtsc->head;
   
   /* Parts we bind */
   rtmc->bind_parts = m->parts;
@@ -833,13 +1057,8 @@ rasqal_raptor_init_triples_match(rasqal_triples_match* rtm,
   }
   
 
-  while(rtmc->cur) {
-    if(rasqal_raptor_triple_match(rtm->world, rtmc->cur->triple, &rtmc->match,
-                                  rtmc->parts))
-      break;
-    rtmc->cur = rtmc->cur->next;
-  }
-  
+  rasqal_raptor_cursor_start(rtsc, &rtmc->cursor, &rtmc->match, rtmc->parts);
+
   return 0;
 }
 
