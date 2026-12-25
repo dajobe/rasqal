@@ -881,15 +881,6 @@ rasqal_query_write_sparql_group(sparql_writer_context *wc,
 }
 
 
-static int
-rasqal_query_write_sparql_find_subselect(rasqal_query* query,
-                                         rasqal_graph_pattern* gp,
-                                         void* user_data)
-{
-  return gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_SELECT;
-}
-
-
 static void
 rasqal_query_write_sparql_graph_pattern(sparql_writer_context *parent_wc,
                                         raptor_iostream* iostr,
@@ -962,14 +953,20 @@ rasqal_query_write_sparql_graph_pattern(sparql_writer_context *parent_wc,
       rasqal_query_write_sparql_literal(wc, iostr, gp->origin);
       raptor_iostream_write_byte(' ', iostr);
     }
-    /* A subselect's group may also carry an OPTIONAL join condition. */
-    if(op == RASQAL_GRAPH_PATTERN_OPERATOR_SERVICE ||
-       op == RASQAL_GRAPH_PATTERN_OPERATOR_MINUS ||
-       (child && rasqal_graph_pattern_visit(gp->query, child,
-                           rasqal_query_write_sparql_find_subselect, NULL))) {
+
+    /* A FILTER directly in the group of an OPTIONAL is its join condition
+     * and can use variables from outside the group.  One in a further
+     * group cannot, so the depth must match the original query.
+     */
+    if(op == RASQAL_GRAPH_PATTERN_OPERATOR_OPTIONAL &&
+       child->filter_in_subgroup) {
+      raptor_iostream_counted_string_write("{\n", 2, iostr);
+      rasqal_query_write_indent(iostr, indent + 2);
+      rasqal_query_write_sparql_group(wc, iostr, child, indent + 2, 1);
+      rasqal_query_write_sparql_close_group(iostr, indent, newline);
+    } else
       rasqal_query_write_sparql_group(wc, iostr, child, indent, newline);
-      return;
-    }
+    return;
   }
 
   if(op == RASQAL_GRAPH_PATTERN_OPERATOR_FILTER)

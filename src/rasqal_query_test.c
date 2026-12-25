@@ -1799,16 +1799,12 @@ test_bind_round_trips(rasqal_world* world)
       "    }\n\n"
       "    OPTIONAL {\n"
       "      {\n"
-      "        {\n"
-      "          ?s ?q ?z .\n"
-      "        }\n\n"
-      "        BIND(?z AS ?y)\n"
-      "      }\n"
+      "        ?s ?q ?z .\n"
+      "      }\n\n"
+      "      BIND(?z AS ?y)\n"
       "    }\n\n"
       "    OPTIONAL {\n"
-      "      {\n"
-      "        BIND(2 AS ?w)\n"
-      "      }\n"
+      "      BIND(2 AS ?w)\n"
       "    }\n"
       "  }\n"
       "}\n",
@@ -1871,9 +1867,128 @@ test_bind_round_trips(rasqal_world* world)
 }
 
 
-/* Check that a SERVICE body keeps its IRIs when sent to an endpoint */
+/* FILTER scope depends on the group holding it, and preparing a query merges
+ * nested groups, so only the exact text can show that the depth was kept.
+ */
 static int
-test_service_iris(rasqal_world* world)
+test_filter_scope_round_trips(rasqal_world* world)
+{
+  static const struct {
+    const char* request;
+    const char* expected;
+  } cases[] = {
+    {
+      /* The FILTER is the join condition and sees the BIND */
+      "SELECT * WHERE { BIND(1 AS ?z) "
+      "OPTIONAL { VALUES ?o { 1 } FILTER(?z = ?o) } }",
+      "SELECT *\n"
+      "WHERE {\n"
+      "  {\n"
+      "    BIND(1 AS ?z)\n\n"
+      "    OPTIONAL {\n"
+      "      VALUES ?o { 1 }\n"
+      "      FILTER( ( ?z = ?o ) )\n"
+      "    }\n"
+      "  }\n"
+      "}\n"
+    },
+    {
+      /* The FILTER is in a further group and does not see the BIND */
+      "SELECT * WHERE { BIND(1 AS ?z) "
+      "OPTIONAL { { { VALUES ?o { 1 } FILTER(?z = ?o) } } } }",
+      "SELECT *\n"
+      "WHERE {\n"
+      "  {\n"
+      "    BIND(1 AS ?z)\n\n"
+      "    OPTIONAL {\n"
+      "      {\n"
+      "        VALUES ?o { 1 }\n"
+      "        FILTER( ( ?z = ?o ) )\n"
+      "      }\n"
+      "    }\n"
+      "  }\n"
+      "}\n"
+    },
+    {
+      "SELECT * WHERE { ?s ?p ?x OPTIONAL { ?s ?q ?o FILTER(?x = ?o) } "
+      "OPTIONAL { { ?s ?r ?o FILTER(?o > 1) } FILTER(?x > 2) } }",
+      "SELECT *\n"
+      "WHERE {\n"
+      "  {\n"
+      "    {\n"
+      "      ?s ?p ?x .\n"
+      "    }\n\n"
+      "    OPTIONAL {\n"
+      "      {\n"
+      "        ?s ?q ?o .\n"
+      "      }\n"
+      "      FILTER( ( ?x = ?o ) )\n"
+      "    }\n\n"
+      "    OPTIONAL {\n"
+      "      {\n"
+      "        {\n"
+      "          ?s ?r ?o .\n"
+      "        }\n"
+      "        FILTER( ( ?o > 1 ) )\n"
+      "      }\n"
+      "      FILTER( ( ?x > 2 ) )\n"
+      "    }\n"
+      "  }\n"
+      "}\n"
+    },
+    {
+      "SELECT * WHERE { ?s ?p ?x GRAPH ?g { ?s ?q ?o FILTER(?o > 1) } "
+      "MINUS { ?s ?r ?o FILTER(?o > 2) } "
+      "OPTIONAL { GRAPH ?g { ?s ?t ?o FILTER(?o > 3) } } }",
+      "SELECT *\n"
+      "WHERE {\n"
+      "  {\n"
+      "    {\n"
+      "      ?s ?p ?x .\n"
+      "    }\n\n"
+      "    GRAPH ?g {\n"
+      "      {\n"
+      "        ?s ?q ?o .\n"
+      "      }\n"
+      "      FILTER( ( ?o > 1 ) )\n"
+      "    }\n\n"
+      "    MINUS {\n"
+      "      {\n"
+      "        ?s ?r ?o .\n"
+      "      }\n"
+      "      FILTER( ( ?o > 2 ) )\n"
+      "    }\n\n"
+      "    OPTIONAL {\n"
+      "      GRAPH ?g {\n"
+      "        {\n"
+      "          ?s ?t ?o .\n"
+      "        }\n"
+      "        FILTER( ( ?o > 3 ) )\n"
+      "      }\n"
+      "    }\n"
+      "  }\n"
+      "}\n"
+    }
+  };
+  size_t i;
+  int failures = 0;
+
+  for(i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    if(test_query_round_trip(world, "sparql",
+                             (const unsigned char*)cases[i].request,
+                             cases[i].expected, NULL)) {
+      fprintf(stderr, "FILTER scope round trip failed for %s\n",
+              cases[i].request);
+      failures++;
+    }
+  }
+  return failures;
+}
+
+
+/* Check that a SERVICE body keeps its meaning when sent to an endpoint */
+static int
+test_service_queries(rasqal_world* world)
 {
 #define TEST_BASE "BASE <http://example.org/base/> "
 #define TEST_PREFIX "PREFIX ex: <http://example.org/ns#> "
@@ -1936,9 +2051,7 @@ test_service_iris(rasqal_world* world)
       "\"1\"^^<http://example.org/base/dt> .\n"
       "  }\n\n"
       "  GRAPH <http://example.org/base/g> {\n"
-      "    {\n"
-      "      ?s <http://example.org/base/q> ?o .\n"
-      "    }\n"
+      "    ?s <http://example.org/base/q> ?o .\n"
       "  }\n\n"
       "  BIND(<http://example.org/base/fn>( ?o, <http://example.org/ns#v> ) "
       "AS ?z)\n\n"
@@ -1948,6 +2061,19 @@ test_service_iris(rasqal_world* world)
       "  }\n"
       "  FILTER( ( ( <http://www.w3.org/2001/XMLSchema#integer>( ?o ) = 1 ) "
       "&& ( ?o != <http://example.org/base/x> ) ) )\n"
+      "}\n"
+    },
+    {
+      /* The FILTER is the join condition of the OPTIONAL */
+      TEST_SERVICE "{ BIND(1 AS ?z) "
+      "OPTIONAL { VALUES ?o { 1 } FILTER(?z = ?o) } } }",
+      "SELECT *\n"
+      "WHERE {\n"
+      "  BIND(1 AS ?z)\n\n"
+      "  OPTIONAL {\n"
+      "    VALUES ?o { 1 }\n"
+      "    FILTER( ( ?z = ?o ) )\n"
+      "  }\n"
       "}\n"
     }
   };
@@ -1970,7 +2096,7 @@ test_service_iris(rasqal_world* world)
        rasqal_query_prepare(query, (const unsigned char*)cases[i].request,
                             document_uri) ||
        check_service_query(query, cases[i].expected)) {
-      fprintf(stderr, "SERVICE IRIs changed for %s\n", cases[i].request);
+      fprintf(stderr, "SERVICE query changed for %s\n", cases[i].request);
       failures++;
     }
     if(query)
@@ -2102,7 +2228,12 @@ main(int argc, char **argv) {
     goto tidy;
   }
 
-  if(test_service_iris(world)) {
+  if(test_filter_scope_round_trips(world)) {
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_service_queries(world)) {
     rc = 1;
     goto tidy;
   }
