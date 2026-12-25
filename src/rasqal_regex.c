@@ -845,7 +845,7 @@ rasqal_regex_replace(rasqal_world* world, raptor_locator* locator,
 #ifdef RASQAL_REGEX_PCRE
   for(p = regex_flags; p && *p; p++) {
     if(*p == 'i')
-      exec_options |= PCRE_CASELESS;
+      compile_options |= PCRE_CASELESS;
   }
 
   re = pcre_compile(pattern, compile_options,
