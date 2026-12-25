@@ -2584,6 +2584,183 @@ test_having_variable_usage(rasqal_world* world)
 }
 
 
+static void
+ignore_log_message(void* user_data, raptor_log_message* message)
+{
+}
+
+
+/* Read all the rows, checking ?m = 1, 2 in order. */
+static int
+check_reexecuted_rows(rasqal_query_results* results)
+{
+  static const char* const expected[] = { "1", "2" };
+  int i;
+
+  for(i = 0; i < 2; i++) {
+    rasqal_literal* value;
+    if(rasqal_query_results_finished(results))
+      return 1;
+    value = rasqal_query_results_get_binding_value(results, 0);
+    if(!value || !rasqal_literal_as_string(value) ||
+       strcmp((const char*)rasqal_literal_as_string(value), expected[i]))
+      return 1;
+    rasqal_query_results_next(results);
+  }
+  return !rasqal_query_results_finished(results) ||
+         rasqal_query_results_get_count(results) != 2;
+}
+
+
+/* Execute a query while its dataset is missing.  GRAPH inside EXISTS then
+ * has no input, so the evaluator fails on the first outer solution.
+ * Streaming results fail when read and are returned in *failed_p.  Stored
+ * results fail in the execute call. */
+static int
+execute_without_dataset(rasqal_query* query, int store,
+                        rasqal_query_results** failed_p)
+{
+  raptor_sequence* data_graphs = query->data_graphs;
+  rasqal_query_results* results;
+  int rc;
+
+  query->data_graphs = NULL;
+  results = rasqal_query_execute(query);
+  if(store)
+    rc = results != NULL;
+  else
+    rc = !results || !rasqal_query_results_finished(results) ||
+         rasqal_query_results_get_count(results) != -1;
+  query->data_graphs = data_graphs;
+  *failed_p = results;
+  return rc || !query->failed;
+}
+
+
+/* A failure inside EXISTS must end only the execution it happened in. */
+static int
+test_execute_after_failure(rasqal_world* world, int negate, int store)
+{
+  static const unsigned char data[] = "# no triples\n";
+  const char* text = negate ?
+    "SELECT ?m { VALUES ?m { 1 2 } "
+    "FILTER NOT EXISTS { GRAPH ?g { ?s ?p ?o } } }" :
+    "SELECT ?m { VALUES ?m { 1 2 } "
+    "FILTER EXISTS { GRAPH ?g {} } }";
+  raptor_world* raptor = rasqal_world_get_raptor(world);
+  rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+  rasqal_query_results* failed_results = NULL;
+  rasqal_query_results* results = NULL;
+  raptor_iostream* iostr = NULL;
+  raptor_uri* uri = NULL;
+  rasqal_data_graph* graph;
+  int rc = 1;
+
+  if(!query)
+    return 1;
+  if(rasqal_query_prepare(query, (const unsigned char*)text, NULL))
+    goto tidy;
+  uri = raptor_new_uri(raptor, (const unsigned char*)"urn:graph");
+  /* Every read of the dataset gives one empty named graph. */
+  iostr = raptor_new_iostream_from_string(raptor, (void*)data,
+                                          sizeof(data) - 1);
+  if(!uri || !iostr)
+    goto tidy;
+  graph = rasqal_new_data_graph_from_iostream(world, iostr, uri, uri,
+                                              RASQAL_DATA_GRAPH_NAMED, NULL,
+                                              "turtle", NULL);
+  if(!graph || rasqal_query_add_data_graph(query, graph) ||
+     rasqal_query_set_store_results(query, store))
+    goto tidy;
+
+  if(execute_without_dataset(query, store, &failed_results)) {
+    fprintf(stderr, "Missing dataset did not fail the first execution\n");
+    goto tidy;
+  }
+  /* The query is still prepared. */
+  if(rasqal_query_prepare(query, (const unsigned char*)text, NULL))
+    goto tidy;
+
+  results = rasqal_query_execute(query);
+  if(!results || check_reexecuted_rows(results) || query->failed) {
+    fprintf(stderr, "Execution after a failure did not return its rows\n");
+    goto tidy;
+  }
+
+  if(!store) {
+    /* Success elsewhere must not turn an error into normal exhaustion. */
+    rc = !rasqal_query_results_next(failed_results) ||
+         rasqal_query_results_get_count(failed_results) != -1;
+    goto tidy;
+  }
+
+  /* A later failure leaves complete stored results available. */
+  if(execute_without_dataset(query, store, &failed_results) ||
+     rasqal_query_results_rewind(results) || check_reexecuted_rows(results)) {
+    fprintf(stderr, "Failed execution affected earlier stored results\n");
+    goto tidy;
+  }
+  rc = 0;
+
+  tidy:
+  if(rc)
+    fprintf(stderr, "Execution after failure: %s, store %d\n", text, store);
+  if(failed_results)
+    rasqal_free_query_results(failed_results);
+  if(results)
+    rasqal_free_query_results(results);
+  rasqal_free_query(query);
+  if(iostr)
+    raptor_free_iostream(iostr);
+  if(uri)
+    raptor_free_uri(uri);
+  return rc;
+}
+
+
+/* Unlike an execution failure, a prepare failure is permanent. */
+static int
+test_execute_after_prepare_failure(rasqal_world* world)
+{
+  static const char* const texts[] = {
+    /* syntax error */
+    "SELECT ?m WHERE { VALUES ?m { 1 2 }",
+    /* undeclared prefix */
+    "SELECT ?m WHERE { ?m a undeclared:type }",
+    /* complete query followed by an error: it has a result type and
+     * rows, so only the prepare failure stops it from executing */
+    "SELECT ?m WHERE { VALUES ?m { 1 2 } } junk"
+  };
+  static const int texts_count = (int)(sizeof(texts) / sizeof(texts[0]));
+  static const unsigned char valid[] = "SELECT ?m WHERE { VALUES ?m { 1 2 } }";
+  int i, j;
+  int rc = 0;
+
+  rasqal_world_set_log_handler(world, NULL, ignore_log_message);
+  for(i = 0; !rc && i < texts_count; i++) {
+    rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+    if(!query) {
+      rc = 1;
+      break;
+    }
+    rc = !rasqal_query_prepare(query, (const unsigned char*)texts[i], NULL);
+    /* Neither executing nor preparing again may clear the error. */
+    for(j = 0; !rc && j < 2; j++) {
+      rasqal_query_results* results = rasqal_query_execute(query);
+      if(results) {
+        rasqal_free_query_results(results);
+        rc = 1;
+      }
+      if(!rasqal_query_prepare(query, valid, NULL))
+        rc = 1;
+    }
+    rasqal_free_query(query);
+  }
+  rasqal_world_set_log_handler(world, NULL, NULL);
+  return rc;
+}
+
+
 int
 main(int argc, char **argv) {
   static const unsigned char modify[] =
@@ -2771,6 +2948,21 @@ main(int argc, char **argv) {
 
   if(test_rowsource_resets(world)) {
     fprintf(stderr, "%s: rowsource reset test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_execute_after_failure(world, 0, 0) ||
+     test_execute_after_failure(world, 0, 1) ||
+     test_execute_after_failure(world, 1, 0) ||
+     test_execute_after_failure(world, 1, 1)) {
+    fprintf(stderr, "%s: execution after a failed execution failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_execute_after_prepare_failure(world)) {
+    fprintf(stderr, "%s: query that failed to prepare was usable\n", program);
     rc = 1;
     goto tidy;
   }

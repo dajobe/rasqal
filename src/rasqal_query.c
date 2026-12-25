@@ -1293,7 +1293,7 @@ rasqal_query_prepare(rasqal_query* query,
   
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(query, rasqal_query, 1);
 
-  if(query->failed)
+  if(query->prepare_failed)
     return 1;
 
   if(query->prepared)
@@ -1319,6 +1319,7 @@ rasqal_query_prepare(rasqal_query* query,
     unsigned char *query_string_copy = RASQAL_MALLOC(unsigned char*, len);
     if(!query_string_copy) {
       query->failed = 1;
+      query->prepare_failed = 1;
       return 1;
     }
     memcpy(query_string_copy, query_string, len - 3);
@@ -1367,6 +1368,9 @@ rasqal_query_prepare(rasqal_query* query,
     query->failed = 1;
     rc = 1;
   }
+
+  /* Executions clear query->failed, so record any error found so far. */
+  query->prepare_failed = query->failed;
 
   return rc;
 }
@@ -1419,7 +1423,7 @@ rasqal_query_execute_with_engine(rasqal_query* query,
   
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(query, rasqal_query, NULL);
 
-  if(query->failed)
+  if(query->prepare_failed)
     return NULL;
 
   type = rasqal_query_get_result_type(query);
@@ -1475,6 +1479,10 @@ rasqal_query_execute_with_engine(rasqal_query* query,
  * named graphs. The built-in triples source reads the data on each run.
  * For stream inputs, keep the caller-owned streams alive through result
  * and graph cleanup and supply fresh streams for the next run.
+ *
+ * An error during execution fails only that run. The query can be executed
+ * again without preparing it again. A query that failed to prepare can
+ * never be executed.
  *
  * return value: a #rasqal_query_results structure or NULL on failure.
  **/

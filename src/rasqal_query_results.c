@@ -435,8 +435,12 @@ rasqal_query_results_execute_with_engine(rasqal_query_results* query_results,
     return 0;
   }
   
-  if(query->failed)
+  if(query->prepare_failed)
     return 1;
+
+  /* Earlier results keep their own failed flag, so an error in a previous
+   * execution must not stop this one. */
+  query->failed = 0;
 
   query_results->execution_factory = engine;
   
@@ -1071,7 +1075,8 @@ rasqal_query_results_finished(rasqal_query_results* query_results)
  * This requires rasqal_query_set_store_results() to be called before
  * query execution.
  * 
- * Return value: non-0 if rewinding is not available when results are not stored
+ * Return value: non-0 if rewinding is not available because the
+ * results are not stored or the results failed
  **/
 int
 rasqal_query_results_rewind(rasqal_query_results* query_results)
@@ -1083,7 +1088,9 @@ rasqal_query_results_rewind(rasqal_query_results* query_results)
   
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(query_results, rasqal_query_results, 1);
 
-  if(!query_results->results_sequence)
+  /* Failed results remain failed.  Stored rows do not depend on whether
+   * another execution of the same query failed. */
+  if(query_results->failed || !query_results->results_sequence)
     return 1;
 
   size = raptor_sequence_size(query_results->results_sequence);
@@ -1092,10 +1099,6 @@ rasqal_query_results_rewind(rasqal_query_results* query_results)
   query = query_results->query;
 
   if(query) {
-    /* If the query failed, it remains failed */
-    if(query->failed)
-      return 1;
-    
     limit = rasqal_query_get_limit(query);
     offset = rasqal_query_get_offset(query);
   }

@@ -789,8 +789,15 @@ struct rasqal_query_s {
   /* base URI of this query for resolving relative URIs in queries */
   raptor_uri* base_uri;
 
-  /* non 0 if query had fatal error in parsing and cannot be executed */
+  /* non 0 if preparing the query failed, or an execution failed since
+   * the latest one started.  This stops a running execution, is seen by
+   * every open result set of the query, and is cleared when a new
+   * execution starts. */
   int failed;
+
+  /* non 0 if preparing the query failed.  Never cleared: the query
+   * cannot be executed. */
+  int prepare_failed;
 
   /* stuff for our user */
   void* user_data;
