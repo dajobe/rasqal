@@ -225,6 +225,7 @@ possible_warnings="\
 -Waggregate-return \
 -Wbad-function-cast \
 -Wcast-align \
+-Wcast-function-type-strict \
 -Wdeclaration-after-statement \
 -Wdisabled-optimization \
 -Wdiv-by-zero \
