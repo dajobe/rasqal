@@ -84,7 +84,15 @@ rasqal_query_write_sparql_uri(sparql_writer_context *wc,
   unsigned char* string;
   raptor_qname* qname;
 
-  qname = raptor_new_qname_from_namespace_uri(wc->nstack, uri, 10);
+  /* Raptor finds XML names.  All of these are SPARQL local names except
+   * that SPARQL does not allow a final '.'.  A SPARQL local name that is
+   * not an XML name, such as one starting with a digit, is written in full.
+   */
+  string = raptor_uri_as_counted_string(uri, &len);
+  if(len && string[len - 1] == '.')
+    qname = NULL;
+  else
+    qname = raptor_new_qname_from_namespace_uri(wc->nstack, uri, 10);
   if(qname) {
     const raptor_namespace* nspace = raptor_qname_get_namespace(qname);
     if(!raptor_namespace_get_prefix(nspace))
@@ -96,8 +104,6 @@ rasqal_query_write_sparql_uri(sparql_writer_context *wc,
   
   if(wc->base_uri)
     string = raptor_uri_to_relative_counted_uri_string(wc->base_uri, uri, &len);
-  else
-    string = raptor_uri_as_counted_string(uri, &len);
 
   raptor_iostream_write_byte('<', iostr);
   raptor_string_ntriples_write(string, len, '>', iostr);

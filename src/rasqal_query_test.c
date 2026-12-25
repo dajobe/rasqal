@@ -2227,6 +2227,41 @@ test_iri_round_trips(rasqal_world* world)
     "GROUP BY ( <http://example.org/base/g> )\n"
     "HAVING ( <http://example.org/base/h> )\n"
     "ORDER BY ( <http://example.org/base/j> )\n";
+  /* Only names that SPARQL allows after a prefix can be abbreviated */
+  static const unsigned char names[] =
+    "PREFIX ex: <http://example.org/> PREFIX : <http://example.org/ns#> "
+    "SELECT * WHERE { <http://example.org/s.> <http://example.org/a.b> "
+    "<http://example.org/1a>, <http://example.org/>, <http://example.org/a-1>, "
+    "<http://example.org/-a>, <http://example.org/a/b>, "
+    "<http://example.org/a%20b>, <http://example.org/\\u00E9\\u00B7>, "
+    "<http://example.org/ns#c>, <http://example.org/ns#c.>, "
+    "\"1\"^^<http://example.org/dt.> "
+    "GRAPH <http://example.org/g.> { ?s ?p ?o } "
+    "FILTER(<http://example.org/f.>(?o) && <http://example.org/f>(?o)) }";
+  static const char expected_names[] =
+    "PREFIX ex: <http://example.org/>\n"
+    "PREFIX : <http://example.org/ns#>\n"
+    "SELECT *\n"
+    "WHERE {\n"
+    "  {\n"
+    "    {\n"
+    "      <http://example.org/s.> ex:a.b <http://example.org/1a> .\n"
+    "      <http://example.org/s.> ex:a.b <http://example.org/> .\n"
+    "      <http://example.org/s.> ex:a.b ex:a-1 .\n"
+    "      <http://example.org/s.> ex:a.b <http://example.org/-a> .\n"
+    "      <http://example.org/s.> ex:a.b <http://example.org/a/b> .\n"
+    "      <http://example.org/s.> ex:a.b <http://example.org/a%20b> .\n"
+    "      <http://example.org/s.> ex:a.b ex:\xC3\xA9\xC2\xB7 .\n"
+    "      <http://example.org/s.> ex:a.b :c .\n"
+    "      <http://example.org/s.> ex:a.b <http://example.org/ns#c.> .\n"
+    "      <http://example.org/s.> ex:a.b \"1\"^^<http://example.org/dt.> .\n"
+    "    }\n\n"
+    "    GRAPH <http://example.org/g.> {\n"
+    "      ?s ?p ?o .\n"
+    "    }\n"
+    "    FILTER( ( <http://example.org/f.>( ?o ) && ex:f( ?o ) ) )\n"
+    "  }\n"
+    "}\n";
   static const unsigned char request[] =
     "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> SELECT * WHERE { "
     "?s <http://www.w3.org/XML/1998/namespacelang> ?o "
@@ -2245,6 +2280,7 @@ test_iri_round_trips(rasqal_world* world)
     "}\n";
 
   return test_query_round_trip(world, "sparql", request, expected, NULL) ||
+         test_query_round_trip(world, "sparql", names, expected_names, NULL) ||
          test_query_round_trip(world, "sparql", constructors,
                                expected_constructors, NULL);
 }
