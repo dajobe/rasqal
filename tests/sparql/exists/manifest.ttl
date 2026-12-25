@@ -17,6 +17,8 @@
     :multi_triple_exists
     :multi_triple_not_exists
     :multi_triple_mixed
+    :exists_blank_node
+    :not_exists_blank_node
     ) .
 
 :exists01 rdf:type mf:QueryEvaluationTest ;
@@ -90,4 +92,22 @@
          [ qt:query  <multi-triple-mixed.rq> ;
            qt:data   <multi-triple-test.ttl> ] ;
     mf:result  <multi-triple-mixed-expected.srx>
+    .
+
+:exists_blank_node rdf:type mf:QueryEvaluationTest ;
+    mf:name    "exists-blank-node - EXISTS on an unlabelled blank node" ;
+    dawgt:approval dawgt:Approved ;
+    mf:action
+         [ qt:query  <exists-blank-node.rq> ;
+           qt:data   <blank-node.ttl> ] ;
+    mf:result  <exists-blank-node.srx>
+    .
+
+:not_exists_blank_node rdf:type mf:QueryEvaluationTest ;
+    mf:name    "not-exists-blank-node - NOT EXISTS on an unlabelled blank node" ;
+    dawgt:approval dawgt:Approved ;
+    mf:action
+         [ qt:query  <not-exists-blank-node.rq> ;
+           qt:data   <blank-node.ttl> ] ;
+    mf:result  <not-exists-blank-node.srx>
     .

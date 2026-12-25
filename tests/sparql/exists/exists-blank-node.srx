@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<sparql xmlns="http://www.w3.org/2005/sparql-results#">
+<head>
+  <variable name="name"/>
+</head>
+<results>
+  <result><binding name="name"><literal>unlabelled</literal></binding></result>
+  <result><binding name="name"><literal>labelled</literal></binding></result>
+</results>
+</sparql>

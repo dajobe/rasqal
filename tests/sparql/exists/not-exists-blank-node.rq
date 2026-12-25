@@ -1,0 +1,7 @@
+PREFIX : <http://example.org/>
+
+SELECT ?name
+WHERE {
+  ?s :name ?name
+  FILTER NOT EXISTS { ?s :knows ?o }
+}

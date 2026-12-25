@@ -1,0 +1,6 @@
+@prefix : <http://example.org/> .
+
+[ :name "unlabelled" ; :knows :z ] .
+[ :name "unlabelled alone" ] .
+_:b :name "labelled" ; :knows :z .
+_:c :name "labelled alone" .

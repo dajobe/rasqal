@@ -618,6 +618,7 @@ rasqal_query_engine_algebra_execute_init(void* ex_data,
   rasqal_solution_modifier* modifier;
   rasqal_algebra_node* node;
   rasqal_algebra_aggregate* ae;
+  rasqal_triples_source* previous;
   
   execution_data = (rasqal_engine_algebra_data*)ex_data;
 
@@ -710,9 +711,12 @@ rasqal_query_engine_algebra_execute_init(void* ex_data,
 #endif
   
   error = RASQAL_ENGINE_OK;
+  previous = query->triples_source;
+  query->triples_source = execution_data->triples_source;
   execution_data->rowsource = rasqal_algebra_node_to_rowsource(execution_data,
                                                                node,
                                                                &error);
+  query->triples_source = previous;
 #ifdef RASQAL_DEBUG
   if(rasqal_get_debug_level() >= 2) {
     RASQAL_DEBUG1("rowsource (query plan) result: \n");
@@ -740,7 +744,14 @@ rasqal_query_engine_algebra_get_all_rows(void* ex_data,
   execution_data = (rasqal_engine_algebra_data*)ex_data;
 
   if(execution_data->rowsource) {
+    rasqal_query* query = execution_data->query;
+    rasqal_triples_source* previous = query->triples_source;
+
+    /* Lend the data to EXISTS. Restore it after each call since the query
+     * can outlive this execution or have several in progress. */
+    query->triples_source = execution_data->triples_source;
     seq = rasqal_rowsource_read_all_rows(execution_data->rowsource);
+    query->triples_source = previous;
     /* A failure during iteration invalidates any rows collected so far. */
     if(seq && execution_data->query->failed) {
       raptor_free_sequence(seq);
@@ -765,7 +776,12 @@ rasqal_query_engine_algebra_get_row(void* ex_data,
   execution_data = (rasqal_engine_algebra_data*)ex_data;
 
   if(execution_data->rowsource) {
+    rasqal_query* query = execution_data->query;
+    rasqal_triples_source* previous = query->triples_source;
+
+    query->triples_source = execution_data->triples_source;
     row = rasqal_rowsource_read_row(execution_data->rowsource);
+    query->triples_source = previous;
     if(execution_data->query->failed) {
       if(row)
         rasqal_free_row(row);

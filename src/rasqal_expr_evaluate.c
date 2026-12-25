@@ -1961,6 +1961,8 @@ rasqal_expression_evaluate_exists(rasqal_expression *e,
   rasqal_graph_pattern* isolated_gp = NULL;
   rasqal_query* query = NULL;
   rasqal_triples_source* triples_source = NULL;
+  /* set only when evaluated outside a query execution */
+  rasqal_triples_source* owned_source = NULL;
   rasqal_rowsource* exists_rs = NULL;
   rasqal_row* outer_row = NULL;
   rasqal_row* result_row = NULL;
@@ -2070,8 +2072,11 @@ rasqal_expression_evaluate_exists(rasqal_expression *e,
     return NULL;
   }
   
-  /* Create triples_source for data access */
-  triples_source = rasqal_new_triples_source(query);
+  /* Use the data the query is executing on. Loading it again is slow, gives
+   * its blank nodes new identifiers and cannot be done for a stream. */
+  triples_source = query->triples_source;
+  if(!triples_source)
+    triples_source = owned_source = rasqal_new_triples_source(query);
   if(!triples_source) {
     if(error_p)
       *error_p = 1;
@@ -2141,8 +2146,8 @@ rasqal_expression_evaluate_exists(rasqal_expression *e,
   
   exists_rs = rasqal_new_exists_rowsource(world, query, triples_source, gp, outer_row, graph_origin, 0);
   if(!exists_rs) {
-    if(triples_source)
-      rasqal_free_triples_source(triples_source);
+    if(owned_source)
+      rasqal_free_triples_source(owned_source);
     if(outer_row)
       rasqal_free_row(outer_row);
     if(isolated_gp)
@@ -2176,8 +2181,8 @@ rasqal_expression_evaluate_exists(rasqal_expression *e,
     rasqal_free_row(result_row);
   if(exists_rs)
     rasqal_free_rowsource(exists_rs);
-  if(triples_source)
-    rasqal_free_triples_source(triples_source);
+  if(owned_source)
+    rasqal_free_triples_source(owned_source);
   if(outer_row)
     rasqal_free_row(outer_row);
   if(isolated_gp)
@@ -2217,6 +2222,8 @@ rasqal_expression_evaluate_not_exists(rasqal_expression *e,
   rasqal_graph_pattern* isolated_gp = NULL;
   rasqal_query* query = NULL;
   rasqal_triples_source* triples_source = NULL;
+  /* set only when evaluated outside a query execution */
+  rasqal_triples_source* owned_source = NULL;
   rasqal_row* outer_row = NULL;
   int not_exists_result = 1; /* Default to true (pattern does not exist) */
   rasqal_literal** saved_var_values = NULL;
@@ -2325,8 +2332,11 @@ rasqal_expression_evaluate_not_exists(rasqal_expression *e,
     return NULL;
   }
   
-  /* Create triples_source for data access */
-  triples_source = rasqal_new_triples_source(query);
+  /* Use the data the query is executing on. Loading it again is slow, gives
+   * its blank nodes new identifiers and cannot be done for a stream. */
+  triples_source = query->triples_source;
+  if(!triples_source)
+    triples_source = owned_source = rasqal_new_triples_source(query);
   if(!triples_source) {
     if(error_p)
       *error_p = 1;
@@ -2371,8 +2381,8 @@ rasqal_expression_evaluate_not_exists(rasqal_expression *e,
   not_exists_result = rasqal_evaluate_not_exists_pattern_with_origin(gp, triples_source, query, outer_row, graph_origin);
 
   /* Cleanup */
-  if(triples_source)
-    rasqal_free_triples_source(triples_source);
+  if(owned_source)
+    rasqal_free_triples_source(owned_source);
   if(outer_row)
     rasqal_free_row(outer_row);
   if(isolated_gp)
