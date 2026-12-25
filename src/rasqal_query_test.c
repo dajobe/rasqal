@@ -1349,19 +1349,82 @@ check_boolean_terms(rasqal_query* query)
 }
 
 
+/* Describe a graph pattern without the indexes that depend on nesting */
+static char*
+graph_pattern_as_string(rasqal_graph_pattern* gp)
+{
+  static const char label[] = "graph pattern[";
+  const size_t label_len = sizeof(label) - 1;
+  raptor_iostream* iostr;
+  void* string = NULL;
+  char* from;
+  char* to;
+  int rc;
+
+  iostr = raptor_new_iostream_to_string(gp->query->world->raptor_world_ptr,
+                                        &string, NULL, rasqal_alloc_memory);
+  if(!iostr)
+    return NULL;
+  rc = rasqal_graph_pattern_write(gp, iostr);
+  raptor_free_iostream(iostr);
+  if(rc || !string) {
+    if(string)
+      rasqal_free_memory(string);
+    return NULL;
+  }
+
+  from = to = (char*)string;
+  while(*from) {
+    if(!strncmp(from, label, label_len)) {
+      from += label_len;
+      from += strspn(from, "0123456789]");
+      *to++ = '#';
+    } else
+      *to++ = *from++;
+  }
+  *to = '\0';
+
+  return (char*)string;
+}
+
+
+static int
+compare_graph_patterns(const char* expected, rasqal_graph_pattern* gp)
+{
+  char* actual = gp ? graph_pattern_as_string(gp) : NULL;
+  int failed = !expected || !actual || strcmp(expected, actual);
+
+  if(failed)
+    fprintf(stderr, "Graph pattern changed from\n%s\nto\n%s\n",
+            expected ? expected : "(none)", actual ? actual : "(none)");
+  if(actual)
+    rasqal_free_memory(actual);
+  return failed;
+}
+
+
 static int
 test_query_round_trip(rasqal_world* world, const char* language,
                       const unsigned char* request,
+                      const char* expected,
                       int (*check)(rasqal_query*))
 {
   rasqal_query* query = rasqal_new_query(world, language, NULL);
   raptor_iostream* iostr;
   void* output = NULL;
+  char* pattern = NULL;
   int rc = 1;
 
   if(!query)
     return 1;
-  if(rasqal_query_prepare(query, request, NULL) || check(query))
+  if(rasqal_query_prepare(query, request, NULL))
+    goto tidy;
+  if(query->query_graph_pattern) {
+    pattern = graph_pattern_as_string(query->query_graph_pattern);
+    if(!pattern)
+      goto tidy;
+  }
+  if(check && check(query))
     goto tidy;
 
   iostr = raptor_new_iostream_to_string(world->raptor_world_ptr, &output,
@@ -1374,17 +1437,459 @@ test_query_round_trip(rasqal_world* world, const char* language,
     rc = 1;
     goto tidy;
   }
+  if(expected && strcmp((const char*)output, expected)) {
+    fprintf(stderr, "Unexpected serialized query:\n%s", (const char*)output);
+    rc = 1;
+    goto tidy;
+  }
   rasqal_free_query(query);
   query = rasqal_new_query(world, language, NULL);
   rc = !query || rasqal_query_prepare(query, (const unsigned char*)output, NULL) ||
-       check(query);
+       (pattern && compare_graph_patterns(pattern, query->query_graph_pattern)) ||
+       (check && check(query));
 
   tidy:
+  if(pattern)
+    rasqal_free_memory(pattern);
   if(output)
     rasqal_free_memory(output);
   if(query)
     rasqal_free_query(query);
   return rc;
+}
+
+
+/* Check the text sent for a query that is a single SERVICE pattern */
+static int
+check_service_query(rasqal_query* query, const char* expected)
+{
+  rasqal_algebra_node* node = NULL;
+  rasqal_graph_pattern* body;
+  rasqal_query* remote = NULL;
+  raptor_uri* remote_base = NULL;
+  char* pattern = NULL;
+  int failed = 1;
+
+  body = rasqal_graph_pattern_get_sub_graph_pattern(query->query_graph_pattern,
+                                                    0);
+  if(!body)
+    return 1;
+  pattern = graph_pattern_as_string(body);
+  if(!pattern)
+    return 1;
+
+  node = rasqal_algebra_pattern_to_algebra(query, query->query_graph_pattern);
+  if(!node || node->op != RASQAL_ALGEBRA_OPERATOR_SERVICE ||
+     !node->query_string)
+    goto tidy;
+
+  /* An endpoint resolves relative IRIs against a base of its own */
+  remote_base = raptor_new_uri(query->world->raptor_world_ptr,
+                               (const unsigned char*)"http://remote.example/");
+  if(!remote_base)
+    goto tidy;
+  remote = rasqal_new_query(query->world, "sparql", NULL);
+  failed = !remote ||
+           rasqal_query_prepare(remote, node->query_string, remote_base) ||
+           strcmp((const char*)node->query_string, expected) ||
+           compare_graph_patterns(pattern, remote->query_graph_pattern);
+  if(failed)
+    fprintf(stderr, "Unexpected SERVICE query:\n%s", node->query_string);
+
+  tidy:
+  if(remote)
+    rasqal_free_query(remote);
+  if(remote_base)
+    raptor_free_uri(remote_base);
+  if(node)
+    rasqal_free_algebra_node(node);
+  rasqal_free_memory(pattern);
+  return failed;
+}
+
+
+static int
+check_subselect_service(rasqal_query* query)
+{
+  static const char expected[] =
+    "SELECT *\n"
+    "WHERE {\n"
+    "  SELECT ?s\n"
+    "  WHERE {\n"
+    "    ?s a <http://xmlns.com/foaf/0.1/Organization> .\n"
+    "  }\n"
+    "  LIMIT 1\n"
+    "}\n";
+
+  return check_service_query(query, expected);
+}
+
+
+static int
+check_bind_service(rasqal_query* query)
+{
+  static const char expected[] =
+    "SELECT *\n"
+    "WHERE {\n"
+    "  {\n"
+    "    ?s ?p ?x .\n"
+    "  }\n\n"
+    "  BIND(( ?x + 1 ) AS ?y)\n"
+    "}\n";
+
+  return check_service_query(query, expected);
+}
+
+
+static int
+check_lone_bind_service(rasqal_query* query)
+{
+  static const char expected[] =
+    "SELECT *\n"
+    "WHERE {\n"
+    "  BIND(1 AS ?y)\n"
+    "}\n";
+
+  return check_service_query(query, expected);
+}
+
+
+static int
+test_subselect_round_trips(rasqal_world* world)
+{
+  static const struct {
+    const char* request;
+    const char* expected;
+    int (*check)(rasqal_query*);
+  } cases[] = {
+    {
+      "SELECT ?s WHERE { SERVICE <http://example.org/sparql> { "
+      "SELECT ?s WHERE { ?s a <http://xmlns.com/foaf/0.1/Organization> } "
+      "LIMIT 1 } }",
+      "SELECT ?s\n"
+      "WHERE {\n"
+      "  SERVICE <http://example.org/sparql> {\n"
+      "    SELECT ?s\n"
+      "    WHERE {\n"
+      "      ?s a <http://xmlns.com/foaf/0.1/Organization> .\n"
+      "    }\n"
+      "    LIMIT 1\n"
+      "  }\n"
+      "}\n",
+      check_subselect_service
+    },
+    {
+      "SELECT ?s WHERE { ?s ?q ?r . { SELECT ?s WHERE { ?s ?p ?o } LIMIT 1 } }",
+      "SELECT ?s\n"
+      "WHERE {\n"
+      "  {\n"
+      "    {\n"
+      "      ?s ?q ?r .\n"
+      "    }\n\n"
+      "    {\n"
+      "      SELECT ?s\n"
+      "      WHERE {\n"
+      "        ?s ?p ?o .\n"
+      "      }\n"
+      "      LIMIT 1\n"
+      "    }\n"
+      "  }\n"
+      "}\n",
+      NULL
+    },
+    {
+      "SELECT ?s WHERE { { SELECT ?s WHERE { ?s ?p ?o } LIMIT 1 } }",
+      "SELECT ?s\n"
+      "WHERE {\n"
+      "  SELECT ?s\n"
+      "  WHERE {\n"
+      "    ?s ?p ?o .\n"
+      "  }\n"
+      "  LIMIT 1\n"
+      "}\n",
+      NULL
+    },
+    {
+      "SELECT ?k ?n WHERE { SELECT DISTINCT ?k (COUNT(DISTINCT ?o) AS ?n) "
+      "WHERE { SELECT REDUCED * WHERE { ?s ?p ?o } } GROUP BY (?p AS ?k) "
+      "HAVING (true) ORDER BY DESC(?n) LIMIT 0 OFFSET 2 "
+      "VALUES ?k { 1 2 UNDEF } }",
+      "SELECT ?k ?n\n"
+      "WHERE {\n"
+      "  SELECT DISTINCT ?k ( COUNT( DISTINCT ?o ) AS ?n )\n"
+      "  WHERE {\n"
+      "    SELECT REDUCED *\n"
+      "    WHERE {\n"
+      "      ?s ?p ?o .\n"
+      "    }\n"
+      "  }\n"
+      "  GROUP BY ( ?p AS ?k )\n"
+      "  HAVING ( true )\n"
+      "  ORDER BY DESC( ?n )\n"
+      "  LIMIT 0 OFFSET 2\n"
+      "  VALUES ?k { 1 2 UNDEF }\n"
+      "}\n",
+      NULL
+    }
+  };
+  size_t i;
+  int failures = 0;
+
+  for(i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    if(test_query_round_trip(world, "sparql",
+                             (const unsigned char*)cases[i].request,
+                             cases[i].expected, cases[i].check)) {
+      fprintf(stderr, "Subselect round trip failed for %s\n", cases[i].request);
+      failures++;
+    }
+  }
+  return failures;
+}
+
+
+static int
+test_bind_round_trips(rasqal_world* world)
+{
+  static const struct {
+    const char* request;
+    const char* expected;
+    int (*check)(rasqal_query*);
+  } cases[] = {
+    {
+      /* BIND sees only the patterns before it so its position matters */
+      "SELECT ?y WHERE { ?s ?p ?x BIND(?x + 1 AS ?y) ?s ?q ?z "
+      "BIND(?z AS ?w) FILTER(?y > 1) }",
+      "SELECT ?y\n"
+      "WHERE {\n"
+      "  {\n"
+      "    {\n"
+      "      ?s ?p ?x .\n"
+      "    }\n\n"
+      "    BIND(( ?x + 1 ) AS ?y)\n\n"
+      "    {\n"
+      "      ?s ?q ?z .\n"
+      "    }\n\n"
+      "    BIND(?z AS ?w)\n"
+      "    FILTER( ( ?y > 1 ) )\n"
+      "  }\n"
+      "}\n",
+      NULL
+    },
+    {
+      "SELECT ?y WHERE { ?s ?p ?x OPTIONAL { ?s ?q ?z BIND(?z AS ?y) } "
+      "OPTIONAL { BIND(2 AS ?w) } }",
+      "SELECT ?y\n"
+      "WHERE {\n"
+      "  {\n"
+      "    {\n"
+      "      ?s ?p ?x .\n"
+      "    }\n\n"
+      "    OPTIONAL {\n"
+      "      {\n"
+      "        {\n"
+      "          ?s ?q ?z .\n"
+      "        }\n\n"
+      "        BIND(?z AS ?y)\n"
+      "      }\n"
+      "    }\n\n"
+      "    OPTIONAL {\n"
+      "      {\n"
+      "        BIND(2 AS ?w)\n"
+      "      }\n"
+      "    }\n"
+      "  }\n"
+      "}\n",
+      NULL
+    },
+    {
+      "SELECT ?y WHERE { SELECT ?y WHERE { ?s ?p ?x BIND(?x + 1 AS ?y) } "
+      "LIMIT 1 }",
+      "SELECT ?y\n"
+      "WHERE {\n"
+      "  SELECT ?y\n"
+      "  WHERE {\n"
+      "    {\n"
+      "      ?s ?p ?x .\n"
+      "    }\n\n"
+      "    BIND(( ?x + 1 ) AS ?y)\n"
+      "  }\n"
+      "  LIMIT 1\n"
+      "}\n",
+      NULL
+    },
+    {
+      "SELECT ?y WHERE { SERVICE <http://example.org/sparql> { "
+      "?s ?p ?x BIND(?x + 1 AS ?y) } }",
+      "SELECT ?y\n"
+      "WHERE {\n"
+      "  SERVICE <http://example.org/sparql> {\n"
+      "    {\n"
+      "      ?s ?p ?x .\n"
+      "    }\n\n"
+      "    BIND(( ?x + 1 ) AS ?y)\n"
+      "  }\n"
+      "}\n",
+      check_bind_service
+    },
+    {
+      "SELECT ?y WHERE { SERVICE <http://example.org/sparql> { "
+      "BIND(1 AS ?y) } }",
+      "SELECT ?y\n"
+      "WHERE {\n"
+      "  SERVICE <http://example.org/sparql> {\n"
+      "    BIND(1 AS ?y)\n"
+      "  }\n"
+      "}\n",
+      check_lone_bind_service
+    }
+  };
+  size_t i;
+  int failures = 0;
+
+  for(i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    if(test_query_round_trip(world, "sparql",
+                             (const unsigned char*)cases[i].request,
+                             cases[i].expected, cases[i].check)) {
+      fprintf(stderr, "BIND round trip failed for %s\n", cases[i].request);
+      failures++;
+    }
+  }
+  return failures;
+}
+
+
+/* Check that a SERVICE body keeps its IRIs when sent to an endpoint */
+static int
+test_service_iris(rasqal_world* world)
+{
+#define TEST_BASE "BASE <http://example.org/base/> "
+#define TEST_PREFIX "PREFIX ex: <http://example.org/ns#> "
+#define TEST_SERVICE "SELECT * WHERE { SERVICE <http://example.org/sparql> "
+  static const struct {
+    const char* request;
+    const char* expected;
+  } cases[] = {
+    {
+      TEST_BASE TEST_SERVICE "{ <a> <p> ?o } }",
+      "SELECT *\n"
+      "WHERE {\n"
+      "  <http://example.org/base/a> <http://example.org/base/p> ?o .\n"
+      "}\n"
+    },
+    {
+      TEST_PREFIX TEST_SERVICE "{ ex:a ex:p ?o } }",
+      "SELECT *\n"
+      "WHERE {\n"
+      "  <http://example.org/ns#a> <http://example.org/ns#p> ?o .\n"
+      "}\n"
+    },
+    {
+      TEST_BASE "PREFIX ex: <ns#> " TEST_SERVICE "{ <a> ex:p ?o } }",
+      "SELECT *\n"
+      "WHERE {\n"
+      "  <http://example.org/base/a> <http://example.org/base/ns#p> ?o .\n"
+      "}\n"
+    },
+    {
+      /* No BASE: relative to the URI of the query document */
+      TEST_SERVICE "{ <a> <#p> ?o } }",
+      "SELECT *\n"
+      "WHERE {\n"
+      "  <http://example.org/dir/a> <http://example.org/dir/query.rq#p> ?o .\n"
+      "}\n"
+    },
+    {
+      /* The XML namespace has no prefix in SPARQL unless it is declared */
+      TEST_SERVICE "{ ?s <http://www.w3.org/XML/1998/namespacelang> ?o } }",
+      "SELECT *\n"
+      "WHERE {\n"
+      "  ?s <http://www.w3.org/XML/1998/namespacelang> ?o .\n"
+      "}\n"
+    },
+    {
+      /* IRIs outside triple subjects and predicates */
+      TEST_BASE TEST_PREFIX
+      "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
+      TEST_SERVICE "{ ?s a ex:C ; <p> \"1\"^^<dt> "
+      "GRAPH <g> { ?s <q> ?o } "
+      "BIND(<fn>(?o, ex:v) AS ?z) VALUES ?v { <v> } "
+      "SERVICE <inner> { ?s <r> ?z } "
+      "FILTER(xsd:integer(?o) = 1 && ?o != <x>) } }",
+      "SELECT *\n"
+      "WHERE {\n"
+      "  {\n"
+      "    ?s a <http://example.org/ns#C> .\n"
+      "    ?s <http://example.org/base/p> "
+      "\"1\"^^<http://example.org/base/dt> .\n"
+      "  }\n\n"
+      "  GRAPH <http://example.org/base/g> {\n"
+      "    {\n"
+      "      ?s <http://example.org/base/q> ?o .\n"
+      "    }\n"
+      "  }\n\n"
+      "  BIND(<http://example.org/base/fn>( ?o, <http://example.org/ns#v> ) "
+      "AS ?z)\n\n"
+      "  VALUES ?v { <http://example.org/base/v> }\n\n"
+      "  SERVICE <http://example.org/base/inner> {\n"
+      "    ?s <http://example.org/base/r> ?z .\n"
+      "  }\n"
+      "  FILTER( ( ( <http://www.w3.org/2001/XMLSchema#integer>( ?o ) = 1 ) "
+      "&& ( ?o != <http://example.org/base/x> ) ) )\n"
+      "}\n"
+    }
+  };
+#undef TEST_BASE
+#undef TEST_PREFIX
+#undef TEST_SERVICE
+  raptor_uri* document_uri;
+  size_t i;
+  int failures = 0;
+
+  document_uri = raptor_new_uri(world->raptor_world_ptr,
+                                (const unsigned char*)"http://example.org/dir/query.rq");
+  if(!document_uri)
+    return 1;
+
+  for(i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+
+    if(!query ||
+       rasqal_query_prepare(query, (const unsigned char*)cases[i].request,
+                            document_uri) ||
+       check_service_query(query, cases[i].expected)) {
+      fprintf(stderr, "SERVICE IRIs changed for %s\n", cases[i].request);
+      failures++;
+    }
+    if(query)
+      rasqal_free_query(query);
+  }
+  raptor_free_uri(document_uri);
+  return failures;
+}
+
+
+/* Check IRIs in a whole query, which unlike a SERVICE body has PREFIXes */
+static int
+test_iri_round_trip(rasqal_world* world)
+{
+  static const unsigned char request[] =
+    "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> SELECT * WHERE { "
+    "?s <http://www.w3.org/XML/1998/namespacelang> ?o "
+    "FILTER(xsd:integer(?o) = 1 && <http://example.org/fn>(?o)) }";
+  static const char expected[] =
+    "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>\n"
+    "SELECT *\n"
+    "WHERE {\n"
+    "  {\n"
+    "    {\n"
+    "      ?s <http://www.w3.org/XML/1998/namespacelang> ?o .\n"
+    "    }\n"
+    "    FILTER( ( ( xsd:integer( ?o ) = 1 ) && "
+    "<http://example.org/fn>( ?o ) ) )\n"
+    "  }\n"
+    "}\n";
+
+  return test_query_round_trip(world, "sparql", request, expected, NULL);
 }
 
 
@@ -1462,14 +1967,35 @@ main(int argc, char **argv) {
     goto tidy;
   }
 
-  if(test_query_round_trip(world, "sparql", booleans, check_boolean_terms)) {
+  if(test_query_round_trip(world, "sparql", booleans, NULL, check_boolean_terms)) {
     fprintf(stderr, "%s: Boolean round trip failed\n", program);
     rc = 1;
     goto tidy;
   }
 
-  if(test_query_round_trip(world, "sparql11-update", modify, check_modify)) {
+  if(test_query_round_trip(world, "sparql11-update", modify, NULL, check_modify)) {
     fprintf(stderr, "%s: SPARQL Update Modify test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_subselect_round_trips(world)) {
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_bind_round_trips(world)) {
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_service_iris(world)) {
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_iri_round_trip(world)) {
+    fprintf(stderr, "%s: IRI round trip failed\n", program);
     rc = 1;
     goto tidy;
   }

@@ -965,7 +965,7 @@ rasqal_expression_visit(rasqal_expression* e,
 
     case RASQAL_EXPR_STR_MATCH:
     case RASQAL_EXPR_STR_NMATCH:
-      result = fn(user_data, e->arg1);
+      result = rasqal_expression_visit(e->arg1, fn, user_data);
       break;
 
     case RASQAL_EXPR_LITERAL:
@@ -975,6 +975,8 @@ rasqal_expression_visit(rasqal_expression* e,
     case RASQAL_EXPR_COALESCE:
     case RASQAL_EXPR_GROUP_CONCAT:
     case RASQAL_EXPR_CONCAT:
+      if(!e->args)
+        break;
       for(i = 0; i < raptor_sequence_size(e->args); i++) {
         rasqal_expression* e2;
         e2 = (rasqal_expression*)raptor_sequence_get_at(e->args, i);
@@ -987,7 +989,7 @@ rasqal_expression_visit(rasqal_expression* e,
     case RASQAL_EXPR_VARSTAR:
     case RASQAL_EXPR_EXISTS:
     case RASQAL_EXPR_NOT_EXISTS:
-      /* constants - EXISTS/NOT EXISTS args contain graph patterns, not expressions */
+      /* EXISTS and NOT EXISTS contain graph patterns outside this walk. */
       break;
       
     case RASQAL_EXPR_IN:
@@ -1855,6 +1857,44 @@ rasqal_expression_is_constant(rasqal_expression* e)
 }
 
 
+static int
+rasqal_expression_is_volatile_visitor(void* user_data, rasqal_expression* e)
+{
+  (void)user_data;
+  return e->op == RASQAL_EXPR_RAND || e->op == RASQAL_EXPR_UUID ||
+         e->op == RASQAL_EXPR_STRUUID || e->op == RASQAL_EXPR_BNODE;
+}
+
+
+/**
+ * rasqal_expression_is_volatile:
+ * @e: expression to examine
+ *
+ * INTERNAL - Detect calls that can vary across evaluations with the same
+ * inputs during one query execution.
+ *
+ * RAND, UUID and STRUUID generate a value on each call. BNODE() always
+ * allocates a fresh node. BNODE with a key can reuse a node within one
+ * solution's blank node scope, but can allocate a fresh node for the same
+ * key in a different scope. Both forms are classified as volatile.
+ *
+ * Variable references depend on their bindings, and NOW and
+ * CURRENT_DATETIME use the same timestamp throughout a query execution.
+ * An extension function has unknown volatility, so only its arguments
+ * are checked. EXISTS and NOT EXISTS graph patterns are outside the
+ * expression walk. The walk also skips @e's params sequence because
+ * expression evaluation does not use it.
+ *
+ * Return value: non-zero if the expression tree contains a known volatile call
+ */
+int
+rasqal_expression_is_volatile(rasqal_expression* e)
+{
+  return rasqal_expression_visit(e, rasqal_expression_is_volatile_visitor,
+                                 NULL);
+}
+
+
 void
 rasqal_expression_convert_to_literal(rasqal_expression* e, rasqal_literal* l)
 {
@@ -2715,6 +2755,80 @@ test_bnode_scope(rasqal_evaluation_context* context)
 }
 
 
+/**
+ * test_expression_volatility:
+ *
+ * Check volatility classification without evaluating the expressions.
+ *
+ * Return value: number of failures
+ */
+static int
+test_expression_volatility(void)
+{
+  rasqal_literal variable = { .type = RASQAL_LITERAL_VARIABLE };
+  rasqal_literal one = { .type = RASQAL_LITERAL_INTEGER, .value.integer = 1 };
+  rasqal_literal key = { .type = RASQAL_LITERAL_STRING,
+                         .string = (const unsigned char*)"key" };
+  rasqal_expression x = { .op = RASQAL_EXPR_LITERAL, .literal = &variable };
+  rasqal_expression integer = { .op = RASQAL_EXPR_LITERAL, .literal = &one };
+  rasqal_expression string = { .op = RASQAL_EXPR_LITERAL, .literal = &key };
+  rasqal_expression rand = { .op = RASQAL_EXPR_RAND };
+  rasqal_expression now = { .op = RASQAL_EXPR_NOW };
+  rasqal_expression addition = { .op = RASQAL_EXPR_PLUS, .arg1 = &x,
+                                 .arg2 = &rand };
+  raptor_sequence* args = raptor_new_sequence(NULL, NULL);
+  raptor_sequence* empty_args = raptor_new_sequence(NULL, NULL);
+  struct {
+    const char* name;
+    rasqal_expression expression;
+    int expected;
+  } cases[] = {
+    { "RAND()", { .op = RASQAL_EXPR_RAND }, 1 },
+    { "UUID()", { .op = RASQAL_EXPR_UUID }, 1 },
+    { "STRUUID()", { .op = RASQAL_EXPR_STRUUID }, 1 },
+    { "BNODE()", { .op = RASQAL_EXPR_BNODE }, 1 },
+    { "BNODE('key')", { .op = RASQAL_EXPR_BNODE, .arg1 = &string }, 1 },
+    { "NOW()", { .op = RASQAL_EXPR_NOW }, 0 },
+    { "CURRENT_DATETIME()", { .op = RASQAL_EXPR_CURRENT_DATETIME }, 0 },
+    { "?x + 1", { .op = RASQAL_EXPR_PLUS, .arg1 = &x, .arg2 = &integer }, 0 },
+    { "?x + RAND()", addition, 1 },
+    { "STR_MATCH(?x + RAND(), pattern)",
+      { .op = RASQAL_EXPR_STR_MATCH, .arg1 = &addition }, 1 },
+    { "COALESCE(NOW(), ?x + RAND())",
+      { .op = RASQAL_EXPR_COALESCE, .args = args }, 1 },
+    { "<urn:extension>()", { .op = RASQAL_EXPR_FUNCTION, .args = empty_args }, 0 },
+    { "function with no argument sequence", { .op = RASQAL_EXPR_FUNCTION }, 0 },
+    { "<urn:extension>(NOW(), ?x + RAND())",
+      { .op = RASQAL_EXPR_FUNCTION, .args = args }, 1 }
+  };
+  size_t i;
+  int failures = 1;
+
+  if(!args || !empty_args)
+    goto tidy;
+  if(raptor_sequence_push(args, &now) || raptor_sequence_push(args, &addition))
+    goto tidy;
+
+  failures = 0;
+  for(i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    int actual = rasqal_expression_is_volatile(&cases[i].expression) != 0;
+
+    if(actual != cases[i].expected) {
+      fprintf(stderr, "Expected volatility %d for %s, got %d\n",
+              cases[i].expected, cases[i].name, actual);
+      failures++;
+    }
+  }
+
+  tidy:
+  if(args)
+    raptor_free_sequence(args);
+  if(empty_args)
+    raptor_free_sequence(empty_args);
+  return failures;
+}
+
+
 int
 main(int argc, char *argv[]) 
 {
@@ -2778,6 +2892,7 @@ main(int argc, char *argv[])
 
   error |= test_sameterm_operands(eval_context);
   error |= test_bnode_scope(eval_context);
+  error |= test_expression_volatility();
 
   rasqal_xsd_finish(world);
 

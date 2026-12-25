@@ -1632,6 +1632,7 @@ int rasqal_expression_has_qname(void* user_data, rasqal_expression* e);
 int rasqal_expression_expand_qname(void* user_data, rasqal_expression* e);
 int rasqal_literal_ebv(rasqal_literal* l);
 int rasqal_expression_is_constant(rasqal_expression* e);
+int rasqal_expression_is_volatile(rasqal_expression* e);
 void rasqal_expression_clear(rasqal_expression* e);
 void rasqal_expression_convert_to_literal(rasqal_expression* e, rasqal_literal* l);
 int rasqal_expression_mentions_variable(rasqal_expression* e, rasqal_variable* v);
@@ -1830,7 +1831,7 @@ int rasqal_query_results_add_binding(rasqal_query_results* query_results, int va
 int rasqal_query_results_add_triple(rasqal_query_results* query_results, raptor_statement* triple);
 
 /* rasqal_query_write.c */
-int rasqal_query_write_sparql_20060406_graph_pattern(rasqal_graph_pattern* gp, raptor_iostream *iostr,raptor_uri* base_uri);
+int rasqal_query_write_sparql_20060406_graph_pattern(rasqal_graph_pattern* gp, raptor_iostream *iostr);
 int rasqal_query_write_sparql_20060406(raptor_iostream *iostr, rasqal_query* query, raptor_uri *base_uri);
 
 /* rasqal_result_formats.c */
