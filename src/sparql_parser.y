@@ -72,6 +72,15 @@
 #else
 #define YYERROR_MSG(ignore) YYERROR
 #endif
+/* YYERROR ends the parse without failing the query. Losing VALUES that way
+ * would return wrong solutions, so its allocation failures fail the query. */
+#define YYERROR_FAIL_QUERY(msg) do { sparql_query_error(rq, msg); YYERROR; } while(0)
+#ifdef RASQAL_LEXER_ALLOC_TEST
+#define VALUES_ALLOC(alloc) \
+  (++sparql_values_alloc_count == sparql_values_fail_at ? NULL : (alloc))
+#else
+#define VALUES_ALLOC(alloc) (alloc)
+#endif
 #define YYERR_MSG_GOTO(label,msg) do { errmsg = msg; goto label; } while(0)
 
 /* the lexer does not seem to track this */
@@ -2789,7 +2798,11 @@ VarListOpt: VarList
 }
 | /* empty */
 {
-  $$ = NULL;
+  /* No variables is valid, so this is an empty list rather than NULL */
+  $$ = VALUES_ALLOC(raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable,
+                                        (raptor_data_print_handler)rasqal_variable_print));
+  if(!$$)
+    YYERROR_FAIL_QUERY("Cannot create VALUES variable list");
 }
 ;
 
@@ -2800,20 +2813,22 @@ VarList: VarList Var
   if(raptor_sequence_push($$, $2)) {
     raptor_free_sequence($$);
     $$ = NULL;
-    YYERROR_MSG("VarList 1: sequence push failed");
+    YYERROR_FAIL_QUERY("Cannot add VALUES variable");
   }
 }
 | Var
 {
-  $$ = raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable,
-                           (raptor_data_print_handler)rasqal_variable_print);
-  if(!$$)
-    YYERROR_MSG("VarList 2: cannot create seq");
+  $$ = VALUES_ALLOC(raptor_new_sequence((raptor_data_free_handler)rasqal_free_variable,
+                                        (raptor_data_print_handler)rasqal_variable_print));
+  if(!$$) {
+    rasqal_free_variable($1);
+    YYERROR_FAIL_QUERY("Cannot create VALUES variable list");
+  }
 
   if(raptor_sequence_push($$, $1)) {
     raptor_free_sequence($$);
     $$ = NULL;
-    YYERROR_MSG("VarList 3: sequence push failed");
+    YYERROR_FAIL_QUERY("Cannot add VALUES variable");
   }
 }
 ;
@@ -2828,7 +2843,10 @@ DataBlockRowListOpt: DataBlockRowList
 }
 | /* empty */
 {
-  $$ = NULL;
+  $$ = VALUES_ALLOC(raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
+                                        (raptor_data_print_handler)rasqal_row_print));
+  if(!$$)
+    YYERROR_FAIL_QUERY("Cannot create VALUES row list");
 }
 ;
 
@@ -2842,29 +2860,29 @@ DataBlockRowList: DataBlockRowList DataBlockRow
   if(!$2) {
     raptor_free_sequence($$);
     $$ = NULL;
-    YYERROR_MSG("DataBlockRowList 1: no row");
+    YYERROR_FAIL_QUERY("VALUES row is missing");
   }
   $2->offset = raptor_sequence_size($$);
   if(raptor_sequence_push($$, $2)) {
     raptor_free_sequence($$);
     $$ = NULL;
-    YYERROR_MSG("DataBlockRowList 1: sequence push failed");
+    YYERROR_FAIL_QUERY("Cannot add VALUES row");
   }
 }
 | DataBlockRow
 {
-  $$ = raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
-                           (raptor_data_print_handler)rasqal_row_print);
+  $$ = VALUES_ALLOC(raptor_new_sequence((raptor_data_free_handler)rasqal_free_row,
+                                        (raptor_data_print_handler)rasqal_row_print));
   if(!$$) {
     if($1)
       rasqal_free_row($1);
 
-    YYERROR_MSG("DataBlockRowList 2: cannot create sequence");
+    YYERROR_FAIL_QUERY("Cannot create VALUES row list");
   }
   if(raptor_sequence_push($$, $1)) {
     raptor_free_sequence($$);
     $$ = NULL;
-    YYERROR_MSG("DataBlockRowList 2: sequence push failed");
+    YYERROR_FAIL_QUERY("Cannot add VALUES row");
   }
 }
 ;
@@ -2883,9 +2901,10 @@ DataBlockRow: '(' DataBlockValueList ')'
     
     size = raptor_sequence_size($2);
 
-    row = rasqal_new_row_for_size(rq->world, size);
+    row = VALUES_ALLOC(rasqal_new_row_for_size(rq->world, size));
     if(!row) {
-      YYERROR_MSG("DataBlockRow: cannot create row");
+      raptor_free_sequence($2);
+      YYERROR_FAIL_QUERY("Cannot create VALUES row");
     } else {
       for(i = 0; i < size; i++) {
         rasqal_literal* value = (rasqal_literal*)raptor_sequence_get_at($2, i);
@@ -2904,9 +2923,9 @@ DataBlockRow: '(' DataBlockValueList ')'
 | '(' ')'
 {
   /* A row with no values; only valid when there are no variables */
-  $$ = rasqal_new_row_for_size(rq->world, 0);
+  $$ = VALUES_ALLOC(rasqal_new_row_for_size(rq->world, 0));
   if(!$$)
-    YYERROR_MSG("DataBlockRow: cannot create empty row");
+    YYERROR_FAIL_QUERY("Cannot create VALUES row");
 }
 ;
 
@@ -2922,7 +2941,7 @@ DataBlockValueList: DataBlockValueList DataBlockValue
   if(raptor_sequence_push($$, $2)) {
     raptor_free_sequence($$);
     $$ = NULL;
-    YYERROR_MSG("IriRefList 1: sequence push failed");
+    YYERROR_FAIL_QUERY("Cannot add VALUES value");
   }
 }
 | DataBlockValue
@@ -2932,17 +2951,17 @@ DataBlockValueList: DataBlockValueList DataBlockValue
   rasqal_literal_print($1, stderr);
   fputc('\n', stderr);
 #endif
-  $$ = raptor_new_sequence((raptor_data_free_handler)rasqal_free_literal,
-                           (raptor_data_print_handler)rasqal_literal_print);
+  $$ = VALUES_ALLOC(raptor_new_sequence((raptor_data_free_handler)rasqal_free_literal,
+                                        (raptor_data_print_handler)rasqal_literal_print));
   if(!$$) {
     if($1)
       rasqal_free_literal($1);
-    YYERROR_MSG("IriRefList 2: cannot create sequence");
+    YYERROR_FAIL_QUERY("Cannot create VALUES value list");
   }
   if(raptor_sequence_push($$, $1)) {
     raptor_free_sequence($$);
     $$ = NULL;
-    YYERROR_MSG("IriRefList 2: sequence push failed");
+    YYERROR_FAIL_QUERY("Cannot add VALUES value");
   }
 }
 ;
@@ -3523,6 +3542,8 @@ DataBlock: InlineDataOneVar
 InlineDataOneVar: Var '{' DataBlockValueListOpt '}'
 {
   $$ = rasqal_new_bindings_from_var_values(rq, $1, $3);
+  if(!$$)
+    YYERROR_FAIL_QUERY("Cannot create VALUES bindings");
 }
 ;
 
@@ -3551,35 +3572,29 @@ DataBlockValueListOpt: DataBlockValueList
  */
 InlineDataFull: '(' VarListOpt ')' '{' DataBlockRowListOpt '}' 
 {
-  if($2) {
-    if($5) {
-      int vars_size = raptor_sequence_size($2);
-      int rows_size = raptor_sequence_size($5);
-      int i;
+  int vars_size = raptor_sequence_size($2);
+  int rows_size = raptor_sequence_size($5);
+  int i;
 
-      /* Every row must have one value per variable */
-      for(i = 0; i < rows_size; i++) {
-        rasqal_row* row = (rasqal_row*)raptor_sequence_get_at($5, i);
-        if(!row || row->size != vars_size) {
-          sparql_syntax_error(rq,
-                              "VALUES row %d has %d values but there are %d variables",
-                              i + 1, row ? row->size : 0, vars_size);
-          raptor_free_sequence($2);
-          raptor_free_sequence($5);
-          $$ = NULL;
-          YYERROR;
-        }
-      }
-    }
-
-    $$ = rasqal_new_bindings(rq, $2, $5);
-    if(!$$)
-      YYERROR_MSG("InlineDataFull: cannot create bindings");
-  } else {
-    if($5)
+  /* Every row must have one value per variable */
+  for(i = 0; i < rows_size; i++) {
+    rasqal_row* row = (rasqal_row*)raptor_sequence_get_at($5, i);
+    if(!row || row->size != vars_size) {
+      sparql_syntax_error(rq,
+                          "VALUES row %d has %d values but there are %d variables",
+                          i + 1, row ? row->size : 0, vars_size);
+      raptor_free_sequence($2);
       raptor_free_sequence($5);
+      $$ = NULL;
+      YYERROR;
+    }
+  }
 
-    $$ = NULL;
+  $$ = VALUES_ALLOC(rasqal_new_bindings(rq, $2, $5));
+  if(!$$) {
+    raptor_free_sequence($2);
+    raptor_free_sequence($5);
+    YYERROR_FAIL_QUERY("Cannot create VALUES bindings");
   }
 }
 ;
@@ -3589,7 +3604,7 @@ InlineDataGraphPattern: InlineData
 {
   $$ = rasqal_new_values_graph_pattern(rq, $1);
   if(!$$)
-    YYERROR_MSG("InlineDataGraphPattern: cannot create gp");
+    YYERROR_FAIL_QUERY("Cannot create VALUES graph pattern");
 }
 ;
 
@@ -6277,6 +6292,52 @@ rasqal_init_query_language_sparql11(rasqal_world* world)
 int sparql_lexer_alloc_count;
 int sparql_lexer_fail_at;
 int sparql_lexer_live;
+int sparql_values_alloc_count;
+int sparql_values_fail_at;
+
+/* Fail every VALUES allocation in turn and check that the query cannot
+ * run, rather than running without its VALUES block.
+ */
+static int
+test_values_alloc(rasqal_world* world, const char* query, int expected_count)
+{
+  int failures = 0;
+  int i;
+
+  for(i = 0; i <= expected_count + 1; i++) {
+    rasqal_query* rq = rasqal_new_query(world, "sparql", NULL);
+    rasqal_query_language_factory factory;
+    rasqal_query_results* results = NULL;
+    int should_fail = (i > 0 && i <= expected_count);
+    int rc;
+
+    if(!rq)
+      return failures + 1;
+
+    factory = *rq->factory;
+    factory.prepare = rasqal_sparql_query_language_prepare;
+    rq->factory = &factory;
+    sparql_values_fail_at = i;
+    sparql_values_alloc_count = 0;
+    rc = rasqal_query_prepare(rq, (const unsigned char*)query, NULL);
+    if(should_fail)
+      results = rasqal_query_execute(rq);
+    if(!!rc != should_fail || results ||
+       (!should_fail && sparql_values_alloc_count != expected_count)) {
+      fprintf(stderr, "%s\nVALUES failure at %d of %d: rc=%d, count=%d%s\n",
+              query, i, expected_count, rc, sparql_values_alloc_count,
+              results ? ", executed" : "");
+      failures++;
+    }
+    if(results)
+      rasqal_free_query_results(results);
+    rasqal_free_query(rq);
+  }
+  sparql_values_fail_at = 0;
+
+  return failures;
+}
+
 
 /* Use the instrumented parser even when librasqal binds its own symbols.
  * Measure a successful parse, fail every scanner allocation in turn, then
@@ -6285,6 +6346,23 @@ int sparql_lexer_live;
 int
 main(void)
 {
+  /* Number of VALUES sequences, rows and bindings each query creates */
+  static const struct {
+    const char* query;
+    int count;
+  } values_tests[] = {
+    { "SELECT ?s WHERE { ?s <urn:p> ?o } VALUES () { }", 3 },
+    { "SELECT ?s WHERE { ?s <urn:p> ?o } VALUES () { () () }", 5 },
+    { "SELECT ?s WHERE { ?s <urn:p> ?o } VALUES (?x) { }", 3 },
+    { "SELECT ?s WHERE { ?s <urn:p> ?o } VALUES (?x ?y) { (1 2) }", 5 },
+    { "SELECT ?s WHERE { ?s <urn:p> ?o } VALUES ?x { 1 2 }", 1 },
+    { "SELECT ?s WHERE { ?s <urn:p> ?o VALUES () { } }", 3 },
+    { "SELECT ?s WHERE { ?s <urn:p> ?o VALUES () { () () } }", 5 },
+    { "SELECT ?s WHERE { ?s <urn:p> ?o VALUES (?x) { } }", 3 },
+    { "SELECT ?s WHERE { ?s <urn:p> ?o VALUES (?x ?y) { (1 2) } }", 5 },
+    { "SELECT ?s { { SELECT ?s { ?s <urn:p> ?o } VALUES () { } } }", 3 },
+    { NULL, 0 }
+  };
   static const unsigned char query[] = "SELECT * WHERE { ?s ?p ?o }";
   rasqal_world* world = rasqal_new_world();
   int count = 0;
@@ -6319,6 +6397,11 @@ main(void)
     }
     rasqal_free_query(rq);
   }
+  sparql_lexer_fail_at = 0;
+
+  for(i = 0; values_tests[i].query; i++)
+    failures += test_values_alloc(world, values_tests[i].query,
+                                  values_tests[i].count);
 
   rasqal_free_world(world);
   return failures != 0;

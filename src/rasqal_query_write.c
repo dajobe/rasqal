@@ -736,6 +736,11 @@ rasqal_query_write_sparql_row(sparql_writer_context* wc,
 {
   int i;
 
+  if(write_braces && !row->size) {
+    raptor_iostream_counted_string_write("()", 2, iostr);
+    return 0;
+  }
+
   if(write_braces)
     raptor_iostream_counted_string_write("( ", 2, iostr);
   for(i = 0; i < row->size; i++) {
@@ -761,23 +766,30 @@ rasqal_query_write_sparql_values(sparql_writer_context* wc,
                                  rasqal_bindings* bindings,
                                  unsigned int indent)
 {
-  int vars_size = -1;
+  int vars_size;
   int rows_size = -1;
+  int use_parens;
 
   if(!bindings)
     return 0;
 
-  if(bindings->variables)
-    vars_size = raptor_sequence_size(bindings->variables);
+  vars_size = raptor_sequence_size(bindings->variables);
+  /* Only the one variable form can omit the ()s */
+  use_parens = (vars_size != 1);
 
   raptor_iostream_counted_string_write("VALUES ", 7, iostr);
 
-  if(vars_size > 1)
-    raptor_iostream_counted_string_write("( ", 2, iostr);
-  rasqal_query_write_sparql_variables_sequence(wc, iostr, bindings->variables);
-  raptor_iostream_write_byte(' ', iostr);
-  if(vars_size > 1)
-    raptor_iostream_counted_string_write(") ", 2, iostr);
+  if(!vars_size)
+    raptor_iostream_counted_string_write("() ", 3, iostr);
+  else {
+    if(use_parens)
+      raptor_iostream_counted_string_write("( ", 2, iostr);
+    rasqal_query_write_sparql_variables_sequence(wc, iostr,
+                                                 bindings->variables);
+    raptor_iostream_write_byte(' ', iostr);
+    if(use_parens)
+      raptor_iostream_counted_string_write(") ", 2, iostr);
+  }
   raptor_iostream_counted_string_write("{ ", 2, iostr);
 
   if(bindings->rows)
@@ -786,14 +798,14 @@ rasqal_query_write_sparql_values(sparql_writer_context* wc,
   if(rows_size > 0) {
     int i;
     
-    if(vars_size > 1)
+    if(use_parens)
       raptor_iostream_write_byte('\n', iostr);
     
     indent += 2;
     for(i = 0; i < rows_size; i++) {
       rasqal_row* row;
       row = (rasqal_row*)raptor_sequence_get_at(bindings->rows, i);
-      if(vars_size > 1) {
+      if(use_parens) {
         rasqal_query_write_indent(iostr, indent);
         rasqal_query_write_sparql_row(wc, iostr, row, 1);
         raptor_iostream_write_byte('\n', iostr);
@@ -804,7 +816,7 @@ rasqal_query_write_sparql_values(sparql_writer_context* wc,
     indent -= 2;
   }
 
-  if(vars_size > 1)
+  if(use_parens)
     rasqal_query_write_indent(iostr, indent);
   else
     raptor_iostream_write_byte(' ', iostr);

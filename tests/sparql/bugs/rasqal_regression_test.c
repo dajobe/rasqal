@@ -20,11 +20,16 @@
  *
  */
 
+#ifdef HAVE_CONFIG_H
+#include <rasqal_config.h>
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <rasqal.h>
+#include "rasqal_internal.h"
 #include "rasqalcmdline.h"
 #include "rasqal_regression_test.h"
 
@@ -96,6 +101,7 @@ static const struct {
   { "103", tests_103, 0 },
   { "104", tests_104, 0 },
   { "107", tests_107, 100 },
+  { "116", tests_116, 0 },
   { NULL, NULL, 0 }
 };
 
@@ -160,6 +166,86 @@ add_graph(rasqal_world* world, rasqal_query* query, const char* filename,
 }
 
 
+/* Replace a prepared query with one parsed from its written form. */
+static rasqal_query*
+reparse_written_query(rasqal_world* world, rasqal_query* query,
+                      void** written_p)
+{
+  raptor_iostream* stream;
+  rasqal_query* reparsed = NULL;
+  size_t len = 0;
+  int rc = 1;
+
+  stream = raptor_new_iostream_to_string(rasqal_world_get_raptor(world),
+                                         written_p, &len, rasqal_alloc_memory);
+  if(stream) {
+    rc = rasqal_query_write(stream, query, NULL, NULL);
+    raptor_free_iostream(stream);
+  }
+  rasqal_free_query(query);
+  if(rc || !*written_p)
+    return NULL;
+
+  reparsed = rasqal_new_query(world, "sparql", NULL);
+  if(reparsed &&
+     rasqal_query_prepare(reparsed, (const unsigned char*)*written_p, NULL)) {
+    rasqal_free_query(reparsed);
+    reparsed = NULL;
+  }
+  return reparsed;
+}
+
+
+static void
+describe_bindings(raptor_stringbuffer* sb, rasqal_bindings* bindings)
+{
+  raptor_stringbuffer_append_decimal(sb,
+                                     raptor_sequence_size(bindings->variables));
+  raptor_stringbuffer_append_string(sb, (const unsigned char*)"x", 1);
+  raptor_stringbuffer_append_decimal(sb, raptor_sequence_size(bindings->rows));
+  raptor_stringbuffer_append_string(sb, (const unsigned char*)";", 1);
+}
+
+
+static void
+describe_values_patterns(raptor_stringbuffer* sb, rasqal_graph_pattern* gp)
+{
+  rasqal_graph_pattern* sub_gp;
+  int i;
+
+  if(gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_VALUES)
+    describe_bindings(sb, gp->bindings);
+  for(i = 0; (sub_gp = rasqal_graph_pattern_get_sub_graph_pattern(gp, i)); i++)
+    describe_values_patterns(sb, sub_gp);
+}
+
+
+/* A single empty row does not change the solutions, so executing a query
+ * cannot show that its VALUES block survived. */
+static int
+check_values(rasqal_query* query, const char* expected)
+{
+  raptor_stringbuffer* sb = raptor_new_stringbuffer();
+  const char* actual;
+  int rc;
+
+  if(!sb)
+    return 1;
+  describe_values_patterns(sb, rasqal_query_get_query_graph_pattern(query));
+  if(query->bindings) {
+    raptor_stringbuffer_append_string(sb, (const unsigned char*)"trailing ", 1);
+    describe_bindings(sb, query->bindings);
+  }
+  actual = (const char*)raptor_stringbuffer_as_string(sb);
+  rc = !actual || strcmp(actual, expected);
+  if(rc)
+    fprintf(stderr, "Expected VALUES %s received %s\n", expected,
+            actual ? actual : "none");
+  raptor_free_stringbuffer(sb);
+  return rc;
+}
+
+
 static int
 run_test(rasqal_world* world, const char* issue, const regression_test* test)
 {
@@ -172,6 +258,7 @@ run_test(rasqal_world* world, const char* issue, const regression_test* test)
   const char* expected = test->expected;
   size_t expected_len = strlen(expected);
   void* actual = NULL;
+  void* written = NULL;
   size_t actual_len = 0;
   int failed = 1;
   int diagnostic = 0;
@@ -199,6 +286,11 @@ run_test(rasqal_world* world, const char* issue, const regression_test* test)
   }
   if(rasqal_query_prepare(query, text, NULL))
     goto tidy;
+  if(test->kind == WRITTEN_QUERY) {
+    query = reparse_written_query(world, query, &written);
+    if(!query || check_values(query, test->values))
+      goto tidy;
+  }
   if(test->kind == SELF_GRAPH_QUERY || test->kind == REVERSED_SELF_GRAPH_QUERY) {
     int first = test->kind == SELF_GRAPH_QUERY ? 0 : 1;
     static const char* const files[] = { "g1.ttl", "g2.ttl" };
@@ -257,7 +349,10 @@ run_test(rasqal_world* world, const char* issue, const regression_test* test)
     rasqal_free_query(query);
   rasqal_world_set_log_handler(world, NULL, NULL);
   if(failed || diagnostic)
-    fprintf(stderr, "#%s %s failed\n%s\n", issue, test->name, text);
+    fprintf(stderr, "#%s %s failed\n%s\n", issue, test->name,
+            written ? (const unsigned char*)written : text);
+  if(written)
+    rasqal_free_memory(written);
   if(query_file)
     rasqal_free_memory(query_file);
   if(result_file)

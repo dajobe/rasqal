@@ -35,6 +35,8 @@ extern "C" {
 extern int sparql_lexer_alloc_count;
 extern int sparql_lexer_fail_at;
 extern int sparql_lexer_live;
+extern int sparql_values_alloc_count;
+extern int sparql_values_fail_at;
 #endif
 
 /* sparql_parser.y */
