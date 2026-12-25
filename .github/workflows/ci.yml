@@ -1,0 +1,197 @@
+name: CI
+
+# The weekly run finds Raptor changes that break Rasqal.
+#
+# The jobs use Ubuntu 24.04 rather than ubuntu-latest because on 26.04
+# Raptor 2.0.16 does not compile, and test_service_protocol.py expects
+# more XML parser messages than libxml2 2.15 gives.
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Needed to build Raptor and Rasqal
+  BUILD_PACKAGES: >-
+    autoconf
+    automake
+    bison
+    build-essential
+    clang
+    flex
+    gtk-doc-tools
+    libclang-rt-dev
+    libcurl4-gnutls-dev
+    libtool
+    libxml2-dev
+    libxslt1-dev
+    libyajl-dev
+    pkg-config
+    python-is-python3
+  # Optional Rasqal libraries
+  RASQAL_PACKAGES: >-
+    libgmp-dev
+    libmhash-dev
+    libmpfr-dev
+    libpcre2-dev
+    uuid-dev
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: GCC, stable Raptor
+            compiler: gcc
+            raptor: stable
+          - name: GCC, Raptor master
+            compiler: gcc
+            raptor: master
+            valgrind: true
+          - name: Clang, Raptor master
+            compiler: clang
+            raptor: master
+          - name: ASan and UBSan, Raptor master
+            compiler: clang
+            raptor: master
+            sanitizers: true
+
+    env:
+      CC: ${{ matrix.compiler }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          # shellcheck disable=SC2086
+          sudo apt-get install -y --no-install-recommends \
+            $BUILD_PACKAGES $RASQAL_PACKAGES
+
+      - name: Install Valgrind
+        if: matrix.valgrind
+        run: sudo apt-get install -y --no-install-recommends valgrind
+
+      - name: Install Raptor
+        run: .github/scripts/install-raptor.sh ${{ matrix.raptor }}
+
+      - name: Configure
+        if: ${{ !matrix.sanitizers }}
+        run: ./autogen.sh --disable-gtk-doc
+
+      # autogen.sh forces --enable-maintainer-mode, and maintainer mode
+      # without --enable-release strips -O* from user CFLAGS; pass
+      # --enable-release so the sanitizer build keeps -O1. Raptor is not
+      # built with the sanitizers.
+      - name: Configure with sanitizers
+        if: matrix.sanitizers
+        env:
+          CFLAGS: -fsanitize=address,undefined -fno-sanitize=function -fno-sanitize-recover=all -O1 -fno-omit-frame-pointer -g
+          LDFLAGS: -fsanitize=address,undefined
+        run: ./autogen.sh --disable-gtk-doc --enable-release
+
+      - name: Build
+        run: make
+
+      - name: Check configuration
+        run: .github/scripts/check-build.sh full
+
+      - name: Test
+        run: make check VERBOSE=1
+
+      - name: Test SERVICE with Valgrind
+        if: matrix.valgrind
+        run: make -C tests/sparql/federated check-service-valgrind
+
+  minimal:
+    name: Minimal, Raptor master
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          # shellcheck disable=SC2086
+          sudo apt-get install -y --no-install-recommends $BUILD_PACKAGES
+
+      - name: Install Raptor
+        run: .github/scripts/install-raptor.sh master
+
+      # Turn off each library, since Raptor or the runner may have
+      # installed it already
+      - name: Configure
+        run: |
+          ./autogen.sh --disable-gtk-doc \
+            --with-regex-library=posix \
+            --disable-pcre \
+            --with-pcre2-config=no \
+            --with-digest-library=internal \
+            --with-decimal=none \
+            --with-yajl=no \
+            --with-uuid-library=internal \
+            --disable-xml2
+
+      - name: Build
+        run: make
+
+      - name: Check configuration
+        run: .github/scripts/check-build.sh minimal
+
+      - name: Test
+        run: make check VERBOSE=1
+
+  gtk-doc:
+    name: Documentation (gtk-doc)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          # shellcheck disable=SC2086
+          sudo apt-get install -y --no-install-recommends \
+            $BUILD_PACKAGES $RASQAL_PACKAGES
+
+      - name: Install Raptor
+        run: .github/scripts/install-raptor.sh master
+
+      - name: Configure with gtk-doc
+        run: ./autogen.sh --enable-gtk-doc
+
+      - name: Build
+        run: make
+
+      - name: Build documentation
+        run: |
+          make -C docs
+          test -s docs/html/index.html
