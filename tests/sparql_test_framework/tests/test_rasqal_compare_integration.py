@@ -22,6 +22,7 @@ complete terms and further detail along with the license texts for
 the licenses in COPYING.LIB, COPYING and LICENSE-2.0.txt respectively.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -102,6 +103,53 @@ class TestSyntaxWarnings(CommandLineTest):
                     status == 2,
                     result.stderr,
                 )
+
+
+class TestRoqetResults(CommandLineTest):
+    tool_name = "roqet"
+
+    def test_srj_rejects_before_writing_results(self):
+        help_text = subprocess.check_output([self.tool, "-h"], text=True)
+        if "srj" not in help_text.split():
+            self.skipTest("SRJ reader is disabled")
+        output_formats = help_text.split("For variable bindings and boolean results:\n", 1)[1]
+        output_formats = output_formats.split("For RDF graph results:", 1)[0]
+        input_formats = help_text.split("Set input query results format to one of:\n", 1)[1]
+        input_formats = input_formats.split("\n\n", 1)[0]
+        # roqet currently validates -r with the reader flag.
+        readable = {line.split()[0] for line in input_formats.splitlines() if line.strip()}
+        formats = [line.split()[0] for line in output_formats.splitlines() if line.strip()]
+        formats = [name for name in formats if name == "simple" or name in readable]
+
+        head = {"vars": ["v"]}
+        empty_uri = {
+            "head": head, "results": {"bindings": [{"v": {"type": "uri", "value": ""}}]},
+        }
+        empty_blank = {
+            "head": head, "results": {"bindings": [{"v": {"type": "bnode", "value": ""}}]},
+        }
+        empty_error = "Empty term member 'value' for variable 'v' in row 1"
+        cases = (
+            ("empty URI", empty_uri, empty_error),
+            ("empty URI with extension", {"extension": 0, **empty_uri}, empty_error),
+            ("empty blank node label", empty_blank, empty_error),
+            ("ASK with variables", {"head": head, "boolean": True},
+             "ASK results cannot contain 'head.vars'"),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "invalid.srj"
+            for name, document, error in cases:
+                source.write_text(json.dumps(document))
+                for output in formats:
+                    with self.subTest(case=name, output=output):
+                        result = subprocess.run(
+                            [self.tool, "-q", "-R", "srj", "-t", source, "-r", output],
+                            capture_output=True, text=True,
+                        )
+                        self.assertEqual(result.returncode, 1, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn(f"SRJ parse error: {error}\n", result.stderr)
+                        self.assertEqual(result.stderr.count("SRJ parse error:"), 1, result.stderr)
 
 
 class TestCompareQuery(CommandLineTest):
@@ -213,6 +261,125 @@ class TestCompareQuery(CommandLineTest):
                             capture_output=True, text=True,
                         )
                         self.assertEqual(result.returncode, status, result.stderr)
+
+    def test_srj_compatibility(self):
+        help_text = subprocess.check_output([self.tool, "-h"], text=True)
+        if "srj" not in help_text.split():
+            self.skipTest("SRJ reader is disabled")
+
+        term = {
+            "type": "literal",
+            "datatype": "http://www.w3.org/2001/XMLSchema#integer",
+            "value": "42",
+        }
+        head = {"vars": ["v", "w"], "link": ["http://example.org/metadata"]}
+        second_row = {"w": {"type": "uri", "value": "http://example.org/other"}}
+        results = {"distinct": False, "ordered": True, "bindings": [{"v": term}, second_row]}
+        document = {"head": head, "results": results}
+        legacy = {**term, "type": "typed-literal"}
+        term_cases = (
+            ("legacy type", legacy, None),
+            ("missing datatype", {"type": "typed-literal", "value": "42"},
+             "Term type 'typed-literal' requires a non-empty 'datatype'"),
+            ("empty datatype", {**legacy, "datatype": ""},
+             "Term type 'typed-literal' requires a non-empty 'datatype'"),
+            ("empty standard datatype", {**term, "datatype": ""},
+             "Empty term member 'datatype'"),
+            ("legacy with language", {"type": "typed-literal", "value": "42", "xml:lang": "en"},
+             "Term type 'typed-literal' forbids 'xml:lang'"),
+            ("legacy datatype and language", {**legacy, "xml:lang": "en"},
+             "Term type 'typed-literal' forbids 'xml:lang'"),
+            ("unknown scalar term member", {**term, "direction": "rtl"},
+             "Unknown term member 'direction'"),
+            ("unknown nested term member", {**term, "extra": {"value": ["ignored?"]}},
+             "Unknown term member 'extra'"),
+            ("unknown term type", {**term, "type": "triple"},
+             "Unknown term type 'triple'"),
+            ("empty URI term", {"type": "uri", "value": ""}, "Empty term member 'value'"),
+            ("invalid term value", {**term, "value": None}, "Unexpected value for 'value'"),
+        )
+        cases = []
+        for name, binding, diagnostic in term_cases:
+            actual = {
+                "head": head,
+                "results": {**results, "bindings": [{"v": binding}, second_row]},
+            }
+            if diagnostic:
+                diagnostic += " for variable 'v' in row 1"
+            cases.append((name, json.dumps(actual), diagnostic))
+
+        nested = {"head": {"vars": ["bogus"]}, "results": {"bindings": [None]}, "boolean": True}
+        for _ in range(32):
+            nested = {"extension": [False, 3.14, None, nested]}
+        extensions = (
+            ("string", "\x00"), ("number", 42), ("boolean", True), ("null", None),
+            ("object", nested), ("array", ["x" * 2048, nested, [], {}]),
+        )
+        for scope in ("root", "head", "results"):
+            for kind, value in extensions:
+                if scope == "root":
+                    actual = {"extension": value, **document}
+                else:
+                    actual = {**document, scope: {"extension": value, **document[scope]}}
+                cases.append((f"{scope} {kind} extension", json.dumps(actual), None))
+
+        for name in ("", "head\x00hidden"):
+            actual = {**document, name: nested}
+            cases.append((f"extension member {name!r}", json.dumps(actual), None))
+        undeclared = {**results, "bindings": [{"unused": term}]}
+        for actual in ({"head": head, "results": undeclared},
+                       {"results": undeclared, "head": head}):
+            cases.append((f"undeclared variable with {next(iter(actual))} first", json.dumps(actual),
+                          "Variable 'unused' in row 1 is absent from 'head.vars'"))
+        cases.extend((
+            ("SELECT before ASK", json.dumps({**document, "boolean": True}),
+             "Member 'boolean' conflicts with 'results'"),
+            ("ASK before SELECT", json.dumps({"boolean": True, **document}),
+             "Member 'results' conflicts with 'boolean'"),
+            ("ASK with variables", json.dumps({"head": head, "boolean": True}),
+             "ASK results cannot contain 'head.vars'"),
+            ("ASK before variables", json.dumps({"boolean": True, "head": head}),
+             "ASK results cannot contain 'head.vars'"),
+            ("malformed extension", '{"extension":[false,], ' + json.dumps(document)[1:],
+             "SRJ parse error:"),
+        ))
+
+        with tempfile.TemporaryDirectory() as directory:
+            expected = Path(directory) / "expected.srj"
+            actual = Path(directory) / "actual.srj"
+            expected.write_text(json.dumps(document))
+            for flags in ([], ["-R", "srj"]):
+                for name, content, diagnostic in cases:
+                    with self.subTest(flags=flags, case=name):
+                        actual.write_text(content)
+                        result = subprocess.run(
+                            [self.tool, *flags, "-e", expected, "-a", actual],
+                            capture_output=True, text=True,
+                        )
+                        self.assertEqual(result.returncode, 2 if diagnostic else 0, result.stderr)
+                        if diagnostic:
+                            self.assertIn(diagnostic, result.stderr)
+                            self.assertEqual(result.stderr.count("SRJ parse error:"), 1, result.stderr)
+                            self.assertNotIn("client cancelled parse", result.stderr)
+
+    def test_srj_ask_extensions(self):
+        help_text = subprocess.check_output([self.tool, "-h"], text=True)
+        if "srj" not in help_text.split():
+            self.skipTest("SRJ reader is disabled")
+        with tempfile.TemporaryDirectory() as directory:
+            expected = Path(directory) / "expected.srj"
+            actual = Path(directory) / "actual.srj"
+            expected.write_text('{"head":{},"boolean":false}')
+            actual.write_text(json.dumps({
+                "head": {"extension": [3, None], "link": []},
+                "extension": {"results": {"bindings": [[]]}},
+                "boolean": False,
+            }))
+            result = subprocess.run(
+                [self.tool, "-R", "srj", "-e", expected, "-a", actual],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_header_only_bindings(self):
         with tempfile.TemporaryDirectory() as directory:
