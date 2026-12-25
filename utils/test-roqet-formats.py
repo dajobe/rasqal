@@ -48,8 +48,8 @@ def main(roqet):
                 file=sys.stderr)
 
     names = listed_formats(roqet)
-    if not {"simple", "json", "html", "table"} <= set(names["bindings"]) or \
-       "ntriples" not in names["graph"]:
+    # The graph formats depend on how Raptor was built
+    if not {"simple", "json", "html", "table"} <= set(names["bindings"]):
         print("FAIL: unexpected formats in help: {}".format(names),
               file=sys.stderr)
         failures += 1
@@ -76,8 +76,13 @@ def main(roqet):
           json.loads(result.stdout)["boolean"] is True)
 
     result = run(roqet, "-r", "ntriples", "-e", GRAPH)
-    check("N-Triples graph", result, result.returncode == 0 and
-          result.stdout == '<urn:s> <urn:p> "value" .\n')
+    if "ntriples" in names["graph"]:
+        check("N-Triples graph", result, result.returncode == 0 and
+              result.stdout == '<urn:s> <urn:p> "value" .\n')
+    else:
+        check("N-Triples without a serializer", result,
+              result.returncode != 0 and
+              "invalid output result format" in result.stderr)
 
     result = run(roqet, "-r", "no-such-format", "-e", BINDINGS)
     check("unknown format", result, result.returncode != 0 and
