@@ -835,6 +835,9 @@ sparql_copy_qname(rasqal_query *rq, const unsigned char *text, size_t len)
   size_t dest_len = 0;
   unsigned char *s;
   raptor_uri* uri = NULL;
+#ifndef STANDALONE
+  raptor_namespace* ns;
+#endif
   
   s = rasqal_escaped_name_to_utf8_string(RASQAL_GOOD_CAST(unsigned char*, text),
                                          len, &dest_len,
@@ -866,10 +869,27 @@ sparql_copy_qname(rasqal_query *rq, const unsigned char *text, size_t len)
     RASQAL_FREE(char*, s);
     return NULL;
   }
+
+  /* Raptor logs an undeclared prefix without failing the query, so find it
+   * here.  Later failures are to create the URI, which Raptor does not log.
+   */
+  if(p == s)
+    ns = raptor_namespaces_get_default_namespace(rq->namespaces);
+  else
+    ns = raptor_namespaces_find_namespace(rq->namespaces, s,
+                                          RASQAL_BAD_CAST(int, p - s));
+  if(!ns) {
+    sparql_syntax_error(rq, "The namespace prefix in \"%s\" was not declared.",
+                        s);
+    RASQAL_FREE(char*, s);
+    return NULL;
+  }
   
   uri = raptor_qname_string_to_uri(rq->namespaces,
                                    s, dest_len);
 #endif /* STANDALONE */
+  if(!uri)
+    sparql_syntax_error(rq, "Cannot create URI for QName \"%s\"", s);
   RASQAL_FREE(char*, s);
   
   return uri;
@@ -1082,6 +1102,13 @@ static void sparql_lexer_log_error(yyconst char *msg,
     rq = (rasqal_query *)sparql_lexer_get_extra(yyscanner);
 
   if(rq) {
+    rasqal_sparql_query_language* rqe;
+
+    /* Count the error so that the parser does not report it again */
+    rqe = (rasqal_sparql_query_language*)rq->context;
+    if(rqe->error_count++)
+      return;
+
     /* avoid "format not a string literal and no format arguments" warning with %s */
     rq->failed = 1;
     rasqal_log_error_simple(rq->world, level, &rq->locator, "%s", msg); 

@@ -1,0 +1,3 @@
+# http://www.w3.org/TR/sparql11-update/#drop
+
+DROP SILENT NAMED

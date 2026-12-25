@@ -20,4 +20,64 @@
             mf:action <using-no-where.rq> ;
             mf:name "USING requires WHERE"
         ]
+        [
+            a mf:NegativeSyntaxTest11 ;
+            mf:action <bad-delete-where-filter.rq> ;
+            mf:name "DELETE WHERE does not allow filter"
+        ]
+        [
+            a mf:NegativeSyntaxTest11 ;
+            mf:action <bad-delete-where-optional.rq> ;
+            mf:name "DELETE WHERE does not allow optional"
+        ]
+        [
+            a mf:NegativeSyntaxTest11 ;
+            mf:action <bad-delete-where-union.rq> ;
+            mf:name "DELETE WHERE does not allow union"
+        ]
+        [
+            a mf:NegativeSyntaxTest11 ;
+            mf:action <bad-delete-where-minus.rq> ;
+            mf:name "DELETE WHERE does not allow minus"
+        ]
+        [
+            a mf:NegativeSyntaxTest11 ;
+            mf:action <bad-delete-where-bind.rq> ;
+            mf:name "DELETE WHERE does not allow bind"
+        ]
+        [
+            a mf:NegativeSyntaxTest11 ;
+            mf:action <bad-delete-where-values.rq> ;
+            mf:name "DELETE WHERE does not allow values"
+        ]
+        [
+            a mf:NegativeSyntaxTest11 ;
+            mf:action <bad-delete-where-service.rq> ;
+            mf:name "DELETE WHERE does not allow service"
+        ]
+        [
+            a mf:NegativeSyntaxTest11 ;
+            mf:action <bad-delete-where-subquery.rq> ;
+            mf:name "DELETE WHERE does not allow subquery"
+        ]
+        [
+            a mf:NegativeSyntaxTest11 ;
+            mf:action <bad-delete-where-blank-node.rq> ;
+            mf:name "DELETE WHERE does not allow blank-node"
+        ]
+        [
+            a mf:NegativeSyntaxTest11 ;
+            mf:action <bad-delete-where-anon-blank-node.rq> ;
+            mf:name "DELETE WHERE does not allow anon-blank-node"
+        ]
+        [
+            a mf:NegativeSyntaxTest11 ;
+            mf:action <bad-delete-where-graph-blank-node.rq> ;
+            mf:name "DELETE WHERE does not allow graph-blank-node"
+        ]
+        [
+            a mf:NegativeSyntaxTest11 ;
+            mf:action <bad-undeclared-prefix.rq> ;
+            mf:name "Undeclared prefix"
+        ]
     ) .

@@ -72,14 +72,17 @@
 #else
 #define YYERROR_MSG(ignore) YYERROR
 #endif
-/* YYERROR ends the parse without failing the query. Losing VALUES that way
- * would return wrong solutions, so its allocation failures fail the query. */
+/* YYERROR ends the parse without a message, so sparql_parse() reports a
+ * general one.  This reports a specific message instead. */
 #define YYERROR_FAIL_QUERY(msg) do { sparql_query_error(rq, msg); YYERROR; } while(0)
 #ifdef RASQAL_LEXER_ALLOC_TEST
 #define VALUES_ALLOC(alloc) \
   (++sparql_values_alloc_count == sparql_values_fail_at ? NULL : (alloc))
+#define VARIABLE_ALLOC(alloc) \
+  (++sparql_variable_alloc_count == sparql_variable_fail_at ? NULL : (alloc))
 #else
 #define VALUES_ALLOC(alloc) (alloc)
+#define VARIABLE_ALLOC(alloc) (alloc)
 #endif
 #define YYERR_MSG_GOTO(label,msg) do { errmsg = msg; goto label; } while(0)
 
@@ -140,6 +143,48 @@ sparql_check_values_aliases(rasqal_query* rq, rasqal_projection* projection,
       return;
     }
   }
+}
+
+
+/* DELETE WHERE takes a quad pattern: triples and GRAPH blocks only, without
+ * blank nodes.  It is parsed as a graph pattern, so report anything else
+ * here.  Return value: non-0 if the pattern is not allowed.
+ */
+static int
+sparql_check_delete_where(rasqal_query* rq, rasqal_graph_pattern* gp)
+{
+  rasqal_graph_pattern* sgp;
+  rasqal_triple* t;
+  int i;
+
+  if(gp->op != RASQAL_GRAPH_PATTERN_OPERATOR_BASIC &&
+     gp->op != RASQAL_GRAPH_PATTERN_OPERATOR_GROUP &&
+     gp->op != RASQAL_GRAPH_PATTERN_OPERATOR_GRAPH) {
+    const char* label = rasqal_graph_pattern_operator_as_string(gp->op);
+
+    if(gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_BIND)
+      label = "Bind";
+    sparql_syntax_error(rq,
+                        "%s pattern is not allowed in DELETE WHERE, only triples and GRAPH",
+                        label);
+    return 1;
+  }
+
+  for(i = 0; (t = rasqal_graph_pattern_get_triple(gp, i)); i++) {
+    if(t->subject->type == RASQAL_LITERAL_BLANK ||
+       t->predicate->type == RASQAL_LITERAL_BLANK ||
+       t->object->type == RASQAL_LITERAL_BLANK) {
+      sparql_syntax_error(rq, "DELETE WHERE cannot contain blank nodes");
+      return 1;
+    }
+  }
+
+  for(i = 0; (sgp = rasqal_graph_pattern_get_sub_graph_pattern(gp, i)); i++) {
+    if(sparql_check_delete_where(rq, sgp))
+      return 1;
+  }
+
+  return 0;
 }
 
 
@@ -1657,6 +1702,10 @@ DeleteQuery: DELETE DatasetClauseList WhereClauseOpt
   sparql = (rasqal_sparql_query_language*)(rq->context);
 
   if(!sparql->sparql11_update) {
+    if($2)
+      raptor_free_sequence($2);
+    if($3)
+      rasqal_free_graph_pattern($3);
     sparql_syntax_error(rq,
                         "DELETE can only be used with a SPARQL 1.1 Update");
     YYERROR;
@@ -1673,6 +1722,8 @@ DeleteQuery: DELETE DatasetClauseList WhereClauseOpt
   sparql = (rasqal_sparql_query_language*)(rq->context);
 
   if(!sparql->sparql11_update) {
+    if($4)
+      rasqal_free_update_operation($4);
     sparql_syntax_error(rq,
                         "DELETE can only be used with a SPARQL 1.1 Update");
     YYERROR;
@@ -1685,7 +1736,8 @@ DeleteQuery: DELETE DatasetClauseList WhereClauseOpt
   $4->delete_templates = $4->insert_templates; $4->insert_templates = NULL;
   $4->flags |= RASQAL_UPDATE_FLAGS_DATA;
   
-  rasqal_query_add_update_operation(rq, $4);
+  if(rasqal_query_add_update_operation(rq, $4))
+    YYERROR_MSG("DeleteQuery: rasqal_query_add_update_operation failed");
 }
 | DELETE WHERE GroupGraphPattern
 {
@@ -1696,6 +1748,8 @@ DeleteQuery: DELETE DatasetClauseList WhereClauseOpt
   sparql = (rasqal_sparql_query_language*)(rq->context);
 
   if(!sparql->sparql11_update) {
+    if($3)
+      rasqal_free_graph_pattern($3);
     sparql_syntax_error(rq,
                         "DELETE WHERE { } can only be used with a SPARQL 1.1 Update");
     YYERROR;
@@ -1707,6 +1761,11 @@ DeleteQuery: DELETE DatasetClauseList WhereClauseOpt
 
   /* Turn GP into flattened triples */
   if($3) {
+    if(sparql_check_delete_where(rq, $3)) {
+      rasqal_free_graph_pattern($3);
+      YYERROR;
+    }
+
     delete_templates = rasqal_graph_pattern_get_flattened_triples(rq, $3);
     rasqal_free_graph_pattern($3);
     $3 = NULL;
@@ -1838,6 +1897,10 @@ InsertQuery: INSERT DatasetClauseList WhereClauseOpt
   sparql  = (rasqal_sparql_query_language*)(rq->context);
 
   if(!sparql->sparql11_update) {
+    if($2)
+      raptor_free_sequence($2);
+    if($3)
+      rasqal_free_graph_pattern($3);
     sparql_syntax_error(rq,
                         "INSERT can only be used with a SPARQL 1.1 Update");
     YYERROR;
@@ -1854,6 +1917,8 @@ InsertQuery: INSERT DatasetClauseList WhereClauseOpt
   sparql = (rasqal_sparql_query_language*)(rq->context);
 
   if(!sparql->sparql11_update) {
+    if($4)
+      rasqal_free_update_operation($4);
     sparql_syntax_error(rq,
                         "INSERT DATA can only be used with a SPARQL 1.1 Update");
     YYERROR;
@@ -1863,7 +1928,8 @@ InsertQuery: INSERT DatasetClauseList WhereClauseOpt
   $4->type = RASQAL_UPDATE_TYPE_UPDATE;
   $4->flags |= RASQAL_UPDATE_FLAGS_DATA;
 
-  rasqal_query_add_update_operation(rq, $4);
+  if(rasqal_query_add_update_operation(rq, $4))
+    YYERROR_MSG("InsertQuery: rasqal_query_add_update_operation failed");
 }
 ;
 
@@ -2030,7 +2096,8 @@ UpdateQuery: WITH IRIref
   $6->type = RASQAL_UPDATE_TYPE_UPDATE;
   $6->flags |= RASQAL_UPDATE_FLAGS_DATA;
 
-  rasqal_query_add_update_operation(rq, $6);
+  if(rasqal_query_add_update_operation(rq, $6))
+    YYERROR_MSG("UpdateQuery: rasqal_query_add_update_operation failed");
 }
 ;
 
@@ -2056,8 +2123,7 @@ GraphRefAll: GraphRef
 {
   /* Early draft syntax - deprecated */
   sparql_syntax_warning(rq,
-                        "CLEAR GRAPH DEFAULT is replaced by CLEAR DEFAULT in later SPARQL 1.1 drafts");
-
+                        "GRAPH DEFAULT in CLEAR or DROP is replaced by DEFAULT in later SPARQL 1.1 drafts");
 
   $$ = new_uri_applies(NULL, RASQAL_UPDATE_GRAPH_DEFAULT);
 }
@@ -2073,6 +2139,8 @@ ClearQuery: CLEAR SilentOpt GraphRefAll
   sparql = (rasqal_sparql_query_language*)(rq->context);
 
   if(!sparql->sparql11_update) {
+    if($3)
+      free_uri_applies($3);
     sparql_syntax_error(rq,
                         "CLEAR (SILENT) DEFAULT | NAMED | ALL can only be used with a SPARQL 1.1 Update");
     YYERROR;
@@ -2152,6 +2220,8 @@ CreateQuery: CREATE SilentOpt URI_LITERAL
   sparql = (rasqal_sparql_query_language*)(rq->context);
 
   if(!sparql->sparql11_update) {
+    if($3)
+      raptor_free_uri($3);
     sparql_syntax_error(rq,
                         "CREATE (SILENT) <uri> can only be used with a SPARQL 1.1 Update");
     YYERROR;
@@ -2179,6 +2249,8 @@ CreateQuery: CREATE SilentOpt URI_LITERAL
   sparql = (rasqal_sparql_query_language*)(rq->context);
 
   if(!sparql->sparql11_update) {
+    if($3)
+      raptor_free_uri($3);
     sparql_syntax_error(rq,
                         "CREATE (SILENT) GRAPH <uri> can only be used with a SPARQL 1.1 Update");
     YYERROR;
@@ -2214,6 +2286,8 @@ DropQuery: DROP SilentOpt GraphRefAll
   sparql = (rasqal_sparql_query_language*)(rq->context);
 
   if(!sparql->sparql11_update) {
+    if($3)
+      free_uri_applies($3);
     sparql_syntax_error(rq,
                         "DROP (SILENT) DEFAULT | NAMED | ALL can only be used with a SPARQL 1.1 Update");
     YYERROR;
@@ -2313,6 +2387,8 @@ LoadQuery: LOAD SilentOpt URI_LITERAL
   sparql = (rasqal_sparql_query_language*)(rq->context);
 
   if(!sparql->sparql11_update) {
+    if($3)
+      raptor_free_uri($3);
     sparql_syntax_error(rq,
                         "LOAD <uri> can only be used with a SPARQL 1.1 Update");
     YYERROR;
@@ -2341,6 +2417,10 @@ LoadQuery: LOAD SilentOpt URI_LITERAL
   sparql = (rasqal_sparql_query_language*)(rq->context);
 
   if(!sparql->sparql11_update) {
+    if($3)
+      raptor_free_sequence($3);
+    if($5)
+      raptor_free_uri($5);
     sparql_syntax_error(rq,
                         "LOAD <document uri> INTO GRAPH <graph URI> / DEFAULT can only be used with a SPARQL 1.1 Update");
     YYERROR;
@@ -2386,6 +2466,10 @@ AddQuery: ADD SilentOpt GraphOrDefault TO GraphOrDefault
   sparql = (rasqal_sparql_query_language*)(rq->context);
 
   if(!sparql->sparql11_update) {
+    if($3)
+      raptor_free_uri($3);
+    if($5)
+      raptor_free_uri($5);
     sparql_syntax_error(rq,
                         "ADD (SILENT) <uri> TO <uri> can only be used with a SPARQL 1.1 Update");
     YYERROR;
@@ -2417,6 +2501,10 @@ MoveQuery: MOVE SilentOpt GraphOrDefault TO GraphOrDefault
   sparql = (rasqal_sparql_query_language*)(rq->context);
 
   if(!sparql->sparql11_update) {
+    if($3)
+      raptor_free_uri($3);
+    if($5)
+      raptor_free_uri($5);
     sparql_syntax_error(rq,
                         "MOVE (SILENT) <uri> TO <uri> can only be used with a SPARQL 1.1 Update");
     YYERROR;
@@ -2448,6 +2536,10 @@ CopyQuery: COPY SilentOpt GraphOrDefault TO GraphOrDefault
   sparql = (rasqal_sparql_query_language*)(rq->context);
 
   if(!sparql->sparql11_update) {
+    if($3)
+      raptor_free_uri($3);
+    if($5)
+      raptor_free_uri($5);
     sparql_syntax_error(rq,
                         "COPY (SILENT) <uri> TO <uri> can only be used with a SPARQL 1.1 Update");
     YYERROR;
@@ -4659,8 +4751,9 @@ Var: '?' VarName
 /* NEW Grammar Term made from SPARQL Grammar: Var */
 VarName: IDENTIFIER
 {
-  $$ = rasqal_variables_table_add2(rq->vars_table,
-                                   RASQAL_VARIABLE_TYPE_NORMAL, $1, 0, NULL);
+  $$ = VARIABLE_ALLOC(rasqal_variables_table_add2(rq->vars_table,
+                                                  RASQAL_VARIABLE_TYPE_NORMAL,
+                                                  $1, 0, NULL));
   RASQAL_FREE(char*, $1);
   if(!$$)
     YYERROR_MSG("VarName: cannot create var");
@@ -6104,6 +6197,7 @@ sparql_parse(rasqal_query* rq)
 {
   rasqal_sparql_query_language* rqe;
   raptor_locator *locator=&rq->locator;
+  int rc;
 
   rqe = (rasqal_sparql_query_language*)rq->context;
 
@@ -6115,18 +6209,20 @@ sparql_parse(rasqal_query* rq)
   locator->byte = -1; /* No bytes info */
 
   rqe->lineno = 1;
+  rqe->error_count = 0;
 
-  if(sparql_lexer_start(rq))
+  if(sparql_lexer_start(rq)) {
+    /* Logs only if the lexer did not */
+    sparql_query_error(rq, "Cannot start the SPARQL lexer");
     return 1;
+  }
 
  #if defined(YYDEBUG) && YYDEBUG > 0
    sparql_lexer_set_debug(1, rqe->scanner);
    sparql_parser_debug = 1;
  #endif
 
-  rqe->error_count = 0;
-
-  sparql_parser_parse(rq, rqe->scanner);
+  rc = sparql_parser_parse(rq, rqe->scanner);
 
   sparql_lexer_lex_destroy(rqe->scanner);
   rqe->scanner_set = 0;
@@ -6137,8 +6233,16 @@ sparql_parse(rasqal_query* rq)
     rqe->sb = NULL;
   }
 
-  /* Parsing failed */
-  if(rq->failed)
+  /* The grammar has no error recovery, so any non-zero result means that the
+   * parse did not complete: 1 for a syntax error or an action that ended in
+   * YYERROR, 2 for memory exhaustion.  An action may not have reported why.
+   * This logs only if nothing else did.
+   */
+  if(rc)
+    sparql_query_error(rq, "SPARQL query parsing failed");
+
+  /* An error can also be reported without stopping the parser */
+  if(rc || rq->failed)
     return 1;
   
   return 0;
@@ -6436,12 +6540,26 @@ int sparql_lexer_fail_at;
 int sparql_lexer_live;
 int sparql_values_alloc_count;
 int sparql_values_fail_at;
+int sparql_variable_alloc_count;
+int sparql_variable_fail_at;
 
-/* Fail every VALUES allocation in turn and check that the query cannot
- * run, rather than running without its VALUES block.
+static void
+count_errors(void* user_data, raptor_log_message* message)
+{
+  int* error_count = (int*)user_data;
+
+  if(message->level >= RAPTOR_LOG_LEVEL_ERROR)
+    (*error_count)++;
+}
+
+
+/* Fail every allocation of one kind in turn and check that the query cannot
+ * run, rather than running with only the parts built before the failure, and
+ * that exactly one error is logged.
  */
 static int
-test_values_alloc(rasqal_world* world, const char* query, int expected_count)
+test_parser_alloc(rasqal_world* world, const char* label, int* alloc_count,
+                  int* fail_at, const char* query, int expected_count)
 {
   int failures = 0;
   int i;
@@ -6451,6 +6569,7 @@ test_values_alloc(rasqal_world* world, const char* query, int expected_count)
     rasqal_query_language_factory factory;
     rasqal_query_results* results = NULL;
     int should_fail = (i > 0 && i <= expected_count);
+    int errors = 0;
     int rc;
 
     if(!rq)
@@ -6459,15 +6578,18 @@ test_values_alloc(rasqal_world* world, const char* query, int expected_count)
     factory = *rq->factory;
     factory.prepare = rasqal_sparql_query_language_prepare;
     rq->factory = &factory;
-    sparql_values_fail_at = i;
-    sparql_values_alloc_count = 0;
+    *fail_at = i;
+    *alloc_count = 0;
+    rasqal_world_set_log_handler(world, &errors, count_errors);
     rc = rasqal_query_prepare(rq, (const unsigned char*)query, NULL);
+    rasqal_world_set_log_handler(world, NULL, NULL);
     if(should_fail)
       results = rasqal_query_execute(rq);
-    if(!!rc != should_fail || results ||
-       (!should_fail && sparql_values_alloc_count != expected_count)) {
-      fprintf(stderr, "%s\nVALUES failure at %d of %d: rc=%d, count=%d%s\n",
-              query, i, expected_count, rc, sparql_values_alloc_count,
+    if(!!rc != should_fail || results || errors != should_fail ||
+       (!should_fail && *alloc_count != expected_count)) {
+      fprintf(stderr,
+              "%s\n%s failure at %d of %d: rc=%d, count=%d, errors=%d%s\n",
+              query, label, i, expected_count, rc, *alloc_count, errors,
               results ? ", executed" : "");
       failures++;
     }
@@ -6475,7 +6597,7 @@ test_values_alloc(rasqal_world* world, const char* query, int expected_count)
       rasqal_free_query_results(results);
     rasqal_free_query(rq);
   }
-  sparql_values_fail_at = 0;
+  *fail_at = 0;
 
   return failures;
 }
@@ -6505,6 +6627,17 @@ main(void)
     { "SELECT ?s { { SELECT ?s { ?s <urn:p> ?o } VALUES () { } } }", 3 },
     { NULL, 0 }
   };
+  /* Number of times each query names a variable.  The grammar action ends in
+   * YYERROR without reporting an error when it cannot create one. */
+  static const struct {
+    const char* query;
+    int count;
+  } variable_tests[] = {
+    { "SELECT ?s WHERE { ?s <urn:p> ?o } VALUES (?x) { }", 4 },
+    { "SELECT ?s WHERE { ?s <urn:p> ?o FILTER(?o != ?s) }", 5 },
+    { "SELECT ?s WHERE { ?s <urn:p> ?o } ORDER BY ?o", 4 },
+    { NULL, 0 }
+  };
   static const unsigned char query[] = "SELECT * WHERE { ?s ?p ?o }";
   rasqal_world* world = rasqal_new_world();
   int count = 0;
@@ -6517,6 +6650,7 @@ main(void)
   for(i = 0; i <= count + 1; i++) {
     rasqal_query* rq = rasqal_new_query(world, "sparql", NULL);
     rasqal_query_language_factory factory;
+    int errors = 0;
     int rc;
 
     if(!rq) {
@@ -6528,13 +6662,16 @@ main(void)
     rq->factory = &factory;
     sparql_lexer_fail_at = i;
     sparql_lexer_alloc_count = 0;
+    rasqal_world_set_log_handler(world, &errors, count_errors);
     rc = rasqal_query_prepare(rq, query, NULL);
+    rasqal_world_set_log_handler(world, NULL, NULL);
     if(!i)
       count = sparql_lexer_alloc_count;
     if(!count || (!!rc != (i > 0 && i <= count)) || sparql_lexer_live ||
+       errors != !!rc ||
        ((rasqal_sparql_query_language*)rq->context)->scanner_set) {
-      fprintf(stderr, "Flex failure at %d of %d: rc=%d, live=%d\n",
-              i, count, rc, sparql_lexer_live);
+      fprintf(stderr, "Flex failure at %d of %d: rc=%d, live=%d, errors=%d\n",
+              i, count, rc, sparql_lexer_live, errors);
       failures++;
     }
     rasqal_free_query(rq);
@@ -6542,8 +6679,17 @@ main(void)
   sparql_lexer_fail_at = 0;
 
   for(i = 0; values_tests[i].query; i++)
-    failures += test_values_alloc(world, values_tests[i].query,
+    failures += test_parser_alloc(world, "VALUES", &sparql_values_alloc_count,
+                                  &sparql_values_fail_at,
+                                  values_tests[i].query,
                                   values_tests[i].count);
+
+  for(i = 0; variable_tests[i].query; i++)
+    failures += test_parser_alloc(world, "Variable",
+                                  &sparql_variable_alloc_count,
+                                  &sparql_variable_fail_at,
+                                  variable_tests[i].query,
+                                  variable_tests[i].count);
 
   rasqal_free_world(world);
   return failures != 0;

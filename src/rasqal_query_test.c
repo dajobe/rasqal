@@ -1458,6 +1458,283 @@ check_modify(rasqal_query* query)
 }
 
 
+/* CLEAR and DROP must record which graphs were named and SILENT */
+static int
+check_graph_operations(rasqal_query* query)
+{
+  static const rasqal_update_type types[2] = {
+    RASQAL_UPDATE_TYPE_CLEAR, RASQAL_UPDATE_TYPE_DROP
+  };
+  static const rasqal_update_graph_applies applies[4] = {
+    RASQAL_UPDATE_GRAPH_DEFAULT, RASQAL_UPDATE_GRAPH_NAMED,
+    RASQAL_UPDATE_GRAPH_ALL, RASQAL_UPDATE_GRAPH_ONE
+  };
+  int i;
+
+  for(i = 0; i < 16; i++) {
+    rasqal_update_operation* update;
+    int flags = (i & 4) ? RASQAL_UPDATE_FLAGS_SILENT : 0;
+
+    update = rasqal_query_get_update_operation(query, i);
+    if(!update || update->type != types[i / 8] ||
+       update->applies != applies[i % 4] || update->flags != flags ||
+       !update->graph_uri != (applies[i % 4] != RASQAL_UPDATE_GRAPH_ONE)) {
+      fprintf(stderr, "Wrong graph update operation %d\n", i);
+      return 1;
+    }
+  }
+  return rasqal_query_get_update_operation(query, i) != NULL;
+}
+
+
+/* Return the templates in @triples one per line with their graphs */
+static char*
+templates_as_string(rasqal_world* world, raptor_sequence* triples)
+{
+  void* string = NULL;
+  raptor_iostream* iostr;
+  int i;
+
+  iostr = raptor_new_iostream_to_string(world->raptor_world_ptr, &string,
+                                        NULL, rasqal_alloc_memory);
+  if(!iostr)
+    return NULL;
+  for(i = 0; i < raptor_sequence_size(triples); i++) {
+    rasqal_triple_write((rasqal_triple*)raptor_sequence_get_at(triples, i),
+                        iostr);
+    raptor_iostream_write_byte('\n', iostr);
+  }
+  raptor_free_iostream(iostr);
+  return (char*)string;
+}
+
+
+#define TEMPLATE(s, p, o) \
+  "triple(variable(" s "), variable(" p "), variable(" o "))"
+#define IN_G " with origin(uri<http://example.org/g>)\n"
+#define IN_H " with origin(uri<http://example.org/h>)\n"
+
+/* The delete templates of DELETE WHERE must be the quads that it matches */
+static int
+test_delete_where_templates(rasqal_world* world)
+{
+  static const struct {
+    const char* request;
+    const char* templates;
+  } tests[] = {
+    { "DELETE WHERE { }", "" },
+    { "DELETE WHERE { GRAPH :g { } }", "" },
+    { "DELETE WHERE { ?a ?b ?c . ?d ?e ?f }",
+      TEMPLATE("a", "b", "c") "\n" TEMPLATE("d", "e", "f") "\n" },
+    { "DELETE WHERE { GRAPH :g { ?a ?b ?c } }",
+      TEMPLATE("a", "b", "c") IN_G },
+    { "DELETE WHERE { GRAPH :g { ?a ?b ?c } . GRAPH :h { ?d ?e ?f } }",
+      TEMPLATE("a", "b", "c") IN_G TEMPLATE("d", "e", "f") IN_H },
+    { "DELETE WHERE { GRAPH ?v { ?a ?b ?c . ?d ?e ?f } }",
+      TEMPLATE("a", "b", "c") " with origin(variable(v))\n"
+      TEMPLATE("d", "e", "f") " with origin(variable(v))\n" },
+    { "DELETE WHERE { ?a ?b ?c . GRAPH :g { ?d ?e ?f } ?g ?h ?i }",
+      TEMPLATE("a", "b", "c") "\n" TEMPLATE("d", "e", "f") IN_G
+      TEMPLATE("g", "h", "i") "\n" },
+    /* The nested forms below are extensions to the SPARQL 1.1 grammar */
+    { "DELETE WHERE { { ?a ?b ?c GRAPH :g { { ?d ?e ?f } } } ?g ?h ?i }",
+      TEMPLATE("a", "b", "c") "\n" TEMPLATE("d", "e", "f") IN_G
+      TEMPLATE("g", "h", "i") "\n" },
+    { "DELETE WHERE { GRAPH :g { GRAPH :h { ?a ?b ?c } ?d ?e ?f } ?g ?h ?i }",
+      TEMPLATE("a", "b", "c") IN_H TEMPLATE("d", "e", "f") IN_G
+      TEMPLATE("g", "h", "i") "\n" },
+    /* Triples of an earlier operation are not part of this one */
+    { "DELETE { ?x ?y ?z } WHERE { ?x ?y ?z }; DELETE WHERE { ?a ?b ?c }",
+      TEMPLATE("a", "b", "c") "\n" },
+    { NULL, NULL }
+  };
+  int failures = 0;
+  int i;
+
+  for(i = 0; tests[i].request; i++) {
+    rasqal_query* query = rasqal_new_query(world, "sparql11-update", NULL);
+    rasqal_update_operation* update = NULL;
+    char request[256];
+    char* templates = NULL;
+    int j;
+
+    if(!query)
+      return 1;
+    sprintf(request, "PREFIX : <http://example.org/> %s", tests[i].request);
+    if(!rasqal_query_prepare(query, (const unsigned char*)request, NULL)) {
+      /* check the last operation */
+      for(j = 0; rasqal_query_get_update_operation(query, j); j++)
+        update = rasqal_query_get_update_operation(query, j);
+    }
+    if(update && update->delete_templates && !update->insert_templates)
+      templates = templates_as_string(world, update->delete_templates);
+    if(!templates || strcmp(templates, tests[i].templates)) {
+      fprintf(stderr, "%s\nexpected templates:\n%sbut got:\n%s\n",
+              tests[i].request, tests[i].templates,
+              templates ? templates : "(none)");
+      failures++;
+    }
+    if(templates)
+      rasqal_free_memory(templates);
+    rasqal_free_query(query);
+  }
+  return failures;
+}
+
+
+struct error_log {
+  int count;
+  char text[256];
+};
+
+static void
+save_error(void* user_data, raptor_log_message* message)
+{
+  struct error_log* log = (struct error_log*)user_data;
+
+  if(message->level < RAPTOR_LOG_LEVEL_ERROR)
+    return;
+  log->count++;
+  strncpy(log->text, message->text, sizeof(log->text) - 1);
+}
+
+
+/* Return non-0 unless @request fails with one error containing @error */
+static int
+check_rejected(rasqal_world* world, const char* language, const char* request,
+               const char* error)
+{
+  rasqal_query* query = rasqal_new_query(world, language, NULL);
+  struct error_log log = { 0, "" };
+  int rc;
+
+  if(!query)
+    return 1;
+  rasqal_world_set_log_handler(world, &log, save_error);
+  rc = rasqal_query_prepare(query, (const unsigned char*)request, NULL);
+  rasqal_world_set_log_handler(world, NULL, NULL);
+  rasqal_free_query(query);
+  if(rc && log.count == 1 && strstr(log.text, error))
+    return 0;
+
+  fprintf(stderr, "%s\nexpected error '%s' but got rc=%d, %d errors: %s\n",
+          request, error, rc, log.count, log.text);
+  return 1;
+}
+
+
+/* Anything but a quad pattern must be rejected with an error saying why */
+static int
+test_delete_where_errors(rasqal_world* world)
+{
+  static const char blank[] = "DELETE WHERE cannot contain blank nodes";
+  static const struct {
+    const char* pattern;
+    const char* error;
+  } tests[] = {
+    { "?s ?p ?o FILTER(?o > 1)", "Filter pattern is not allowed" },
+    { "?s ?p ?o FILTER EXISTS { ?s ?p 1 }", "Filter pattern is not allowed" },
+    { "?s ?p ?o OPTIONAL { ?a ?b ?c }", "Optional pattern is not allowed" },
+    { "{ ?s ?p ?o } UNION { ?a ?b ?c }", "Union pattern is not allowed" },
+    { "?s ?p ?o MINUS { ?a ?b ?c }", "Minus pattern is not allowed" },
+    { "?s ?p ?o BIND(1 AS ?x)", "Bind pattern is not allowed" },
+    { "?s ?p ?o VALUES ?o { 1 }", "Values pattern is not allowed" },
+    { "SERVICE <http://example.org/> { ?s ?p ?o }", "Service pattern is not allowed" },
+    { "SELECT ?s { ?s ?p ?o }", "Select pattern is not allowed" },
+    { "{ SELECT ?s { ?s ?p ?o } }", "Select pattern is not allowed" },
+    { "GRAPH ?g { ?s ?p ?o FILTER(?o > 1) }", "Filter pattern is not allowed" },
+    { "_:a ?p ?o", blank },
+    { "?s ?p _:a", blank },
+    { "[] ?p ?o", blank },
+    { "?s ?p [ ?q ?o ]", blank },
+    { "?s ?p (1 2)", blank },
+    { "GRAPH ?g { ?s ?p [] }", blank },
+    { NULL, NULL }
+  };
+  int failures = 0;
+  int i;
+
+  for(i = 0; tests[i].pattern; i++) {
+    char request[256];
+
+    sprintf(request, "DELETE WHERE { %s }", tests[i].pattern);
+    failures += check_rejected(world, "sparql11-update", request,
+                               tests[i].error);
+  }
+  return failures;
+}
+
+
+/* The text before an undeclared prefix can be a complete request, which must
+ * not be accepted without the rest.
+ */
+static int
+test_undeclared_prefixes(rasqal_world* world)
+{
+  static const char* const requests[] = {
+    "CLEAR ex:g",
+    "DROP ALL ; ex:b",
+    "SELECT ?s ?o { ?s ?p ?o } ORDER BY ?s ex:f(?o)",
+    "DESCRIBE <http://example.org/a> ex:b",
+    "DESCRIBE <http://example.org/a> ex:",
+    "DESCRIBE <http://example.org/a> :b",
+    "DESCRIBE <http://example.org/a> :",
+    "PREFIX : <http://example.org/> DESCRIBE :a ex:b",
+    "PREFIX ex: <http://example.org/> DESCRIBE ex:a :b",
+    "PREFIX ex: <http://example.org/> DESCRIBE ex:a e:b",
+    /* incomplete before the prefix */
+    "SELECT * { ?s ex:y ?o }",
+    NULL
+  };
+  int failures = 0;
+  int i;
+
+  for(i = 0; requests[i]; i++)
+    failures += check_rejected(world, "sparql", requests[i],
+                               "was not declared");
+  return failures;
+}
+
+
+/* Every update form must be rejected by a language without updates.  Run
+ * this with a memory checker to see that the parsed parts are freed.
+ */
+static int
+test_update_language_check(rasqal_world* world)
+{
+  static const char* const requests[] = {
+    "DELETE FROM <http://example.org/> WHERE { ?s ?p ?o }",
+    "DELETE DATA { <http://example.org/> <http://example.org/> 1 }",
+    "DELETE WHERE { ?s ?p ?o }",
+    "INSERT FROM <http://example.org/> WHERE { ?s ?p ?o }",
+    "INSERT DATA { <http://example.org/> <http://example.org/> 1 }",
+    "WITH <http://example.org/> INSERT DATA { "
+      "<http://example.org/> <http://example.org/> 1 }",
+    "DELETE { ?s ?p ?o } WHERE { ?s ?p ?o }",
+    "CLEAR",
+    "CLEAR ALL",
+    "CLEAR GRAPH <http://example.org/>",
+    "CREATE <http://example.org/>",
+    "CREATE GRAPH <http://example.org/>",
+    "DROP ALL",
+    "DROP GRAPH <http://example.org/>",
+    "LOAD <http://example.org/>",
+    "LOAD <http://example.org/> INTO GRAPH <http://example.org/g>",
+    "ADD <http://example.org/> TO <http://example.org/g>",
+    "MOVE <http://example.org/> TO <http://example.org/g>",
+    "COPY <http://example.org/> TO <http://example.org/g>",
+    NULL
+  };
+  int failures = 0;
+  int i;
+
+  for(i = 0; requests[i]; i++)
+    failures += check_rejected(world, "sparql10", requests[i],
+                               "SPARQL 1.1 Update");
+  return failures;
+}
+
+
 static int
 check_boolean_terms(rasqal_query* query)
 {
@@ -3092,6 +3369,13 @@ main(int argc, char **argv) {
     "USING :a USING NAMED :b "
     "WHERE { ?s :p ?o }; "
     "INSERT { ?s :p ?o } USING :c WHERE { ?s :p ?o }";
+  static const unsigned char graph_operations[] =
+    "CLEAR DEFAULT; CLEAR NAMED; CLEAR ALL; CLEAR GRAPH <http://example.org/>; "
+    "CLEAR SILENT DEFAULT; CLEAR SILENT NAMED; CLEAR SILENT ALL; "
+    "CLEAR SILENT GRAPH <http://example.org/>; "
+    "DROP DEFAULT; DROP NAMED; DROP ALL; DROP GRAPH <http://example.org/>; "
+    "DROP SILENT DEFAULT; DROP SILENT NAMED; DROP SILENT ALL; "
+    "DROP SILENT GRAPH <http://example.org/>";
   static const unsigned char booleans[] =
     "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
     "SELECT * WHERE { ?s ?p \"0\"^^xsd:boolean . ?s ?p \"1\"^^xsd:boolean . "
@@ -3131,6 +3415,31 @@ main(int argc, char **argv) {
 
   if(test_query_round_trip(world, "sparql11-update", modify, NULL, check_modify)) {
     fprintf(stderr, "%s: SPARQL Update Modify test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_query_round_trip(world, "sparql11-update", graph_operations,
+                           NULL, check_graph_operations)) {
+    fprintf(stderr, "%s: SPARQL Update CLEAR and DROP test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_delete_where_templates(world) || test_delete_where_errors(world)) {
+    fprintf(stderr, "%s: SPARQL Update DELETE WHERE test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_undeclared_prefixes(world)) {
+    fprintf(stderr, "%s: undeclared prefix test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_update_language_check(world)) {
+    fprintf(stderr, "%s: SPARQL Update language check test failed\n", program);
     rc = 1;
     goto tidy;
   }

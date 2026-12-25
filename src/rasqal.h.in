@@ -1069,7 +1069,7 @@ typedef enum {
  *
  * Update operation - changing the dataset
  *
- * For LOAD and CLEAR if @applies is set (not 0) then the operation
+ * For LOAD, CLEAR and DROP if @applies is set (not 0) then the operation
  * applies to just those graph(), otherwise it applies to the @graph_uri.
  *
  * For ADD, MOVE and COPY the source graph is stored in @graph_uri

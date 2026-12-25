@@ -150,6 +150,42 @@
         ]
         [
             a mf:PositiveSyntaxTest11 ;
+            rdfs:comment "sparql parsing of drop-3.rq" ;
+            mf:action <drop-3.rq> ;
+            mf:name "drop-3.rq"
+        ]
+        [
+            a mf:PositiveSyntaxTest11 ;
+            rdfs:comment "sparql parsing of drop-4.rq" ;
+            mf:action <drop-4.rq> ;
+            mf:name "drop-4.rq"
+        ]
+        [
+            a mf:PositiveSyntaxTest11 ;
+            rdfs:comment "sparql parsing of drop-5.rq" ;
+            mf:action <drop-5.rq> ;
+            mf:name "drop-5.rq"
+        ]
+        [
+            a mf:PositiveSyntaxTest11 ;
+            rdfs:comment "sparql parsing of drop-6.rq" ;
+            mf:action <drop-6.rq> ;
+            mf:name "drop-6.rq"
+        ]
+        [
+            a mf:PositiveSyntaxTest11 ;
+            rdfs:comment "sparql parsing of drop-7.rq" ;
+            mf:action <drop-7.rq> ;
+            mf:name "drop-7.rq"
+        ]
+        [
+            a mf:PositiveSyntaxTest11 ;
+            rdfs:comment "sparql parsing of drop-8.rq" ;
+            mf:action <drop-8.rq> ;
+            mf:name "drop-8.rq"
+        ]
+        [
+            a mf:PositiveSyntaxTest11 ;
             rdfs:comment "sparql parsing of delete-insert-1.rq" ;
             mf:action <delete-insert-1.rq> ;
             mf:name "delete-insert-1.rq"
@@ -225,6 +261,30 @@
             rdfs:comment "sparql parsing of delete-where-2.rq" ;
             mf:action <delete-where-2.rq> ;
             mf:name "delete-where-2.rq"
+        ]
+        [
+            a mf:PositiveSyntaxTest11 ;
+            rdfs:comment "sparql parsing of delete-where-3.rq" ;
+            mf:action <delete-where-3.rq> ;
+            mf:name "delete-where-3.rq"
+        ]
+        [
+            a mf:PositiveSyntaxTest11 ;
+            rdfs:comment "sparql parsing of delete-where-4.rq" ;
+            mf:action <delete-where-4.rq> ;
+            mf:name "delete-where-4.rq"
+        ]
+        [
+            a mf:PositiveSyntaxTest11 ;
+            rdfs:comment "sparql parsing of delete-where-5.rq" ;
+            mf:action <delete-where-5.rq> ;
+            mf:name "delete-where-5.rq"
+        ]
+        [
+            a mf:PositiveSyntaxTest11 ;
+            rdfs:comment "sparql parsing of delete-where-6.rq" ;
+            mf:action <delete-where-6.rq> ;
+            mf:name "delete-where-6.rq"
         ]
         [
             a mf:NegativeSyntaxTest11;

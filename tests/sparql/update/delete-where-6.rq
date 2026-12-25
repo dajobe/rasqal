@@ -1,0 +1,7 @@
+# http://www.w3.org/TR/sparql11-update/#deleteWhere
+
+DELETE WHERE {
+  ?s ?p ?o .
+  GRAPH <http://example.org/g> { ?s ?p ?o }
+  ?a ?b ?c
+}

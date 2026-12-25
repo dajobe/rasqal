@@ -1765,46 +1765,48 @@ rasqal_graph_pattern_get_flattened_triples_visit(rasqal_query* query,
                                                  rasqal_graph_pattern* gp,
                                                  struct gpft* state)
 {
-  raptor_sequence* seq;
-  int size;
+  rasqal_literal* outer_origin = state->origin;
+  int i;
+
+  if(gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_BASIC) {
+    rasqal_triple* t;
+
+    /* The triples sequence is shared by all the basic graph patterns in the
+     * query so use only the ones in this pattern */
+    for(i = 0; (t = rasqal_graph_pattern_get_triple(gp, i)); i++) {
+      t = rasqal_new_triple_from_triple(t);
+      if(!t)
+        return 1;
+
+      if(state->origin)
+        t->origin = rasqal_new_literal_from_literal(state->origin);
+      if(raptor_sequence_push(state->triples, t))
+        return 1;
+    }
+    return 0;
+  }
 
   if(gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_GRAPH)
     state->origin = gp->origin;
-  else if(gp->op != RASQAL_GRAPH_PATTERN_OPERATOR_BASIC)
+  else if(gp->op != RASQAL_GRAPH_PATTERN_OPERATOR_GROUP)
     return 1;
-  else {
-    /*  RASQAL_GRAPH_PATTERN_OPERATOR_BASIC */
-    rasqal_triples_sequence_set_origin(state->triples,
-                                       gp->triples, state->origin);
-  }
-  
 
-  seq = rasqal_graph_pattern_get_sub_graph_pattern_sequence(gp);  
-  if(seq) {
-    int gp_index = 0;
-    int result = 0;
-    
-    size = raptor_sequence_size(seq);
-    while(size > 0) {
+  if(gp->graph_patterns) {
+    int size = raptor_sequence_size(gp->graph_patterns);
+
+    for(i = 0; i < size; i++) {
       rasqal_graph_pattern* sgp;
-      sgp = rasqal_graph_pattern_get_sub_graph_pattern(gp, gp_index);
-      if(!sgp)
-        break;
-      
-      result = rasqal_graph_pattern_get_flattened_triples_visit(query, sgp,
-                                                                state);
-      if(result)
-        return result;
-      
-      gp_index++;
-      size--;
+
+      sgp = rasqal_graph_pattern_get_sub_graph_pattern(gp, i);
+      if(sgp &&
+         rasqal_graph_pattern_get_flattened_triples_visit(query, sgp, state))
+        return 1;
     }
   }
-    
 
-  if(gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_GRAPH)
-    state->origin = NULL;
-  
+  /* Later patterns are outside this GRAPH */
+  state->origin = outer_origin;
+
   return 0;
 }
 
@@ -1814,12 +1816,16 @@ rasqal_graph_pattern_get_flattened_triples_visit(rasqal_query* query,
  * @query: query
  * @graph_pattern: graph pattern
  *
- * Get the triples inside a tree of graph patterns (BASIC + GRAPH) as a single sequence with GRAPHs turned into triple origin.
+ * Get the triples inside a tree of graph patterns (BASIC + GRAPH + GROUP) as a single sequence with GRAPHs turned into triple origin.
+ *
+ * The origin of each triple is the graph of the innermost GRAPH around
+ * it or NULL when there is none.  The sequence is empty if there are no
+ * triples.
  *
  * The returned sequence and all the #rasqal_triple in it are owned
  * by the caller (hold references).
  *
- * Return value: new sequence of #raptor_triple or NULL on failure
+ * Return value: new sequence of #rasqal_triple or NULL on failure or if there is any other kind of graph pattern in the tree
  */
 raptor_sequence*
 rasqal_graph_pattern_get_flattened_triples(rasqal_query* query,
@@ -1834,6 +1840,8 @@ rasqal_graph_pattern_get_flattened_triples(rasqal_query* query,
 
   state.triples = raptor_new_sequence(rasqal_triple_free_handler,
                                       rasqal_triple_print_handler);
+  if(!state.triples)
+    return NULL;
   state.origin = NULL;
   
   if(rasqal_graph_pattern_get_flattened_triples_visit(query, graph_pattern,

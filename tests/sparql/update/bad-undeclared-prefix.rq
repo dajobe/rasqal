@@ -1,0 +1,3 @@
+# CLEAR alone is accepted, so losing the undeclared name would clear a graph
+
+CLEAR ex:g

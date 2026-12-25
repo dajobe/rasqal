@@ -90,7 +90,8 @@ rasqal_update_type_label(rasqal_update_type type)
  *
  * At least one of @graph_uri, @document_uri, @insert_templates,
  * @delete_templates or @graph_pattern must be given unless type is
- * #RASQAL_UPDATE_TYPE_CLEAR
+ * #RASQAL_UPDATE_TYPE_CLEAR, or type is #RASQAL_UPDATE_TYPE_DROP and
+ * @applies names the graphs: default, named or all.
  *
  * Return value: new update object or NULL on failure
  */
@@ -107,8 +108,10 @@ rasqal_new_update_operation(rasqal_update_type type,
   rasqal_update_operation* update;
   int is_always_2_args = (type >= RASQAL_UPDATE_TYPE_ADD &&
                           type <= RASQAL_UPDATE_TYPE_COPY);
+  int is_drop_graphs = (type == RASQAL_UPDATE_TYPE_DROP &&
+                        applies != RASQAL_UPDATE_GRAPH_ONE);
 
-  if(!is_always_2_args && 
+  if(!is_always_2_args && !is_drop_graphs &&
      type != RASQAL_UPDATE_TYPE_CLEAR) {
     if(!graph_uri && !document_uri && !insert_templates && !delete_templates &&
        !where)
