@@ -196,17 +196,20 @@ rasqal_dataset_statement_handler(void *user_data,
  * an exact buffer multiple.  Look ahead after full reads to flag the
  * last data chunk even for file streams.  A separate empty final chunk
  * can cause the Turtle parser to report the same error twice. */
-int
-rasqal_parse_rdf_iostream(raptor_parser* parser, raptor_iostream* iostr,
-                          raptor_uri* base_uri)
+static int
+rasqal_parse_rdf_iostream_internal(raptor_parser* parser, raptor_iostream* iostr,
+                                   raptor_uri* base_uri, raptor_parser* validator)
 {
   unsigned char buffers[2][1024];
   int current = 0;
   int len;
+  int validation_failed = 0;
   int rc = raptor_parser_parse_start(parser, base_uri);
 
   if(rc)
     return rc;
+  if(validator)
+    validation_failed = raptor_parser_parse_start(validator, base_uri);
 
   len = raptor_iostream_read_bytes(buffers[current], 1,
                                    sizeof(buffers[0]), iostr);
@@ -222,12 +225,73 @@ rasqal_parse_rdf_iostream(raptor_parser* parser, raptor_iostream* iostr,
     }
     rc = raptor_parser_parse_chunk(parser, buffers[current],
                                    RASQAL_GOOD_CAST(size_t, len), !next);
-    if(rc || !next)
+    if(rc)
       return rc;
+    if(validator && !validation_failed)
+      validation_failed = raptor_parser_parse_chunk(validator, buffers[current],
+                                                    RASQAL_GOOD_CAST(size_t, len),
+                                                    !next);
+    if(!next)
+      return validation_failed;
     current = !current;
     len = next;
   }
 }
+
+
+int
+rasqal_parse_rdf_iostream(raptor_parser* parser, raptor_iostream* iostr,
+                          raptor_uri* base_uri)
+{
+  return rasqal_parse_rdf_iostream_internal(parser, iostr, base_uri, NULL);
+}
+
+
+#ifndef HAVE_RAPTOR_PARSER_GET_ERROR_COUNT
+static void
+rasqal_dataset_validation_log_handler(void* user_data, raptor_log_message* message)
+{
+  rasqal_world* world = (rasqal_world*)user_data;
+
+  if(message->level >= RAPTOR_LOG_LEVEL_ERROR)
+    world->validation_errors++;
+}
+
+
+/* Older Raptor versions expose recoverable Turtle errors only through their
+ * world log handler.  Validate the same chunks in a private world so the
+ * original parser still delivers diagnostics to the application's handler.
+ * Freeing a Raptor world can clean up global libxml state, so keep it until
+ * Rasqal shutdown. Each read still gets a fresh parser. */
+static int
+rasqal_dataset_parse_turtle_iostream(rasqal_world* owner, raptor_parser* parser,
+                                     raptor_iostream* iostr,
+                                     raptor_uri* base_uri)
+{
+  raptor_world* world = owner->validation_world;
+  raptor_parser* validator;
+  unsigned long errors = owner->validation_errors;
+  int rc = 1;
+
+  if(!world) {
+    world = raptor_new_world();
+    if(!world)
+      return 1;
+    raptor_world_set_flag(world, RAPTOR_WORLD_FLAG_LIBXML_GENERIC_ERROR_SAVE, 0);
+    raptor_world_set_flag(world, RAPTOR_WORLD_FLAG_LIBXML_STRUCTURED_ERROR_SAVE, 0);
+    raptor_world_set_flag(world, RAPTOR_WORLD_FLAG_WWW_SKIP_INIT_FINISH, 1);
+    raptor_world_set_log_handler(world, owner,
+                                 rasqal_dataset_validation_log_handler);
+    owner->validation_world = world;
+  }
+  validator = raptor_new_parser(world, "turtle");
+  if(validator) {
+    rc = rasqal_parse_rdf_iostream_internal(parser, iostr, base_uri, validator);
+    raptor_free_parser(validator);
+  }
+  return rc || owner->validation_errors != errors;
+}
+#endif
 
 
 /*
@@ -285,7 +349,16 @@ rasqal_dataset_load_graph_iostream(rasqal_dataset* ds,
   raptor_parser_set_statement_handler(parser, ds,
                                       rasqal_dataset_statement_handler);
 
+#ifdef HAVE_RAPTOR_PARSER_GET_ERROR_COUNT
   rc = rasqal_parse_rdf_iostream(parser, iostr, base_uri);
+  /* Raptor can report a recoverable error and return success. */
+  rc = rc || raptor_parser_get_error_count(parser);
+#else
+  if(!strcmp(name, "turtle"))
+    rc = rasqal_dataset_parse_turtle_iostream(ds->world, parser, iostr, base_uri);
+  else
+    rc = rasqal_parse_rdf_iostream(parser, iostr, base_uri);
+#endif
 
   raptor_free_parser(parser);
 

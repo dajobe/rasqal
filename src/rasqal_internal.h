@@ -2016,6 +2016,12 @@ struct rasqal_world_s {
 
   /* generated counter - increments at every generation */
   int genid_counter;
+
+#ifndef HAVE_RAPTOR_PARSER_GET_ERROR_COUNT
+  /* Private Turtle validator for older Raptor libraries. */
+  raptor_world* validation_world;
+  unsigned long validation_errors;
+#endif
 };
 
 

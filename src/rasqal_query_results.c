@@ -2412,6 +2412,94 @@ test_rdf_results_lengths(rasqal_world* world)
 }
 
 
+static void
+test_rdf_results_log_handler(void* user_data, raptor_log_message* message)
+{
+  int* errors = (int*)user_data;
+
+  if(message->level >= RAPTOR_LOG_LEVEL_ERROR)
+    (*errors)++;
+}
+
+
+static int
+test_rdf_results_parse_errors(void)
+{
+  static const char prefix[] =
+    "@prefix rs: <http://www.w3.org/2001/sw/DataAccess/tests/result-set#> .\n";
+  static const char header[] =
+    "<urn:rs> a rs:ResultSet ; rs:resultVariable \"v\" .\n";
+  static const char solution[] =
+    "<urn:rs> rs:solution [ rs:binding [ rs:variable \"v\" ; rs:value \"a\" ] ] .\n";
+  static const char malformed[] =
+    "bad:subject <urn:predicate> <urn:object> .\n";
+  static const struct {
+    const char* name;
+    const char* parts[4];
+    int rows;
+  } cases[] = {
+    { "late error", { header, solution, malformed, solution }, -1 },
+    { "early error", { malformed, header, solution, "" }, -1 },
+    { "empty", { header, "", "", "" }, 0 },
+    { "nonempty", { header, solution, "", "" }, 1 }
+  };
+  rasqal_world* world = rasqal_new_world();
+  raptor_world* raptor_world_ptr;
+  raptor_uri* base;
+  int errors;
+  int failed = 0;
+  size_t i;
+
+  if(!world)
+    return 1;
+  if(rasqal_world_open(world)) {
+    rasqal_free_world(world);
+    return 1;
+  }
+  raptor_world_ptr = rasqal_world_get_raptor(world);
+  if(!raptor_world_is_parser_name(raptor_world_ptr, "turtle")) {
+    rasqal_free_world(world);
+    return 0;
+  }
+  base = raptor_new_uri(raptor_world_ptr,
+                        (const unsigned char*)"http://example.org/results.ttl");
+  if(!base) {
+    rasqal_free_world(world);
+    return 1;
+  }
+
+  /* Install directly on Raptor so a Rasqal handler cannot mask replacement. */
+  raptor_world_set_log_handler(raptor_world_ptr, &errors,
+                               test_rdf_results_log_handler);
+  for(i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    char input[512];
+    rasqal_query_results* results;
+    int rows = -1;
+
+    errors = 0;
+    raptor_snprintf(input, sizeof(input), "%s%s%s%s%s", prefix,
+                    cases[i].parts[0], cases[i].parts[1], cases[i].parts[2],
+                    cases[i].parts[3]);
+    results = rasqal_new_query_results_from_string(world,
+        RASQAL_QUERY_RESULTS_BINDINGS, base, input, 0);
+    if(results) {
+      for(rows = 0; !rasqal_query_results_finished(results); rows++)
+        rasqal_query_results_next(results);
+      rasqal_free_query_results(results);
+    }
+    if(rows != cases[i].rows || (errors > 0) != (cases[i].rows < 0)) {
+      fprintf(stderr, "RDF results %s: got %d rows and %d parser errors\n",
+              cases[i].name, rows, errors);
+      failed = 1;
+    }
+  }
+
+  raptor_free_uri(base);
+  rasqal_free_world(world);
+  return failed;
+}
+
+
 #ifdef RASQAL_RESULT_FORMAT_SRJ
 typedef struct {
   int errors;
@@ -3150,6 +3238,8 @@ main(int argc, char *argv[])
     fprintf(stderr, "%s: FAILED RDF results lengths test\n", program);
     failures++;
   }
+
+  failures += test_rdf_results_parse_errors();
 
 #ifdef RASQAL_RESULT_FORMAT_SRJ
   if(test_srj_results(world)) {

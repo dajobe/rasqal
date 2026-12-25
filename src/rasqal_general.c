@@ -238,6 +238,10 @@ rasqal_free_world(rasqal_world* world)
 
   rasqal_uri_finish(world);
 
+#ifndef HAVE_RAPTOR_PARSER_GET_ERROR_COUNT
+  if(world->validation_world)
+    raptor_free_world(world->validation_world);
+#endif
   if(world->raptor_world_ptr && world->raptor_world_allocated_here)
     raptor_free_world(world->raptor_world_ptr);
 
