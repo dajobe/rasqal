@@ -499,6 +499,131 @@ test_expression_binding(rasqal_world* world)
 }
 
 
+typedef struct {
+  const char* expected;
+  int found;
+} service_endpoint_error;
+
+
+static void
+find_service_endpoint_error(void* user_data, raptor_log_message* message)
+{
+  service_endpoint_error* error = (service_endpoint_error*)user_data;
+
+  if(strstr(message->text, error->expected))
+    error->found = 1;
+}
+
+
+/* Network access is denied so that no request is made.  The error shows
+ * which endpoint, if any, SERVICE ?e was given. */
+static int
+check_service_endpoint_binding(rasqal_world* world, rasqal_literal* value,
+                               const char* expected)
+{
+  static const unsigned char text[] =
+    "SELECT ?o { SERVICE ?e { <urn:s> <urn:p> ?o } }";
+  rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+  rasqal_query_results* results = NULL;
+  service_endpoint_error error = { NULL, 0 };
+  int rc = 1;
+
+  if(!query)
+    goto tidy;
+  if(rasqal_query_set_feature(query, RASQAL_FEATURE_NO_NET, 1) ||
+     rasqal_query_prepare(query, text, NULL))
+    goto tidy;
+  if(value && rasqal_query_set_variable2(query, RASQAL_VARIABLE_TYPE_NORMAL,
+                                         (const unsigned char*)"e", value))
+    goto tidy;
+  value = NULL; /* now owned by query */
+
+  error.expected = expected;
+  rasqal_world_set_log_handler(world, &error, find_service_endpoint_error);
+  results = rasqal_query_execute(query);
+  if(results)
+    /* the endpoint is resolved when the first row is read */
+    rasqal_query_results_finished(results);
+  rasqal_world_set_log_handler(world, NULL, NULL);
+  rc = !error.found;
+
+  tidy:
+  if(rc)
+    fprintf(stderr, "SERVICE ?e did not fail with \"%s\"\n", expected);
+  if(results)
+    rasqal_free_query_results(results);
+  if(query)
+    rasqal_free_query(query);
+  if(value)
+    rasqal_free_literal(value);
+  return rc;
+}
+
+
+/* The last solution of an execution leaves a value in ?e.  Planning the
+ * query again must not take that as an endpoint set by the caller. */
+static int
+check_service_endpoint_reexecution(rasqal_world* world)
+{
+  static const unsigned char text[] =
+    "SELECT ?e ?o { VALUES ?e { <urn:e1> <urn:e2> } "
+    "SERVICE SILENT ?e { <urn:s> <urn:p> ?o } }";
+  rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+  rasqal_query_results* results = NULL;
+  rasqal_algebra_node* node = NULL;
+  int count = 0;
+  int rc = 1;
+
+  if(!query)
+    return 1;
+  if(rasqal_query_set_feature(query, RASQAL_FEATURE_NO_NET, 1) ||
+     rasqal_query_prepare(query, text, NULL))
+    goto tidy;
+
+  results = rasqal_query_execute(query);
+  if(!results)
+    goto tidy;
+  while(!rasqal_query_results_finished(results)) {
+    count++;
+    rasqal_query_results_next(results);
+  }
+  rasqal_free_query_results(results);
+
+  node = rasqal_algebra_query_to_algebra(query);
+  rc = count != 2 || !node || node->op != RASQAL_ALGEBRA_OPERATOR_JOIN ||
+       node->node2->op != RASQAL_ALGEBRA_OPERATOR_SERVICE ||
+       node->node2->service_uri || !node->node2->var;
+
+  tidy:
+  if(rc)
+    fprintf(stderr, "SERVICE ?e was not planned as a variable endpoint\n");
+  if(node)
+    rasqal_free_algebra_node(node);
+  rasqal_free_query(query);
+  return rc;
+}
+
+
+static int
+test_service_endpoint_binding(rasqal_world* world)
+{
+  int failures = 0;
+
+  failures += check_service_endpoint_reexecution(world);
+  failures += check_service_endpoint_binding(world,
+      rasqal_new_uri_literal(world,
+          raptor_new_uri(world->raptor_world_ptr,
+                         (const unsigned char*)"http://127.0.0.1:9/sparql")),
+      "Network access denied for SERVICE");
+  failures += check_service_endpoint_binding(world,
+      rasqal_new_integer_literal(world, RASQAL_LITERAL_INTEGER, 7),
+      "variable ?e is bound to '7' which is not an IRI");
+  failures += check_service_endpoint_binding(world, NULL,
+      "variable ?e is not bound");
+  return failures;
+}
+
+
 static int
 test_filter_graph_origin(rasqal_world* world)
 {
@@ -2902,6 +3027,12 @@ main(int argc, char **argv) {
 
   if(test_expression_binding(world)) {
     fprintf(stderr, "%s: initial expression binding test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_service_endpoint_binding(world)) {
+    fprintf(stderr, "%s: SERVICE endpoint binding test failed\n", program);
     rc = 1;
     goto tidy;
   }

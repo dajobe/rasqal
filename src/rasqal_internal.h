@@ -577,6 +577,11 @@ struct rasqal_graph_pattern_s {
   /* Graph literal / SERVICE literal */
   rasqal_literal *origin;
 
+  /* SERVICE: query->execution_count when last warned that the endpoint
+   * variable is not bound.  This is not kept in the rowsource since an
+   * EXISTS has a new one for each outer solution. */
+  int endpoint_warning;
+
   /* Variable for LET graph pattern */
   rasqal_variable *var;
 
@@ -798,6 +803,9 @@ struct rasqal_query_s {
   /* non 0 if preparing the query failed.  Never cleared: the query
    * cannot be executed. */
   int prepare_failed;
+
+  /* number of executions started */
+  int execution_count;
 
   /* stuff for our user */
   void* user_data;
@@ -1037,6 +1045,12 @@ rasqal_rowsource* rasqal_new_slice_rowsource(rasqal_world *world, rasqal_query *
 /* rasqal_rowsource_service.c */
 rasqal_rowsource* rasqal_new_service_rowsource(rasqal_world *world, rasqal_query* query, raptor_uri* service_uri, const unsigned char* query_string, raptor_sequence* data_graphs, unsigned int rs_flags);
   
+/* rasqal_rowsource_service_endpoint.c */
+rasqal_rowsource* rasqal_new_service_endpoint_rowsource(rasqal_world *world, rasqal_query* query, rasqal_variable* variable, raptor_sequence* columns, const unsigned char* query_string, rasqal_graph_pattern* gp, unsigned int rs_flags);
+rasqal_rowsource* rasqal_rowsource_get_service_endpoint(rasqal_rowsource* rowsource);
+rasqal_variable* rasqal_service_endpoint_rowsource_get_variable(rasqal_rowsource* rowsource);
+void rasqal_service_endpoint_rowsource_set_binding(rasqal_rowsource* rowsource, rasqal_literal* value);
+
 /* rasqal_rowsource_sort.c */
 rasqal_rowsource* rasqal_new_sort_rowsource(rasqal_world *world, rasqal_query *query, rasqal_rowsource *rowsource, raptor_sequence* order_seq, int distinct);
 
@@ -1232,6 +1246,10 @@ typedef enum {
  * origin change.  Set by SORT and AGGREGATION independently of the
  * cache state.  See "Rowsource Reset and Replay" in the query engine
  * architecture chapter for the transitions.
+ *
+ * RASQAL_ROWSOURCE_FLAGS_PASS_THROUGH: make each row from rows of the
+ * single inner rowsource without saving any, and reset by resetting it.
+ * A join can bind the endpoint of a SERVICE ?var below such rowsources.
  */
 #define RASQAL_ROWSOURCE_FLAGS_SUBQUERY 0x01
 #define RASQAL_ROWSOURCE_FLAGS_GRAPH_BOUNDARY 0x02
@@ -1239,6 +1257,7 @@ typedef enum {
 #define RASQAL_ROWSOURCE_FLAGS_REPLAY_ON_RESET 0x08
 /* A result reader recognized a complete bindings result with no rows. */
 #define RASQAL_ROWSOURCE_FLAGS_EMPTY_RESULT 0x10
+#define RASQAL_ROWSOURCE_FLAGS_PASS_THROUGH 0x20
 
 /**
  * rasqal_rowsource:
@@ -2095,7 +2114,9 @@ struct rasqal_algebra_node_s {
   /* types PROJECT, DISTINCT, REDUCED
    * FIXME: sequence of solution mappings */
 
-  /* types PROJECT, AGGREGATION: sequence of #rasqal_variable */
+  /* types PROJECT, AGGREGATION: sequence of #rasqal_variable
+   * type SERVICE with a variable endpoint: variables the pattern can bind
+   */
   raptor_sequence* vars_seq;
 
   /* PROJECT for the outer SELECT only. */
@@ -2109,7 +2130,9 @@ struct rasqal_algebra_node_s {
   /* type GRAPH */
   rasqal_literal *graph;
 
-  /* type LET */
+  /* type LET
+   * type SERVICE with a variable endpoint (service_uri is then NULL)
+   */
   rasqal_variable *var;
 
   /* type ORDERBY */
@@ -2122,6 +2145,7 @@ struct rasqal_algebra_node_s {
   raptor_uri* service_uri;
   const unsigned char* query_string;
   raptor_sequence* data_graphs;
+  rasqal_graph_pattern* service_gp; /* borrowed SERVICE pattern */
 
   /* flags */
   unsigned int flags;
@@ -2184,6 +2208,7 @@ rasqal_algebra_node* rasqal_new_aggregation_algebra_node(rasqal_query* query, ra
 rasqal_algebra_node* rasqal_new_having_algebra_node(rasqal_query* query,rasqal_algebra_node* node1, raptor_sequence* exprs_seq);
 rasqal_algebra_node* rasqal_new_values_algebra_node(rasqal_query* query, rasqal_bindings* bindings);
 rasqal_algebra_node* rasqal_new_service_algebra_node(rasqal_query* query, raptor_uri* service_uri, const unsigned char* query_string, raptor_sequence* data_graphs, int silent);
+rasqal_algebra_node* rasqal_new_service_endpoint_algebra_node(rasqal_query* query, rasqal_variable* var, raptor_sequence* vars_seq, const unsigned char* query_string, rasqal_graph_pattern* gp);
 rasqal_algebra_node* rasqal_new_extend_algebra_node(rasqal_query* query, rasqal_algebra_node* input, rasqal_variable* var, rasqal_expression* expr);
 
 void rasqal_free_algebra_node(rasqal_algebra_node* node);

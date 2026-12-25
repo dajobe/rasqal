@@ -96,6 +96,12 @@ typedef struct
 
   /* Scope context for variable resolution */
   rasqal_query_scope* evaluation_scope;
+
+  /* SERVICE ?var rowsource that is, or provides, right (shared) or NULL */
+  rasqal_rowsource* endpoint;
+
+  /* offset of the endpoint variable in left or < 0 if left does not have it */
+  int endpoint_offset;
 } rasqal_join_rowsource_context;
 
 
@@ -258,6 +264,16 @@ rasqal_join_rowsource_ensure_variables(rasqal_rowsource* rowsource,
   if(rasqal_rowsource_ensure_variables(con->right))
     return 1;
 
+  con->endpoint = rasqal_rowsource_get_service_endpoint(con->right);
+  if(con->endpoint) {
+    rasqal_variable* v;
+
+    v = rasqal_service_endpoint_rowsource_get_variable(con->endpoint);
+    con->endpoint_offset = rasqal_rowsource_get_variable_offset(con->left,
+                                                                v->type,
+                                                                v->name);
+  }
+
   rowsource->size = 0;
   if(rasqal_rowsource_copy_variables(rowsource, con->left))
     return 1;
@@ -415,6 +431,12 @@ rasqal_join_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
       }
 
       con->right_rows_joined_count = 0;
+
+      /* A SERVICE ?var on the right is evaluated for this left row */
+      if(con->endpoint)
+        rasqal_service_endpoint_rowsource_set_binding(con->endpoint,
+          con->endpoint_offset < 0 ? NULL :
+          con->left_row->values[con->endpoint_offset]);
 
       if(rasqal_rowsource_reset(con->right)) {
         query->failed = 1;

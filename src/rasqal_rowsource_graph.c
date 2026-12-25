@@ -347,7 +347,8 @@ rasqal_new_graph_rowsource(rasqal_world *world,
                            rasqal_variable *var)
 {
   rasqal_graph_rowsource_context *con;
-  int flags = RASQAL_ROWSOURCE_FLAGS_GRAPH_BOUNDARY;
+  int flags = RASQAL_ROWSOURCE_FLAGS_GRAPH_BOUNDARY |
+              RASQAL_ROWSOURCE_FLAGS_PASS_THROUGH;
   
   if(!world || !query || !rowsource || !var)
     return NULL;

@@ -686,6 +686,56 @@ rasqal_new_service_algebra_node(rasqal_query* query,
 
 
 /*
+ * rasqal_new_service_endpoint_algebra_node:
+ * @query: #rasqal_query query object
+ * @var: variable naming the service endpoint
+ * @vars_seq: sequence of #rasqal_variable that the service pattern can bind
+ * @query_string: query string to send to the service
+ * @gp: SERVICE graph pattern
+ *
+ * INTERNAL - Create a new SERVICE algebra node with a variable endpoint
+ *
+ * The endpoint is resolved for each solution that the node is joined with.
+ *
+ * The inputs @vars_seq and @query_string become owned by the new node.
+ * @gp is borrowed.
+ *
+ * Return value: a new #rasqal_algebra_node object or NULL on failure
+ **/
+rasqal_algebra_node*
+rasqal_new_service_endpoint_algebra_node(rasqal_query* query,
+                                         rasqal_variable* var,
+                                         raptor_sequence* vars_seq,
+                                         const unsigned char* query_string,
+                                         rasqal_graph_pattern* gp)
+{
+  rasqal_algebra_node* node;
+
+  if(!query || !var || !vars_seq || !query_string || !gp)
+    goto fail;
+
+  node = rasqal_new_algebra_node(query, RASQAL_ALGEBRA_OPERATOR_SERVICE);
+  if(node) {
+    node->var = rasqal_new_variable_from_variable(var);
+    node->vars_seq = vars_seq;
+    node->query_string = query_string;
+    node->service_gp = gp;
+    node->flags = (gp->silent ? RASQAL_ENGINE_BITFLAG_SILENT : 0);
+
+    return node;
+  }
+
+  fail:
+  if(vars_seq)
+    raptor_free_sequence(vars_seq);
+  if(query_string)
+    RASQAL_FREE(cstring, query_string);
+
+  return NULL;
+}
+
+
+/*
  * rasqal_new_extend_algebra_node:
  * @query: #rasqal_query query object
  * @input: input algebra node
@@ -779,6 +829,13 @@ rasqal_free_algebra_node(rasqal_algebra_node* node)
     raptor_free_sequence(node->data_graphs);
 
   RASQAL_FREE(rasqal_algebra, node);
+}
+
+
+static void
+rasqal_algebra_node_free_handler(void* data)
+{
+  rasqal_free_algebra_node((rasqal_algebra_node*)data);
 }
 
 
@@ -1319,10 +1376,250 @@ rasqal_algebra_new_boolean_constant_expr(rasqal_query* query, int value)
 }
 
 
+/*
+ * rasqal_algebra_get_service_endpoint:
+ * @node: algebra node
+ *
+ * INTERNAL - Find a SERVICE with a variable endpoint that a join can bind
+ *
+ * The SERVICE may be below operators whose rowsources pass rows through.
+ * It is not looked for below other joins, UNION or a sub-SELECT.
+ *
+ * Return value: shared SERVICE node or NULL if there is none
+ */
+static rasqal_algebra_node*
+rasqal_algebra_get_service_endpoint(rasqal_algebra_node* node)
+{
+  while(node) {
+    if(node->op == RASQAL_ALGEBRA_OPERATOR_SERVICE)
+      return node->var ? node : NULL;
+
+    if(node->op == RASQAL_ALGEBRA_OPERATOR_JOIN && !node->expr &&
+       rasqal_algebra_node_is_empty(node->node1))
+      /* Join(Z, A) is replaced by A */
+      node = node->node2;
+    else if(node->op == RASQAL_ALGEBRA_OPERATOR_FILTER ||
+            node->op == RASQAL_ALGEBRA_OPERATOR_EXTEND ||
+            node->op == RASQAL_ALGEBRA_OPERATOR_GRAPH)
+      node = node->node1;
+    else
+      break;
+  }
+
+  return NULL;
+}
+
+
+/*
+ * rasqal_algebra_node_can_bind:
+ * @node: algebra node
+ * @v: variable
+ * @required: only count bindings guaranteed on every solution
+ *
+ * INTERNAL - Check if a variable can have a value in solutions of a node
+ *
+ * A possible binding is enough to identify a dependency. Only a guaranteed
+ * binding allows a service to run ahead of another source of its endpoint.
+ *
+ * Return value: non-0 if the variable can be bound
+ */
+static int
+rasqal_algebra_node_can_bind(rasqal_algebra_node* node, rasqal_variable* v,
+                             int required)
+{
+  int i;
+
+  if(!node)
+    return 0;
+
+  switch(node->op) {
+    case RASQAL_ALGEBRA_OPERATOR_BGP:
+      for(i = node->start_column; node->triples && i <= node->end_column; i++) {
+        rasqal_triple* t = (rasqal_triple*)raptor_sequence_get_at(node->triples, i);
+        if(rasqal_literal_as_variable(t->subject) == v ||
+           rasqal_literal_as_variable(t->predicate) == v ||
+           rasqal_literal_as_variable(t->object) == v)
+          return 1;
+      }
+      return 0;
+
+    case RASQAL_ALGEBRA_OPERATOR_VALUES:
+      if(!required)
+        return rasqal_bindings_has_variable(node->bindings, v);
+      if(!node->bindings || !node->bindings->rows)
+        return 0;
+      for(i = 0; i < raptor_sequence_size(node->bindings->variables); i++) {
+        int j;
+        if(raptor_sequence_get_at(node->bindings->variables, i) != v)
+          continue;
+        for(j = 0; j < raptor_sequence_size(node->bindings->rows); j++) {
+          rasqal_row* row;
+          row = (rasqal_row*)raptor_sequence_get_at(node->bindings->rows, j);
+          if(!row || i >= row->size || !row->values[i])
+            return 0;
+        }
+        return 1;
+      }
+      return 0;
+
+    case RASQAL_ALGEBRA_OPERATOR_SERVICE:
+      if(required || !node->service_gp)
+        return 0;
+      return rasqal_graph_pattern_variable_bound_below(
+               rasqal_graph_pattern_get_sub_graph_pattern(node->service_gp, 0),
+               v);
+
+    case RASQAL_ALGEBRA_OPERATOR_PROJECT:
+      for(i = 0; node->vars_seq && i < raptor_sequence_size(node->vars_seq); i++)
+        if(raptor_sequence_get_at(node->vars_seq, i) == v)
+          return !required || rasqal_algebra_node_can_bind(node->node1, v, 1);
+      return 0;
+
+    case RASQAL_ALGEBRA_OPERATOR_LEFTJOIN:
+      return rasqal_algebra_node_can_bind(node->node1, v, required) ||
+             (!required && rasqal_algebra_node_can_bind(node->node2, v, 0));
+
+    case RASQAL_ALGEBRA_OPERATOR_JOIN:
+      return rasqal_algebra_node_can_bind(node->node1, v, required) ||
+             rasqal_algebra_node_can_bind(node->node2, v, required);
+
+    case RASQAL_ALGEBRA_OPERATOR_UNION:
+      if(required)
+        return rasqal_algebra_node_can_bind(node->node1, v, 1) &&
+               rasqal_algebra_node_can_bind(node->node2, v, 1);
+      return rasqal_algebra_node_can_bind(node->node1, v, 0) ||
+             rasqal_algebra_node_can_bind(node->node2, v, 0);
+
+    case RASQAL_ALGEBRA_OPERATOR_EXTEND:
+      return (!required && node->var == v) ||
+             rasqal_algebra_node_can_bind(node->node1, v, required);
+
+    case RASQAL_ALGEBRA_OPERATOR_GRAPH:
+      return rasqal_literal_as_variable(node->graph) == v ||
+             rasqal_algebra_node_can_bind(node->node1, v, required);
+
+    case RASQAL_ALGEBRA_OPERATOR_UNKNOWN:
+    case RASQAL_ALGEBRA_OPERATOR_FILTER:
+    case RASQAL_ALGEBRA_OPERATOR_DIFF:
+    case RASQAL_ALGEBRA_OPERATOR_TOLIST:
+    case RASQAL_ALGEBRA_OPERATOR_ORDERBY:
+    case RASQAL_ALGEBRA_OPERATOR_DISTINCT:
+    case RASQAL_ALGEBRA_OPERATOR_REDUCED:
+    case RASQAL_ALGEBRA_OPERATOR_SLICE:
+    case RASQAL_ALGEBRA_OPERATOR_GROUP:
+    case RASQAL_ALGEBRA_OPERATOR_AGGREGATION:
+    case RASQAL_ALGEBRA_OPERATOR_HAVING:
+    default:
+      return rasqal_algebra_node_can_bind(node->node1, v, required);
+  }
+}
+
+
+/*
+ * rasqal_algebra_next_service:
+ * @node: algebra node that the service will be joined to
+ * @services: sequence of nodes with variable endpoint services.  Those
+ *   already taken out are NULL.
+ *
+ * INTERNAL - Choose the service to join next
+ *
+ * Prefer a guaranteed endpoint or one with no remaining dependency.
+ * For cycles, try a possible binding before falling back to query order.
+ *
+ * Return value: index in @services or < 0 if there are none left
+ */
+static int
+rasqal_algebra_next_service(rasqal_algebra_node* node,
+                            raptor_sequence* services)
+{
+  int size = raptor_sequence_size(services);
+  int first = -1;
+  int independent = -1;
+  int possible = -1;
+  int i;
+
+  for(i = 0; i < size; i++) {
+    rasqal_algebra_node* service;
+    rasqal_variable* v;
+    int j;
+
+    service = (rasqal_algebra_node*)raptor_sequence_get_at(services, i);
+    if(!service)
+      continue;
+
+    v = rasqal_algebra_get_service_endpoint(service)->var;
+    if(rasqal_algebra_node_can_bind(node, v, 1))
+      return i;
+
+    if(first < 0)
+      first = i;
+
+    for(j = 0; j < size; j++) {
+      rasqal_algebra_node* other;
+
+      other = (rasqal_algebra_node*)raptor_sequence_get_at(services, j);
+      if(j != i && rasqal_algebra_node_can_bind(other, v, 0))
+        break;
+    }
+    if(rasqal_algebra_node_can_bind(node, v, 0)) {
+      if(j == size)
+        return i;
+      if(possible < 0)
+        possible = i;
+    }
+    if(j == size && independent < 0)
+      independent = i;
+  }
+
+  if(independent >= 0)
+    return independent;
+  return possible < 0 ? first : possible;
+}
+
+
+/*
+ * rasqal_algebra_join_services:
+ * @query: query object
+ * @node: algebra node for the group so far
+ * @services: nodes with variable endpoint services, or NULL
+ *
+ * INTERNAL - Join the held back SERVICE nodes to a group
+ *
+ * They are joined in query order except that a service that can bind the
+ * endpoint of another comes before it.
+ *
+ * @node becomes owned by the result and @services is left with no nodes.
+ *
+ * Return value: new node or NULL on failure
+ */
+static rasqal_algebra_node*
+rasqal_algebra_join_services(rasqal_query* query, rasqal_algebra_node* node,
+                             raptor_sequence* services)
+{
+  int i;
+
+  while(node && services &&
+        (i = rasqal_algebra_next_service(node, services)) >= 0) {
+    rasqal_algebra_node* service;
+
+    /* This leaves a NULL in the sequence */
+    service = (rasqal_algebra_node*)raptor_sequence_delete_at(services, i);
+    node = rasqal_new_2op_algebra_node(query, RASQAL_ALGEBRA_OPERATOR_JOIN,
+                                       node, service);
+  }
+
+  return node;
+}
+
+
 static rasqal_algebra_node*
 rasqal_algebra_group_graph_pattern_to_algebra(rasqal_query* query,
                                               rasqal_graph_pattern* gp)
 {
+  /* SERVICE ?var nodes waiting for the patterns that may bind ?var.
+   * Joins commute, so these can move after later joined patterns but
+   * not after an OPTIONAL, MINUS or BIND. */
+  raptor_sequence* services = NULL;
   int idx = 0;
   /* Let FS := the empty set */
   rasqal_expression* fs = NULL;
@@ -1359,6 +1656,14 @@ rasqal_algebra_group_graph_pattern_to_algebra(rasqal_query* query,
 
       if(egp->op == RASQAL_GRAPH_PATTERN_OPERATOR_FILTER)
         continue;
+    }
+
+    if(egp->op == RASQAL_GRAPH_PATTERN_OPERATOR_OPTIONAL ||
+       egp->op == RASQAL_GRAPH_PATTERN_OPERATOR_MINUS ||
+       egp->op == RASQAL_GRAPH_PATTERN_OPERATOR_BIND) {
+      gnode = rasqal_algebra_join_services(query, gnode, services);
+      if(!gnode)
+        goto fail;
     }
 
     if(egp->op == RASQAL_GRAPH_PATTERN_OPERATOR_OPTIONAL) {
@@ -1472,6 +1777,19 @@ rasqal_algebra_group_graph_pattern_to_algebra(rasqal_query* query,
         goto fail;
       }
 
+      if(rasqal_algebra_get_service_endpoint(anode)) {
+        if(!services)
+          services = raptor_new_sequence(rasqal_algebra_node_free_handler,
+                                         NULL);
+        if(!services) {
+          rasqal_free_algebra_node(anode);
+          goto fail;
+        }
+        if(raptor_sequence_push(services, anode))
+          goto fail;
+        continue;
+      }
+
       /* G := Join(G, A) */
       gnode = rasqal_new_2op_algebra_node(query, RASQAL_ALGEBRA_OPERATOR_JOIN,
                                           gnode, anode);
@@ -1482,6 +1800,10 @@ rasqal_algebra_group_graph_pattern_to_algebra(rasqal_query* query,
     }
 
   }
+
+  gnode = rasqal_algebra_join_services(query, gnode, services);
+  if(!gnode)
+    goto fail;
 
   /*
     If FS is not empty:
@@ -1499,11 +1821,16 @@ rasqal_algebra_group_graph_pattern_to_algebra(rasqal_query* query,
     }
   }
 
-  if(gnode)
+  if(gnode) {
+    if(services)
+      raptor_free_sequence(services);
     return gnode;
+  }
 
   fail:
 
+  if(services)
+    raptor_free_sequence(services);
   if(gnode)
     rasqal_free_algebra_node(gnode);
   if(fs)
@@ -1659,6 +1986,76 @@ rasqal_algebra_select_graph_pattern_to_algebra(rasqal_query* query,
 }
 
 
+/*
+ * rasqal_algebra_service_get_uri:
+ * @query: query object
+ * @origin: SERVICE endpoint literal
+ *
+ * INTERNAL - Get an endpoint that is known before the query is executed
+ *
+ * A variable has one only if it was set by rasqal_query_set_variable2().
+ * The value field of the variable is not used since it can be left over
+ * from the last solution of an earlier execution of the query.
+ *
+ * Return value: shared URI or NULL if the endpoint is not yet known
+ */
+static raptor_uri*
+rasqal_algebra_service_get_uri(rasqal_query* query, rasqal_literal* origin)
+{
+  rasqal_variable* v = rasqal_literal_as_variable(origin);
+
+  if(!v)
+    return rasqal_literal_as_uri(origin);
+
+  if(query->initial_bindings)
+    v = rasqal_variables_table_get_by_name(query->initial_bindings,
+                                           v->type, v->name);
+  else
+    v = NULL;
+
+  return (v && v->value) ? rasqal_literal_as_uri(v->value) : NULL;
+}
+
+
+/*
+ * rasqal_algebra_service_get_variables:
+ * @query: query object
+ * @gp: graph pattern inside a SERVICE
+ *
+ * INTERNAL - Get the named variables that a service can return for a pattern
+ *
+ * Return value: new sequence of #rasqal_variable or NULL on failure
+ */
+static raptor_sequence*
+rasqal_algebra_service_get_variables(rasqal_query* query,
+                                     rasqal_graph_pattern* gp)
+{
+  raptor_sequence* seq;
+  int count;
+  int i;
+
+  seq = raptor_new_sequence(rasqal_variable_free_handler,
+                            rasqal_variable_print_handler);
+  if(!seq)
+    return NULL;
+
+  count = rasqal_variables_table_get_named_variables_count(query->vars_table);
+  for(i = 0; i < count; i++) {
+    rasqal_variable* v = rasqal_variables_table_get(query->vars_table, i);
+
+    if(!rasqal_graph_pattern_variable_bound_below(gp, v))
+      continue;
+
+    if(raptor_sequence_push(seq, rasqal_new_variable_from_variable(v))) {
+      raptor_free_sequence(seq);
+      return NULL;
+    }
+  }
+
+  return seq;
+}
+
+
 static rasqal_algebra_node*
 rasqal_algebra_service_graph_pattern_to_algebra(rasqal_query* query,
                                                 rasqal_graph_pattern* gp)
@@ -1670,8 +2067,8 @@ rasqal_algebra_service_graph_pattern_to_algebra(rasqal_query* query,
   char* string = NULL;
   raptor_iostream *iostr = NULL;
 
-  service_uri = rasqal_literal_as_uri(gp->origin);
-  if(!service_uri)
+  service_uri = rasqal_algebra_service_get_uri(query, gp->origin);
+  if(!service_uri && !rasqal_literal_as_variable(gp->origin))
     goto fail;
 
   inner_gp = rasqal_graph_pattern_get_sub_graph_pattern(gp, 0);
@@ -1690,6 +2087,12 @@ rasqal_algebra_service_graph_pattern_to_algebra(rasqal_query* query,
   RASQAL_DEBUG2("Formatted query string is '%s'", string);
 
 
+  if(!service_uri)
+    return rasqal_new_service_endpoint_algebra_node(query,
+             rasqal_literal_as_variable(gp->origin),
+             rasqal_algebra_service_get_variables(query, inner_gp),
+             (const unsigned char*)string, gp);
+
   node = rasqal_new_service_algebra_node(query,
                                          raptor_uri_copy(service_uri),
                                          (const unsigned char*)string,
@@ -1699,6 +2102,7 @@ rasqal_algebra_service_graph_pattern_to_algebra(rasqal_query* query,
     RASQAL_DEBUG1("rasqal_new_service_algebra_node() failed\n");
     goto fail;
   }
+  node->service_gp = gp;
 
   return node;
 
@@ -2886,26 +3290,100 @@ rasqal_algebra_query_add_aggregation(rasqal_query* query,
 }
 
 
+/*
+ * rasqal_algebra_detach_services:
+ * @query: query object
+ * @node: algebra node
+ * @services: sequence to add the detached nodes to
+ *
+ * INTERNAL - Take the variable endpoint services off the end of a join
+ *
+ * Joining @services to the result again gives a node equivalent to @node,
+ * since joins are associative and commute.  Any other operator, such as a
+ * FILTER over the whole join, GROUP BY or HAVING, stops the search so
+ * that nothing is moved into or out of it.
+ *
+ * @node becomes owned by the result and @services.
+ *
+ * Return value: remaining node, which can be empty, or NULL on failure
+ */
+static rasqal_algebra_node*
+rasqal_algebra_detach_services(rasqal_query* query, rasqal_algebra_node* node,
+                               raptor_sequence* services)
+{
+  while(1) {
+    rasqal_algebra_node* rest;
+    rasqal_algebra_node* service;
+
+    if(rasqal_algebra_get_service_endpoint(node)) {
+      /* No join is left */
+      service = node;
+      rest = rasqal_new_empty_algebra_node(query);
+    } else if(node->op == RASQAL_ALGEBRA_OPERATOR_JOIN && !node->expr &&
+              rasqal_algebra_get_service_endpoint(node->node2)) {
+      service = node->node2;
+      rest = node->node1;
+      node->node1 = NULL;
+      node->node2 = NULL;
+      rasqal_free_algebra_node(node);
+    } else
+      return node;
+
+    /* The search is from the end so add to the start.  This always takes
+     * ownership of service. */
+    if(raptor_sequence_shift(services, service)) {
+      if(rest)
+        rasqal_free_algebra_node(rest);
+      return NULL;
+    }
+    if(!rest)
+      return NULL;
+    node = rest;
+  }
+}
+
+
 /* Join trailing VALUES after HAVING and before SELECT expressions
- * (SPARQL 1.1 section 18.2.4.3).  Takes ownership of node. */
+ * (SPARQL 1.1 section 18.2.4.3).  Takes ownership of node.
+ *
+ * VALUES is joined before any variable endpoint services at the end of
+ * the pattern so that it can bind their endpoints. */
 rasqal_algebra_node*
 rasqal_algebra_query_add_values(rasqal_query* query, rasqal_algebra_node* node,
                                 rasqal_bindings* bindings)
 {
   rasqal_algebra_node* values;
+  raptor_sequence* services;
 
   if(!bindings)
     return node;
+
+  services = raptor_new_sequence(rasqal_algebra_node_free_handler,
+                                 NULL);
+  if(!services) {
+    rasqal_free_algebra_node(node);
+    return NULL;
+  }
+
+  node = rasqal_algebra_detach_services(query, node, services);
+  if(!node)
+    goto tidy;
 
   values = rasqal_algebra_bindings_to_algebra(query, bindings);
   /* An empty graph pattern is the identity for a join. */
   if(!values || rasqal_algebra_node_is_empty(node)) {
     rasqal_free_algebra_node(node);
-    return values;
-  }
+    node = values;
+  } else
+    node = rasqal_new_2op_algebra_node(query, RASQAL_ALGEBRA_OPERATOR_JOIN,
+                                       node, values);
 
-  return rasqal_new_2op_algebra_node(query, RASQAL_ALGEBRA_OPERATOR_JOIN,
-                                     node, values);
+  node = rasqal_algebra_join_services(query, node, services);
+
+  tidy:
+  raptor_free_sequence(services);
+
+  return node;
 }
 
 

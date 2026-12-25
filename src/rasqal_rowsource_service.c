@@ -179,7 +179,7 @@ static const rasqal_rowsource_handler rasqal_service_rowsource_handler = {
  *
  * INTERNAL - create a new rowsource that takes rows from a service
  *
- * All arguments are copied.
+ * All arguments are copied.  The caller still owns them on failure.
  *
  * Return value: new rowsource or NULL on failure
  */
@@ -207,11 +207,7 @@ rasqal_new_service_rowsource(rasqal_world *world, rasqal_query* query,
       goto fail;
     }
 
-    /* Silent errors so tidy up and return empty rowsource */
-    RASQAL_FREE(cstring, query_string);
-    if(data_graphs)
-      raptor_free_sequence(data_graphs);
-
+    /* Silent errors return an empty rowsource */
     return rasqal_new_empty_rowsource(world, query);
   }
 
@@ -234,10 +230,6 @@ rasqal_new_service_rowsource(rasqal_world *world, rasqal_query* query,
     rasqal_free_service(svc);
   if(con)
     RASQAL_FREE(rasqal_service_rowsource_context, con);
-  if(query_string)
-    RASQAL_FREE(cstring, query_string);
-  if(data_graphs)
-    raptor_free_sequence(data_graphs);
 
   return NULL;
 }

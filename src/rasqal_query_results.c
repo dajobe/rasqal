@@ -441,6 +441,7 @@ rasqal_query_results_execute_with_engine(rasqal_query_results* query_results,
   /* Earlier results keep their own failed flag, so an error in a previous
    * execution must not stop this one. */
   query->failed = 0;
+  query->execution_count++;
 
   query_results->execution_factory = engine;
   

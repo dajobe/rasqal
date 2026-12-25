@@ -367,7 +367,7 @@ rasqal_new_extend_rowsource_with_filter(rasqal_world *world,
                                         rasqal_query_scope* execution_scope)
 {
   rasqal_extend_rowsource_context *con;
-  int flags = 0;
+  int flags = RASQAL_ROWSOURCE_FLAGS_PASS_THROUGH;
 
   if(!world || !query || !input_rs || !var || !expr)
     return NULL;

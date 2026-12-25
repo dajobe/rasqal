@@ -455,6 +455,14 @@ rasqal_algebra_service_algebra_node_to_rowsource(rasqal_engine_algebra_data* exe
   rasqal_query *query = execution_data->query;
   unsigned int flags = (node->flags & RASQAL_ENGINE_BITFLAG_SILENT);
 
+  if(!node->service_uri)
+    return rasqal_new_service_endpoint_rowsource(query->world, query,
+                                                 node->var,
+                                                 node->vars_seq,
+                                                 node->query_string,
+                                                 node->service_gp,
+                                                 flags);
+
   return rasqal_new_service_rowsource(query->world, query,
                                       node->service_uri,
                                       node->query_string,
