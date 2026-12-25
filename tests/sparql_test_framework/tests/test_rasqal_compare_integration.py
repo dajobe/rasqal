@@ -399,6 +399,15 @@ class TestCompareQuery(CommandLineTest):
         libtool = self.tool.parents[1] / "libtool"
         if not libtool.is_file():
             self.skipTest("requires the build's libtool wrapper")
+        # An ASan runtime answers help=1 by listing its flags on stderr.
+        probe = subprocess.run(
+            [self.tool, "-V"],
+            env={**os.environ, "ASAN_OPTIONS": "help=1"},
+            capture_output=True,
+            text=True,
+        )
+        if "AddressSanitizer" in probe.stderr:
+            self.skipTest("Valgrind cannot run an AddressSanitizer build")
         for option in ("-h", "-V"):
             with self.subTest(option=option):
                 result = subprocess.run(
