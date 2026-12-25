@@ -1098,18 +1098,8 @@ rasqal_query_write_sparql_graph_pattern(sparql_writer_context *parent_wc,
       raptor_iostream_write_byte(' ', iostr);
     }
 
-    /* A FILTER directly in the group of an OPTIONAL is its join condition
-     * and can use variables from outside the group.  One in a further
-     * group cannot, so the depth must match the original query.
-     */
-    if(op == RASQAL_GRAPH_PATTERN_OPERATOR_OPTIONAL &&
-       child->filter_in_subgroup) {
-      raptor_iostream_counted_string_write("{\n", 2, iostr);
-      rasqal_query_write_indent(iostr, indent + 2);
-      rasqal_query_write_sparql_group(wc, iostr, child, indent + 2, 1);
-      rasqal_query_write_sparql_close_group(iostr, indent, newline);
-    } else
-      rasqal_query_write_sparql_group(wc, iostr, child, indent, newline);
+    /* Another group here could change the join condition of an OPTIONAL */
+    rasqal_query_write_sparql_group(wc, iostr, child, indent, newline);
     return;
   }
 
@@ -1575,18 +1565,9 @@ rasqal_query_write_sparql_20060406(raptor_iostream *iostr,
     raptor_iostream_counted_string_write("}\n", 2, iostr);
   }
   if(query->query_graph_pattern) {
-    unsigned int indent = 0;
     raptor_iostream_counted_string_write("WHERE ", 6, iostr);
-    if(query->query_graph_pattern->op != RASQAL_GRAPH_PATTERN_OPERATOR_SELECT) {
-      raptor_iostream_counted_string_write("{\n", 2, iostr);
-      indent = 2;
-      rasqal_query_write_indent(iostr, indent);
-    }
-    rasqal_query_write_sparql_graph_pattern(&wc, iostr,
-                                            query->query_graph_pattern,
-                                            indent, 1);
-    if(indent)
-      raptor_iostream_counted_string_write("}\n", 2, iostr);
+    rasqal_query_write_sparql_group(&wc, iostr, query->query_graph_pattern,
+                                    0, 1);
   }
 
   rasqal_query_write_sparql_modifiers(&wc, iostr, query->modifier, 0);

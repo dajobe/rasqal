@@ -742,23 +742,6 @@ rasqal_query_remove_empty_group_graph_patterns(rasqal_query* query,
 }
 
 
-static int
-rasqal_graph_pattern_has_filter(rasqal_graph_pattern* gp)
-{
-  int i;
-
-  for(i = 0; i < raptor_sequence_size(gp->graph_patterns); i++) {
-    rasqal_graph_pattern *sgp;
-
-    sgp = (rasqal_graph_pattern*)raptor_sequence_get_at(gp->graph_patterns, i);
-    if(sgp->op == RASQAL_GRAPH_PATTERN_OPERATOR_FILTER)
-      return 1;
-  }
-
-  return 0;
-}
-
-
 /**
  * rasqal_query_merge_graph_patterns:
  * @query: query (not used here)
@@ -942,14 +925,6 @@ rasqal_query_merge_graph_patterns(rasqal_query* query,
   
   if(merge_gp_ok) {
     raptor_sequence *seq;
-
-    if(size == 1 && op == RASQAL_GRAPH_PATTERN_OPERATOR_GROUP) {
-      rasqal_graph_pattern *sgp;
-
-      sgp = (rasqal_graph_pattern*)raptor_sequence_get_at(gp->graph_patterns, 0);
-      if(rasqal_graph_pattern_has_filter(sgp))
-        gp->filter_in_subgroup = 1;
-    }
     
 #ifdef RASQAL_DEBUG
     if(rasqal_get_debug_level() >= 2) {
