@@ -10,7 +10,8 @@
 # master is the current head of Raptor's master branch.
 #
 # The release tarballs are kept in $RUNNER_TEMP/raptor-tarballs, which the
-# workflows cache.
+# workflows cache. They come from download.librdf.org, or from Debian if
+# that fails.
 #
 # Works outside the Rasqal checkout, because Rasqal's autogen.sh looks
 # for every configure.ac below the current directory.
@@ -33,6 +34,38 @@ tarballs=$work/raptor-tarballs
 rm -rf "$source_dir" "$prefix"
 mkdir -p "$source_dir"
 
+# Download a release tarball to a file and check it, trying each server
+download_release() {
+  local version=$1 sha256=$2 file=$3
+  local url problem
+
+  # Some runners can never connect to download.librdf.org, so make only a
+  # few attempts before using Debian's copy, which is the same file. Debian
+  # may not have a new release yet.
+  for url in \
+    "https://download.librdf.org/source/raptor2-$version.tar.gz" \
+    "https://deb.debian.org/debian/pool/main/r/raptor2/raptor2_$version.orig.tar.gz"
+  do
+    echo "Downloading $url"
+    if ! curl --fail --silent --show-error --location \
+           --connect-timeout 15 --max-time 120 \
+           --retry 2 --retry-delay 5 --retry-all-errors \
+           --output "$file" "$url"; then
+      problem="Could not download"
+    elif ! echo "$sha256  $file" | sha256sum --check; then
+      problem="Wrong checksum for"
+    else
+      return 0
+    fi
+    # GitHub shows this on the page for the run, so that a problem with one
+    # server is seen even when the other one works
+    echo "::warning title=Raptor $version download::$problem $url"
+    rm -f "$file"
+  done
+
+  return 1
+}
+
 unpack_release() {
   local version=$1 sha256=$2
   local tarball=raptor2-$version.tar.gz
@@ -42,16 +75,10 @@ unpack_release() {
   if test -f "$file" && echo "$sha256  $file" | sha256sum --check; then
     echo "Using the cached $tarball"
   else
-    # A runner sometimes cannot connect for a while, so give up on each
-    # attempt quickly and make several. Only a file with the right
-    # checksum gets the name that is looked for in the cache.
+    # Only a file with the right checksum gets the name that is looked for
+    # in the cache.
     rm -f "$file"
-    curl --fail --silent --show-error --location \
-      --connect-timeout 15 --max-time 120 \
-      --retry 8 --retry-delay 10 --retry-all-errors \
-      --output "$file.new" \
-      "https://download.librdf.org/source/$tarball"
-    echo "$sha256  $file.new" | sha256sum --check
+    download_release "$version" "$sha256" "$file.new"
     mv "$file.new" "$file"
   fi
   tar -xzf "$file" -C "$source_dir" --strip-components=1
