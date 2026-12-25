@@ -1258,6 +1258,8 @@ typedef enum {
 /* A result reader recognized a complete bindings result with no rows. */
 #define RASQAL_ROWSOURCE_FLAGS_EMPTY_RESULT 0x10
 #define RASQAL_ROWSOURCE_FLAGS_PASS_THROUGH 0x20
+/* The SPARQL XML reader validates the entire response before yielding rows. */
+#define RASQAL_ROWSOURCE_FLAGS_VALIDATE_SPARQL_XML 0x40
 
 /**
  * rasqal_rowsource:
@@ -2370,7 +2372,7 @@ extern const rasqal_query_execution_factory rasqal_query_engine_algebra;
 raptor_iostream* rasqal_new_iostream_from_stringbuffer(raptor_world *raptor_world_ptr, raptor_stringbuffer* sb);
 
 /* rasqal_service.c */
-rasqal_rowsource* rasqal_service_execute_as_rowsource(rasqal_service* svc, rasqal_variables_table* vars_table);
+rasqal_rowsource* rasqal_service_execute_as_rowsource(rasqal_service* svc, rasqal_variables_table* vars_table, int validate_response);
 
 /* rasqal_triples_source.c */
 void rasqal_triples_source_error_handler(rasqal_query* rdf_query, raptor_locator* locator, const char* message);

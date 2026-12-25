@@ -895,7 +895,8 @@ rasqal_sparql_xml_sax2_end_element_handler(void *user_data,
       if(con->row) {
         RASQAL_DEBUG2("Saving row result %d\n", con->offset);
         con->row->offset = con->offset - 1;
-        raptor_sequence_push(con->results_sequence, con->row);
+        if(raptor_sequence_push(con->results_sequence, con->row))
+          con->failed = 1;
       }
       con->row = NULL;
       break;
@@ -959,12 +960,13 @@ rasqal_rowsource_sparql_xml_finish(rasqal_rowsource* rowsource, void *user_data)
 
 
 static void
-rasqal_rowsource_sparql_xml_process(rasqal_rowsource_sparql_xml_context* con)
+rasqal_rowsource_sparql_xml_process(rasqal_rowsource_sparql_xml_context* con,
+                                    int validate_all)
 {
-  if(con->variables_count > 0 && raptor_sequence_size(con->results_sequence))
+  if(!validate_all && con->variables_count > 0 &&
+     raptor_sequence_size(con->results_sequence))
     return;
 
-  /* do some parsing - need some results */
   while(!con->failed && !raptor_iostream_read_eof(con->iostr)) {
     int read_len = raptor_iostream_read_bytes(con->buffer, 1,
                                               FILE_READ_BUF_SIZE, con->iostr);
@@ -992,7 +994,7 @@ rasqal_rowsource_sparql_xml_process(rasqal_rowsource_sparql_xml_context* con)
     }
     
     /* end with variables sequence done AND at least one row */
-    if(con->variables_count > 0 &&
+    if(!validate_all && con->variables_count > 0 &&
        raptor_sequence_size(con->results_sequence) > 0)
       break;
   }
@@ -1013,7 +1015,8 @@ rasqal_rowsource_sparql_xml_ensure_variables(rasqal_rowsource* rowsource,
 
   con = (rasqal_rowsource_sparql_xml_context*)user_data;
 
-  rasqal_rowsource_sparql_xml_process(con);
+  rasqal_rowsource_sparql_xml_process(con, rowsource->flags &
+                                      RASQAL_ROWSOURCE_FLAGS_VALIDATE_SPARQL_XML);
 
   return con->failed;
 }
@@ -1028,7 +1031,7 @@ rasqal_rowsource_sparql_xml_read_row(rasqal_rowsource* rowsource,
 
   con=(rasqal_rowsource_sparql_xml_context*)user_data;
 
-  rasqal_rowsource_sparql_xml_process(con);
+  rasqal_rowsource_sparql_xml_process(con, 0);
   if(con->failed)
     rowsource->failed = 1;
 
@@ -1147,7 +1150,7 @@ rasqal_rowsource_sparql_xml_get_boolean(rasqal_query_results_formatter *formatte
   rasqal_sparql_xml_start(con);
 
   /* Read the entire document so trailing elements cannot be ignored. */
-  rasqal_rowsource_sparql_xml_process(con);
+  rasqal_rowsource_sparql_xml_process(con, 0);
   bv = con->failed ? -1 : con->boolean_value;
   
   rasqal_sparql_xml_free_context(con);

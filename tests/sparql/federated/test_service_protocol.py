@@ -37,11 +37,12 @@ SRX_ROWS = (
 )
 
 # Larger than the reader's buffer, so the error follows some good rows
-SRX_LATE_ERROR = (
+SRX_LARGE_PREFIX = (
     SRX_HEAD + "<results>"
     + '<result><binding name="s"><literal>row</literal></binding></result>' * 5000
-    + "<bad/></results></sparql>"
 )
+# Put the incomplete closing tag across an XML reader buffer boundary.
+SRX_LATE_TRUNCATED = SRX_LARGE_PREFIX.ljust(42 * 8192 - 2) + "</res"
 
 TSV_ROWS = '?s\n<http://example.org/1>\n"two"\n'
 
@@ -75,7 +76,9 @@ RESPONSES = {
     "/truncated": (200, SRX, SRX_ROWS[:-20]),
     "/truncated-untyped": (200, None, SRX_ROWS[:-20]),
     "/truncated-xml": (200, "Text/XML ; charset=utf-8", SRX_ROWS[:-20]),
-    "/late-error": (200, SRX, SRX_LATE_ERROR),
+    "/late-error": (200, SRX, SRX_LARGE_PREFIX + "<bad/></results></sparql>"),
+    "/late-truncated": (200, SRX, SRX_LATE_TRUNCATED),
+    "/large": (200, SRX, SRX_LARGE_PREFIX + "</results></sparql>"),
     "/turtle": (200, "text/turtle", TRIPLE),
     "/turtle-spaces": (200, "  Text/Turtle ; charset=utf-8", TRIPLE),
     "/turtle-tab": (200, "text/turtle\t;charset=utf-8", TRIPLE),
@@ -187,10 +190,26 @@ class ServiceTest(unittest.TestCase):
         )
 
     @classmethod
-    def service(cls, path, limit=""):
+    def service(cls, path, limit="", *, silent=False, variable=False):
         """Send a query with the SERVICE keyword."""
-        query = "SELECT ?s WHERE { SERVICE <%s> { ?s ?p ?o } }" % cls.uri(path)
-        return cls.run_roqet("-q", "-W", "0", "-r", "tsv", "-e", query + limit)
+        endpoint = "<%s>" % cls.uri(path)
+        values = ""
+        if variable:
+            values = "VALUES ?endpoint { %s }" % endpoint
+            endpoint = "?endpoint"
+        modifier = "SILENT " if silent else ""
+        query = (
+            f'SELECT ?local ?s WHERE {{ {values} BIND("local" AS ?local) '
+            f"SERVICE {modifier}{endpoint} {{ ?s ?p ?o }} }}"
+            if silent
+            else f"SELECT ?s WHERE {{ {values} SERVICE {endpoint} {{ ?s ?p ?o }} }}"
+        )
+        # roqet can exit nonzero for a logged diagnostic after a successful
+        # query. Ignore diagnostics here so SILENT tests check execution status.
+        options = ["-E"] if silent else []
+        return cls.run_roqet(
+            *options, "-q", "-W", "0", "-r", "tsv", "-e", query + limit
+        )
 
     def check_user_agent(self, result):
         """Check that one request was sent, with one User-Agent header."""
@@ -270,7 +289,7 @@ class ServiceTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0)
 
     def test_limit(self):
-        """SERVICE leaves rows unread but the server ignores a LIMIT."""
+        """SERVICE applies a local LIMIT while the server ignores it."""
         for limit, rows in (
             (" LIMIT 0", "?s\n"),
             (" LIMIT 1", "?s\n<http://example.org/1>\n"),
@@ -285,19 +304,29 @@ class ServiceTest(unittest.TestCase):
                     self.assertEqual(result.returncode, 0)
 
     def test_late_error(self):
-        """The rows before an error are not returned as a complete result."""
+        """An early limit cannot expose a row from a failed response."""
+        for path in ("/late-error", "/late-truncated"):
+            for variable in (False, True):
+                for limit in ("", " LIMIT 1"):
+                    with self.subTest(
+                        path=path, variable=variable, limit=limit, silent=False
+                    ):
+                        result = self.service(path, limit, variable=variable)
+                        self.assertIn(result.stdout, ("", "?s\n"))
+                        self.assertEqual(result.returncode, 1)
+                        self.assertIn(
+                            "Failed to decode SPARQL XML results", result.stderr
+                        )
+                    with self.subTest(
+                        path=path, variable=variable, limit=limit, silent=True
+                    ):
+                        result = self.service(
+                            path, limit, silent=True, variable=variable
+                        )
+                        self.assertEqual(result.stdout, '?local\t?s\n"local"\t\n')
+                        self.assertEqual(result.returncode, 0, result.stderr)
+
         path = "/late-error"
-        for limit, rows in ((" LIMIT 0", "?s\n"), (" LIMIT 1", '?s\n"row"\n')):
-            with self.subTest(limit=limit):
-                result = self.service(path, limit)
-                self.assertEqual(result.stderr, "")
-                self.assertEqual(result.stdout, rows)
-                self.assertEqual(result.returncode, 0)
-
-        result = self.service(path)
-        self.assertEqual(result.stderr, "roqet: Formatting query results failed\n")
-        self.assertEqual(result.returncode, 1)
-
         result = self.protocol(path)
         self.assertEqual(result.stdout, "")
         self.check_error(
@@ -305,6 +334,15 @@ class ServiceTest(unittest.TestCase):
             "Failed to read query results returned from service <%s>"
             % self.uri(path),
         )
+
+    def test_large_response(self):
+        for variable in (False, True):
+            for limit, count in (("", 5000), (" LIMIT 0", 0), (" LIMIT 1", 1)):
+                with self.subTest(variable=variable, limit=limit):
+                    result = self.service("/large", limit, variable=variable)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stderr, "")
+                    self.assertEqual(result.stdout, '?s\n' + '"row"\n' * count)
 
     def test_http_error(self):
         for result in self.queries("/forbidden"):

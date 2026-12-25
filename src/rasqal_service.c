@@ -381,17 +381,19 @@ rasqal_service_log_decode_error(rasqal_service* svc)
 /**
  * rasqal_service_execute_as_rowsource:
  * @svc: rasqal service
+ * @vars_table: variables table
+ * @validate_response: non-0 to validate the entire response before returning
  *
- * INTERNAL - Execute a rasqal sparql protocol service to a rowsurce
+ * INTERNAL - Execute a SPARQL protocol service to a rowsource
  *
- * The response is always read as SPARQL XML results.  It is a failure if
- * the start of it, up to the first row, cannot be read as that.
+ * The response is always read as SPARQL XML results.
  *
  * Return value: query results or NULL on failure
  */
 rasqal_rowsource*
 rasqal_service_execute_as_rowsource(rasqal_service* svc,
-                                    rasqal_variables_table* vars_table)
+                                    rasqal_variables_table* vars_table,
+                                    int validate_response)
 {
   raptor_iostream* read_iostr = NULL;
   raptor_uri* read_base_uri = NULL;
@@ -572,7 +574,11 @@ rasqal_service_execute_as_rowsource(rasqal_service* svc,
                                                                 /* flags */ 1);
   read_iostr = NULL;
 
-  /* Start reading now, while the content type is known */
+  /* SERVICE must validate the response before the query uses any rows.
+   * Do so here while the response content type is still available. */
+  if(rowsource && validate_response)
+    rowsource->flags |= RASQAL_ROWSOURCE_FLAGS_VALIDATE_SPARQL_XML;
+
   if(!rowsource || rasqal_rowsource_ensure_variables(rowsource)) {
     rasqal_service_log_decode_error(svc);
     if(rowsource) {
@@ -646,7 +652,8 @@ rasqal_service_execute(rasqal_service* svc)
   
   vars_table = rasqal_query_results_get_variables_table(results);
 
-  rowsource = rasqal_service_execute_as_rowsource(svc, vars_table);
+  rowsource = rasqal_service_execute_as_rowsource(svc, vars_table,
+                                                  /* validate_response */ 0);
   if(!rowsource)
     goto error;
 

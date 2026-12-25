@@ -70,7 +70,8 @@ rasqal_service_rowsource_init(rasqal_rowsource* rowsource, void *user_data)
                               "Network access denied for SERVICE (noNet)");
   } else {
     con->rowsource = rasqal_service_execute_as_rowsource(con->svc,
-                                                         query->vars_table);
+                                                         query->vars_table,
+                                                         /* validate_response */ 1);
   }
 
   if(!con->rowsource) {
