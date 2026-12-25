@@ -91,6 +91,13 @@ jobs:
         if: matrix.valgrind
         run: sudo apt-get install -y --no-install-recommends valgrind
 
+      - name: Cache Raptor tarball
+        if: matrix.raptor != 'master'
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/raptor-tarballs
+          key: raptor-tarball-${{ matrix.raptor }}-${{ hashFiles('.github/scripts/install-raptor.sh') }}
+
       - name: Install Raptor
         run: .github/scripts/install-raptor.sh ${{ matrix.raptor }}
 

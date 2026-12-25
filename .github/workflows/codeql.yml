@@ -53,6 +53,12 @@ jobs:
             python-is-python3 \
             uuid-dev
 
+      - name: Cache Raptor tarball
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/raptor-tarballs
+          key: raptor-tarball-stable-${{ hashFiles('.github/scripts/install-raptor.sh') }}
+
       - name: Install Raptor
         run: .github/scripts/install-raptor.sh stable
 

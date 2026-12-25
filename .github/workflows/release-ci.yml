@@ -51,6 +51,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             $PACKAGES groff lynx tidy
 
+      - name: Cache Raptor tarball
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/raptor-tarballs
+          key: raptor-tarball-stable-${{ hashFiles('.github/scripts/install-raptor.sh') }}
+
       - name: Install Raptor
         run: .github/scripts/install-raptor.sh stable
 
@@ -91,6 +97,12 @@ jobs:
           sudo apt-get update
           # shellcheck disable=SC2086
           sudo apt-get install -y --no-install-recommends $PACKAGES
+
+      - name: Cache Raptor tarball
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/raptor-tarballs
+          key: raptor-tarball-oldest-${{ hashFiles('.github/scripts/install-raptor.sh') }}
 
       - name: Install Raptor
         run: .github/scripts/install-raptor.sh oldest
