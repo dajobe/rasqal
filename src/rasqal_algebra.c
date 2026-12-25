@@ -2296,25 +2296,22 @@ rasqal_agg_expr_var_compare(void* user_data, const void* a, const void* b)
 
 
 /**
- * rasqal_aggregate_cannot_share:
+ * rasqal_aggregate_sharing_is_unproven:
  * @user_data: unused visitor context
  * @e: current node in the aggregate expression
  *
- * INTERNAL - Stop the visit if any argument requires separate evaluation.
+ * INTERNAL - Stop the visit at an extension function or graph pattern.
  *
- * Volatile calls can produce different values on each evaluation.
  * Extension functions have no purity guarantee and the comparator cannot
  * establish equivalence of the graph patterns in EXISTS and NOT EXISTS.
  *
  * Return value: non-zero to exclude the entire aggregate from the map
  */
 static int
-rasqal_aggregate_cannot_share(void* user_data, rasqal_expression* e)
+rasqal_aggregate_sharing_is_unproven(void* user_data, rasqal_expression* e)
 {
   (void)user_data;
-  return e->op == RASQAL_EXPR_RAND || e->op == RASQAL_EXPR_UUID ||
-         e->op == RASQAL_EXPR_STRUUID || e->op == RASQAL_EXPR_BNODE ||
-         e->op == RASQAL_EXPR_FUNCTION || e->op == RASQAL_EXPR_EXISTS ||
+  return e->op == RASQAL_EXPR_FUNCTION || e->op == RASQAL_EXPR_EXISTS ||
          e->op == RASQAL_EXPR_NOT_EXISTS;
 }
 
@@ -2353,7 +2350,9 @@ rasqal_algebra_extract_aggregate_expression_visit(void *user_data,
   if(!rasqal_expression_is_aggregate(e))
     return 0;
 
-  share = !rasqal_expression_visit(e, rasqal_aggregate_cannot_share, NULL);
+  share = !rasqal_expression_is_volatile(e) &&
+          !rasqal_expression_visit(e, rasqal_aggregate_sharing_is_unproven,
+                                   NULL);
   if(share) {
     v = (rasqal_variable*)rasqal_map_search(ae->agg_vars, e);
     if(v)
@@ -3107,9 +3106,40 @@ rasqal_algebra_query_add_having(rasqal_query* query,
 
 int main(int argc, char *argv[]);
 
-/* Equal answers alone cannot show whether clauses share aggregate state. */
+/**
+ * count_aggregate_index_entry:
+ * @key: unused expression key
+ * @value: unused result variable
+ * @user_data: pointer to the entry count
+ *
+ * Count the expressions entered in the aggregate sharing map.
+ */
+static void
+count_aggregate_index_entry(void* key, void* value, void* user_data)
+{
+  int* count = (int*)user_data;
+
+  (void)key;
+  (void)value;
+  (*count)++;
+}
+
+
+/**
+ * check_aggregate_count:
+ * @world: Rasqal world
+ * @text: query to prepare
+ * @expected: expected number of allocated aggregate slots
+ * @expected_indexed: expected number of aggregates in the sharing map
+ *
+ * Check the slots and the sharing map. An entry can be indexed even
+ * when the comparator never finds an equal expression for it.
+ *
+ * Return value: non-zero on failure
+ */
 static int
-check_aggregate_count(rasqal_world* world, const char* text, int expected)
+check_aggregate_count(rasqal_world* world, const char* text, int expected,
+                      int expected_indexed)
 {
   rasqal_query* query = rasqal_new_query(world, QUERY_LANGUAGE, NULL);
   rasqal_algebra_aggregate* ae = NULL;
@@ -3117,18 +3147,25 @@ check_aggregate_count(rasqal_world* world, const char* text, int expected)
 
   if(!query)
     return 1;
-  if(!rasqal_query_prepare(query, (const unsigned char*)text, NULL)) {
+  if(!rasqal_query_prepare(query, (const unsigned char*)text, NULL))
     ae = rasqal_algebra_query_prepare_aggregates(
       query, NULL, rasqal_query_get_projection(query), query->modifier);
-    if(ae) {
-      failed = ae->counter != expected ||
-               raptor_sequence_size(ae->agg_exprs) != expected ||
-               raptor_sequence_size(ae->agg_vars_seq) != expected;
-      rasqal_free_algebra_aggregate(ae);
-    }
-  }
-  if(failed)
-    fprintf(stderr, "Expected %d aggregate slots for %s\n", expected, text);
+  if(ae) {
+    int indexed = 0;
+    int expressions = raptor_sequence_size(ae->agg_exprs);
+    int variables = raptor_sequence_size(ae->agg_vars_seq);
+
+    rasqal_map_visit(ae->agg_vars, count_aggregate_index_entry, &indexed);
+    failed = ae->counter != expected || expressions != expected ||
+             variables != expected || indexed != expected_indexed;
+    if(failed)
+      fprintf(stderr, "Expected %d aggregate slots and %d index entries, "
+              "got %d slots, %d expressions, %d variables and %d index entries "
+              "for %s\n", expected, expected_indexed, ae->counter,
+              expressions, variables, indexed, text);
+    rasqal_free_algebra_aggregate(ae);
+  } else
+    fprintf(stderr, "Could not prepare aggregates for %s\n", text);
   rasqal_free_query(query);
   return failed;
 }
@@ -3174,20 +3211,32 @@ main(int argc, char *argv[]) {
 
   failures += check_aggregate_count(world,
     "SELECT (SUM(?x + 1) AS ?a) (SUM(?x + 1) AS ?b) WHERE { ?x ?p ?y } "
-    "HAVING (SUM(?x + 1) > 0) ORDER BY DESC(SUM(?x + 1))", 1);
+    "HAVING (SUM(?x + 1) > 0) ORDER BY DESC(SUM(?x + 1))", 1, 1);
   failures += check_aggregate_count(world,
     "SELECT ?y WHERE { ?x ?p ?y } GROUP BY ?y "
-    "ORDER BY ASC(COUNT(?x)) DESC(COUNT(DISTINCT ?x))", 2);
+    "ORDER BY ASC(COUNT(?x)) DESC(COUNT(DISTINCT ?x))", 2, 2);
   failures += check_aggregate_count(world,
     "SELECT (COUNT(?x) AS ?a) (COUNT(DISTINCT ?x) AS ?b) "
     "(COUNT(?y) AS ?c) (COUNT(1) AS ?d) WHERE { ?x ?p ?y } "
-    "HAVING (COUNT(DISTINCT ?x) > 0)", 4);
+    "HAVING (COUNT(DISTINCT ?x) > 0)", 4, 4);
   failures += check_aggregate_count(world,
     "SELECT (SUM(?x + RAND()) AS ?a) (SUM(?x + RAND()) AS ?b) "
-    "WHERE { ?s ?p ?x }", 2);
+    "WHERE { ?s ?p ?x } HAVING (SUM(?x + RAND()) > 0)", 3, 0);
+  failures += check_aggregate_count(world,
+    "SELECT (GROUP_CONCAT(STR(BNODE())) AS ?a) "
+    "(GROUP_CONCAT(STR(BNODE())) AS ?b) WHERE { ?s ?p ?x } "
+    "HAVING (STRLEN(GROUP_CONCAT(STR(BNODE()))) > 0)", 3, 0);
+  failures += check_aggregate_count(world,
+    "SELECT (COUNT(<urn:extension>(?x)) AS ?a) WHERE { ?s ?p ?x } "
+    "HAVING (COUNT(<urn:extension>(?x)) > 0)", 2, 0);
+  failures += check_aggregate_count(world,
+    "SELECT (COUNT(EXISTS { ?s ?p ?x }) AS ?a) "
+    "(COUNT(NOT EXISTS { ?s ?p ?x }) AS ?b) WHERE { ?s ?p ?x } "
+    "HAVING (COUNT(EXISTS { ?s ?p ?x }) > 0 && "
+    "COUNT(NOT EXISTS { ?s ?p ?x }) > 0)", 4, 0);
   failures += check_aggregate_count(world,
     "SELECT (GROUP_CONCAT(?x) AS ?a) (GROUP_CONCAT(?x) AS ?b) "
-    "(GROUP_CONCAT(?x; SEPARATOR=',') AS ?c) WHERE { ?s ?p ?x }", 2);
+    "(GROUP_CONCAT(?x; SEPARATOR=',') AS ?c) WHERE { ?s ?p ?x }", 2, 2);
   
   uri_string = raptor_uri_filename_to_uri_string("");
   if(!uri_string)
