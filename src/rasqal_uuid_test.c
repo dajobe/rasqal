@@ -31,6 +31,9 @@
 
 #include <stdio.h>
 #include <string.h>
+#ifdef HAVE_STDLIB_H
+#include <stdlib.h>
+#endif
 
 #include "rasqal.h"
 #include "rasqal_internal.h"
@@ -80,6 +83,26 @@ main(int argc, char *argv[])
 #define EXECUTIONS 2
 #define MAX_UUIDS (ROWS * COLUMNS * EXECUTIONS)
 
+/* Any fixed value for the randSeed feature */
+#define RAND_SEED 12345
+
+/* Number of queries, each prepared separately, in the duplicate check.
+ *
+ * Seeding a generator for each query limits the first UUID of a query to
+ * as many values as there are seeds, S, and N queries are then expected
+ * to give about N^2 / 2S duplicates. With the fixed randSeed used here,
+ * S is 1 and the second query already repeats the first. For any other
+ * weak source, 20000 queries give 2 * 10^8 pairs, so about three or more
+ * duplicates are expected for S up to 2^26. They would give only 0.05
+ * for 32-bit seeds that differ for each query, which is why the seed is
+ * fixed. With 122 random bits the expected number is 4 * 10^-29.
+ */
+#define DUPLICATE_QUERIES 20000
+
+/* Number of RAND() values in a row of the RAND() queries */
+#define RAND_COLUMNS 2
+#define MAX_RANDS (ROWS * RAND_COLUMNS)
+
 typedef struct {
   char uuids[MAX_UUIDS][UUID_LEN + 1];
   int count;
@@ -95,6 +118,12 @@ typedef struct {
   char digits[ROWS * 2];
   int count;
 } row_order;
+
+/* The ?a and ?b RAND() values of each row in result order */
+typedef struct {
+  double values[MAX_RANDS];
+  int count;
+} rand_values;
 
 /* Handle the current row; returns NULL or a description of the failure */
 typedef const char* (*row_handler)(rasqal_query_results* results,
@@ -138,6 +167,17 @@ static const char* const order_queries[] = {
   "SELECT ?x ?y WHERE { " ROWS_PATTERN "} ORDER BY MD5(STRUUID())",
   NULL
 };
+
+static const char* const rand_query =
+  "SELECT (RAND() AS ?a) (RAND() AS ?b) WHERE { " ROWS_PATTERN "}";
+
+/* The same with UUIDs made for each row before its RAND() values */
+static const char* const rand_uuid_query =
+  "SELECT (RAND() AS ?a) (RAND() AS ?b) WHERE { " ROWS_PATTERN
+  "BIND(UUID() AS ?u) BIND(STRUUID() AS ?v) }";
+
+static const char* const duplicate_query =
+  "SELECT ?u WHERE { BIND(STRUUID() AS ?u) }";
 
 
 static int
@@ -276,6 +316,47 @@ record_order_row(rasqal_query_results* results, void* user_data)
 }
 
 
+/* Record the RAND() values of this row */
+static const char*
+record_rand_row(rasqal_query_results* results, void* user_data)
+{
+  rand_values* rands = (rand_values*)user_data;
+  int i;
+
+  for(i = 0; i < RAND_COLUMNS; i++) {
+    rasqal_literal* l = rasqal_query_results_get_binding_value(results, i);
+    int error = 0;
+
+    if(!l)
+      return "unbound value";
+    if(rands->count >= MAX_RANDS)
+      return "too many rows";
+    rands->values[rands->count++] = rasqal_literal_as_double(l, &error);
+    if(error)
+      return "value that is not a number";
+  }
+
+  return NULL;
+}
+
+
+/* Copy the string value of a row into a buffer of UUID_LEN + 1 chars */
+static const char*
+copy_uuid_row(rasqal_query_results* results, void* user_data)
+{
+  rasqal_literal* l = rasqal_query_results_get_binding_value(results, 0);
+  const unsigned char* str = l ? rasqal_literal_as_string(l) : NULL;
+
+  if(!str)
+    return "unbound value";
+  if(strlen(RASQAL_GOOD_CAST(const char*, str)) != UUID_LEN)
+    return "malformed UUID";
+
+  memcpy(user_data, str, UUID_LEN + 1);
+  return NULL;
+}
+
+
 /* Every bit except the version and variant must be seen as both 0 and 1 */
 static int
 check_random_bits(uuid_set* set)
@@ -337,19 +418,57 @@ execute_query(rasqal_query* query, row_handler handler, void* user_data)
 }
 
 
+/* Prepare a query, first setting the randSeed feature if seed is not 0 */
 static rasqal_query*
-new_prepared_query(rasqal_world* world, const char* query_string)
+new_seeded_query(rasqal_world* world, const char* query_string, int seed)
 {
   rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
 
-  if(query && rasqal_query_prepare(query,
-                                   RASQAL_GOOD_CAST(const unsigned char*, query_string),
-                                   NULL)) {
+  if(!query)
+    return NULL;
+
+  if((seed && rasqal_query_set_feature(query, RASQAL_FEATURE_RAND_SEED,
+                                       seed)) ||
+     rasqal_query_prepare(query,
+                          RASQAL_GOOD_CAST(const unsigned char*, query_string),
+                          NULL)) {
     rasqal_free_query(query);
     query = NULL;
   }
 
   return query;
+}
+
+
+static rasqal_query*
+new_prepared_query(rasqal_world* world, const char* query_string)
+{
+  return new_seeded_query(world, query_string, 0);
+}
+
+
+/* Prepare and execute a new query with the given seed; returns non-0
+ * unless it gives the expected number of rows
+ */
+static int
+run_seeded_query(rasqal_world* world, const char* query_string, int seed,
+                 int expected_rows, row_handler handler, void* user_data)
+{
+  rasqal_query* query = new_seeded_query(world, query_string, seed);
+  int rows;
+
+  if(!query)
+    return 1;
+
+  rows = execute_query(query, handler, user_data);
+  rasqal_free_query(query);
+
+  if(rows == expected_rows)
+    return 0;
+
+  if(rows >= 0)
+    fprintf(stderr, "returned %d rows, expected %d\n", rows, expected_rows);
+  return 1;
 }
 
 
@@ -453,6 +572,124 @@ test_order(rasqal_world* world, const char* query_string)
 }
 
 
+/* Two queries with the same randSeed must not share any UUIDs */
+static int
+test_seeded_values(rasqal_world* world, const char* query_string)
+{
+  uuid_set* set;
+  int failed = 0;
+  int i;
+
+  set = RASQAL_CALLOC(uuid_set*, 1, sizeof(*set));
+  if(!set)
+    return 1;
+
+  /* The set has space for EXECUTIONS results and rejects repeats */
+  for(i = 0; i < EXECUTIONS && !failed; i++)
+    failed = run_seeded_query(world, query_string, RAND_SEED, ROWS,
+                              check_values_row, set);
+
+  RASQAL_FREE(uuid_set*, set);
+  return failed;
+}
+
+
+/* The randSeed fixes the RAND() values, whether or not UUIDs are made */
+static int
+test_seeded_rand(rasqal_world* world)
+{
+  rand_values* first;
+  rand_values* other;
+  int failed = 1;
+
+  first = RASQAL_CALLOC(rand_values*, 2, sizeof(*first));
+  if(!first)
+    return 1;
+  other = first + 1;
+
+  if(run_seeded_query(world, rand_query, RAND_SEED, ROWS,
+                      record_rand_row, first) ||
+     run_seeded_query(world, rand_query, RAND_SEED, ROWS,
+                      record_rand_row, other))
+    goto tidy;
+  if(memcmp(first, other, sizeof(*first))) {
+    fprintf(stderr, "RAND() values differ for the same randSeed\n");
+    goto tidy;
+  }
+
+  other->count = 0;
+  if(run_seeded_query(world, rand_uuid_query, RAND_SEED, ROWS,
+                      record_rand_row, other))
+    goto tidy;
+  if(memcmp(first, other, sizeof(*first))) {
+    fprintf(stderr, "RAND() values are changed by making UUIDs\n");
+    goto tidy;
+  }
+
+  /* Check that the values do depend on the seed */
+  other->count = 0;
+  if(run_seeded_query(world, rand_query, RAND_SEED + 1, ROWS,
+                      record_rand_row, other))
+    goto tidy;
+  if(!memcmp(first, other, sizeof(*first))) {
+    fprintf(stderr, "RAND() values are the same for another randSeed\n");
+    goto tidy;
+  }
+
+  failed = 0;
+
+  tidy:
+  RASQAL_FREE(rand_values*, first);
+  return failed;
+}
+
+
+static int
+compare_uuids(const void* a, const void* b)
+{
+  return memcmp(a, b, UUID_LEN + 1);
+}
+
+
+/* Many queries with the same randSeed must not give a UUID twice */
+static int
+test_duplicates(rasqal_world* world)
+{
+  const size_t size = UUID_LEN + 1;
+  char* uuids;
+  int duplicates = 0;
+  int failed = 1;
+  int i;
+
+  uuids = RASQAL_CALLOC(char*, DUPLICATE_QUERIES, size);
+  if(!uuids)
+    return 1;
+
+  for(i = 0; i < DUPLICATE_QUERIES; i++) {
+    if(run_seeded_query(world, duplicate_query, RAND_SEED, 1, copy_uuid_row,
+                        uuids + RASQAL_GOOD_CAST(size_t, i) * size))
+      goto tidy;
+  }
+
+  qsort(uuids, DUPLICATE_QUERIES, size, compare_uuids);
+  for(i = 1; i < DUPLICATE_QUERIES; i++) {
+    const char* uuid = uuids + RASQAL_GOOD_CAST(size_t, i) * size;
+
+    if(!compare_uuids(uuid - size, uuid))
+      duplicates++;
+  }
+
+  failed = (duplicates > 0);
+  if(failed)
+    fprintf(stderr, "%d duplicate UUIDs from %d queries\n", duplicates,
+            DUPLICATE_QUERIES);
+
+  tidy:
+  RASQAL_FREE(char*, uuids);
+  return failed;
+}
+
+
 int
 main(int argc, char *argv[])
 {
@@ -474,6 +711,22 @@ main(int argc, char *argv[])
       fprintf(stderr, "%s: FAILED query %s\n", program, value_queries[i]);
       failures++;
     }
+
+    if(test_seeded_values(world, value_queries[i])) {
+      fprintf(stderr, "%s: FAILED with a fixed randSeed, query %s\n",
+              program, value_queries[i]);
+      failures++;
+    }
+  }
+
+  if(test_seeded_rand(world)) {
+    fprintf(stderr, "%s: FAILED RAND() with a fixed randSeed\n", program);
+    failures++;
+  }
+
+  if(test_duplicates(world)) {
+    fprintf(stderr, "%s: FAILED duplicate check\n", program);
+    failures++;
   }
 
   for(i = 0; filter_queries[i]; i++) {

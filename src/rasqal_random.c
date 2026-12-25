@@ -38,6 +38,21 @@
 #ifdef HAVE_UNISTD_H
 #include <unistd.h>
 #endif
+#ifdef HAVE_ERRNO_H
+#include <errno.h>
+#endif
+#ifdef HAVE_FCNTL_H
+#include <fcntl.h>
+#endif
+#ifdef HAVE_SYS_RANDOM_H
+#include <sys/random.h>
+#endif
+#ifdef WIN32
+#include <bcrypt.h>
+#ifdef _MSC_VER
+#pragma comment(lib, "bcrypt.lib")
+#endif
+#endif
 #ifdef RANDOM_ALGO_GMP_RAND
 #ifdef HAVE_GMP_H
 #include <gmp.h>
@@ -51,6 +66,31 @@
 
 #include "rasqal.h"
 #include "rasqal_internal.h"
+
+
+/* Choose the operating system entropy sources that can be used.
+ *
+ * When there are several, a source that fails when called, such as
+ * getrandom() on a kernel older than the C library, is followed by the
+ * next one. arc4random_buf() cannot report a failure and may abort the
+ * process instead, so it is used only without the sources before it.
+ */
+#ifdef WIN32
+#define RASQAL_ENTROPY_BCRYPT 1
+#else
+#if defined(HAVE_GETRANDOM) && defined(HAVE_SYS_RANDOM_H)
+#define RASQAL_ENTROPY_GETRANDOM 1
+#endif
+#ifdef HAVE_GETENTROPY
+#define RASQAL_ENTROPY_GETENTROPY 1
+#endif
+#if defined(HAVE_ARC4RANDOM_BUF) && !defined(RASQAL_ENTROPY_GETRANDOM) && !defined(RASQAL_ENTROPY_GETENTROPY)
+#define RASQAL_ENTROPY_ARC4RANDOM 1
+#endif
+#if defined(HAVE_FCNTL_H) && defined(HAVE_UNISTD_H) && !defined(RASQAL_ENTROPY_ARC4RANDOM)
+#define RASQAL_ENTROPY_URANDOM 1
+#endif
+#endif
 
 
 #ifndef STANDALONE
@@ -93,6 +133,150 @@ rasqal_random_get_system_seed(rasqal_world *world)
 
   /* Good as long as sizeof(unsigned int) >= sizeof(uint32_t) */
   return RASQAL_GOOD_CAST(unsigned int, c);
+}
+
+
+#ifdef RASQAL_ENTROPY_GETRANDOM
+/* Fill a buffer using getrandom(); returns non-0 on failure */
+static int
+rasqal_random_read_getrandom(unsigned char* buffer, size_t len)
+{
+  while(len > 0) {
+    ssize_t n = getrandom(buffer, len, 0);
+
+    if(n < 0 && errno == EINTR)
+      continue;
+    if(n <= 0)
+      return 1;
+
+    buffer += n;
+    len -= RASQAL_GOOD_CAST(size_t, n);
+  }
+
+  return 0;
+}
+#endif
+
+
+#ifdef RASQAL_ENTROPY_GETENTROPY
+/* The most that one getentropy() call can return */
+#define RASQAL_GETENTROPY_MAX 256
+
+/* Fill a buffer using getentropy(); returns non-0 on failure */
+static int
+rasqal_random_read_getentropy(unsigned char* buffer, size_t len)
+{
+  while(len > 0) {
+    size_t n = (len > RASQAL_GETENTROPY_MAX) ? RASQAL_GETENTROPY_MAX : len;
+
+    if(getentropy(buffer, n))
+      return 1;
+
+    buffer += n;
+    len -= n;
+  }
+
+  return 0;
+}
+#endif
+
+
+#ifdef RASQAL_ENTROPY_URANDOM
+/* Fill a buffer from /dev/urandom; returns non-0 on failure */
+static int
+rasqal_random_read_urandom(unsigned char* buffer, size_t len)
+{
+  int flags = O_RDONLY;
+  int fd;
+
+#ifdef O_CLOEXEC
+  flags |= O_CLOEXEC;
+#endif
+
+  do {
+    fd = open("/dev/urandom", flags);
+  } while(fd < 0 && errno == EINTR);
+  if(fd < 0)
+    return 1;
+
+  while(len > 0) {
+    ssize_t n = read(fd, buffer, len);
+
+    if(n < 0 && errno == EINTR)
+      continue;
+    if(n <= 0)
+      break;
+
+    buffer += n;
+    len -= RASQAL_GOOD_CAST(size_t, n);
+  }
+
+  close(fd);
+  return (len > 0);
+}
+#endif
+
+
+#ifdef RASQAL_RANDOM_FAIL_TEST
+/* Non-0 to make rasqal_random_get_system_bytes() fail */
+int rasqal_random_fail_test_enabled = 0;
+/* Number of calls that were made to fail */
+int rasqal_random_fail_test_count = 0;
+#endif
+
+
+/*
+ * rasqal_random_get_system_bytes:
+ * @buffer: buffer to fill
+ * @len: number of bytes to write to @buffer
+ *
+ * INTERNAL - Fill a buffer with random bytes from the operating system
+ *
+ * The bytes do not depend on any #rasqal_random or its seed. There is
+ * deliberately no fallback to a seeded generator: on failure the buffer
+ * content must not be used.
+ *
+ * Return value: non-0 on failure
+ */
+int
+rasqal_random_get_system_bytes(unsigned char* buffer, size_t len)
+{
+#ifdef RASQAL_RANDOM_FAIL_TEST
+  if(rasqal_random_fail_test_enabled) {
+    rasqal_random_fail_test_count++;
+    return 1;
+  }
+#endif
+
+#ifdef RASQAL_ENTROPY_BCRYPT
+  /* This returns an NTSTATUS, which is negative on failure */
+  if(BCryptGenRandom(NULL, buffer, RASQAL_GOOD_CAST(ULONG, len),
+                     BCRYPT_USE_SYSTEM_PREFERRED_RNG) >= 0)
+    return 0;
+#endif
+
+#ifdef RASQAL_ENTROPY_GETRANDOM
+  if(!rasqal_random_read_getrandom(buffer, len))
+    return 0;
+#endif
+
+#ifdef RASQAL_ENTROPY_GETENTROPY
+  if(!rasqal_random_read_getentropy(buffer, len))
+    return 0;
+#endif
+
+#ifdef RASQAL_ENTROPY_ARC4RANDOM
+  arc4random_buf(buffer, len);
+  return 0;
+#else
+
+#ifdef RASQAL_ENTROPY_URANDOM
+  if(!rasqal_random_read_urandom(buffer, len))
+    return 0;
+#endif
+
+  return 1;
+#endif
 }
 
 

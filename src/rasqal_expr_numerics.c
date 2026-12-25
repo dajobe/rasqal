@@ -375,37 +375,31 @@ typedef unsigned char rasqal_uuid_t[RASQAL_UUID_LEN];
 
 /*
  * rasqal_uuid_generate:
- * @eval_context: evaluation context
  * @uuid: uuid object to fill in
  *
- * INTERNAL - Generate a random (version 4) UUID based on rasqal random
+ * INTERNAL - Generate a random (version 4) UUID from operating system entropy
+ *
+ * This does not use the evaluation context random object since that is
+ * seeded with only 32 bits, or by the user, which would repeat UUIDs.
  *
  * Byte offset
  *  0 1 2 3  4 5  6 7  8 9 101112131415
  * xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx   Hex string
  *
  * where x is any hexadecimal digit and y is one of 8, 9, a, or b.
+ *
+ * Return value: non-0 on failure, when @uuid must not be used
  */
-static void
-rasqal_uuid_generate(rasqal_evaluation_context *eval_context,
-                     rasqal_uuid_t uuid)
+static int
+rasqal_uuid_generate(rasqal_uuid_t uuid)
 {
-  int i;
-
-  for(i = 0; i < RASQAL_UUID_LEN; i++) {
-    unsigned int r;
-
-    /* Use bits 7 to 14, which are random for any RAND_MAX. When it is
-     * 0x7fff they are the top 8 of 15 bits; when it is 0x7fffffff they
-     * are in the middle of 31 bits and the higher bits are not used.
-     * The lowest 7 bits are avoided as some generators make them weak.
-     */
-    r = RASQAL_GOOD_CAST(unsigned int, rasqal_random_irand(eval_context->random));
-    uuid[i] = RASQAL_GOOD_CAST(unsigned char, (r >> 7) & 0xFF);
-  }
+  if(rasqal_random_get_system_bytes(uuid, RASQAL_UUID_LEN))
+    return 1;
 
   uuid[6] = (uuid[6] & 0x0F) | 0x40;
   uuid[8] = (uuid[8] & 0x3F) | 0x80;
+
+  return 0;
 }
 #endif
 
@@ -468,7 +462,8 @@ rasqal_expression_evaluate_uuid(rasqal_expression *e,
   }
 #endif
 #ifdef RASQAL_UUID_INTERNAL
-  rasqal_uuid_generate(eval_context, data);
+  if(rasqal_uuid_generate(data))
+    return NULL;
 #endif
 
   if(want_uri)

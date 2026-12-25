@@ -2432,6 +2432,12 @@ void rasqal_free_random(rasqal_random *random_object);
 int rasqal_random_seed(rasqal_random *random_object, unsigned int seed);
 int rasqal_random_irand(rasqal_random *random_object);
 double rasqal_random_drand(rasqal_random *random_object);
+int rasqal_random_get_system_bytes(unsigned char* buffer, size_t len);
+#ifdef RASQAL_RANDOM_FAIL_TEST
+/* Only for rasqal_uuid_fail_test */
+extern int rasqal_random_fail_test_enabled;
+extern int rasqal_random_fail_test_count;
+#endif
 
 int* rasqal_variables_table_get_order(rasqal_variables_table* vt);
 

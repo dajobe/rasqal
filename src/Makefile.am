@@ -59,6 +59,7 @@ rasqal_literal_test$(EXEEXT) \
 rasqal_regex_test$(EXEEXT) \
 rasqal_random_test$(EXEEXT) \
 rasqal_uuid_test$(EXEEXT) \
+rasqal_uuid_fail_test$(EXEEXT) \
 rasqal_xsd_datatypes_test$(EXEEXT) \
 rasqal_query_results_test$(EXEEXT) \
 rasqal_query_results_compare_test$(EXEEXT) \
@@ -376,6 +377,13 @@ rasqal_random_test_LDADD = librasqal.la
 
 rasqal_uuid_test_SOURCES = rasqal_uuid_test.c
 rasqal_uuid_test_LDADD = librasqal.la
+
+# Uses its own copies of the UUID code and the entropy source, built so
+# that the source can be made to fail.
+rasqal_uuid_fail_test_SOURCES = rasqal_uuid_fail_test.c \
+rasqal_expr_numerics.c rasqal_random.c
+rasqal_uuid_fail_test_CPPFLAGS = -DRASQAL_RANDOM_FAIL_TEST
+rasqal_uuid_fail_test_LDADD = librasqal.la
 
 rasqal_xsd_datatypes_test_SOURCES = rasqal_xsd_datatypes.c
 rasqal_xsd_datatypes_test_CPPFLAGS = -DSTANDALONE

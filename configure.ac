@@ -333,7 +333,7 @@ PKGCONFIG_LIBS=
 PKGCONFIG_CFLAGS=
 
 dnl Checks for header files.
-AC_CHECK_HEADERS(errno.h float.h getopt.h limits.h math.h regex.h stddef.h stdint.h stdio.h stdlib.h string.h strings.h sys/stath.h sys/time.h sys/types.h time.h unistd.h)
+AC_CHECK_HEADERS(errno.h fcntl.h float.h getopt.h limits.h math.h regex.h stddef.h stdint.h stdio.h stdlib.h string.h strings.h sys/random.h sys/stath.h sys/time.h sys/types.h time.h unistd.h)
 
 # for src/rasqal.h.in to include correct header(s)
 if test "$ac_cv_header_sys_time_h" = "yes"; then
@@ -430,6 +430,8 @@ AC_SUBST(RASQAL_VERSION_DECIMAL)
 dnl Checks for library functions.
 AC_CHECK_FUNCS(getopt getopt_long stricmp strcasecmp initstate_r initstate random_r random rand_r rand srand gettimeofday)
 AC_CHECK_FUNCS([gmtime_r timegm])
+dnl Operating system entropy sources, used for UUIDs
+AC_CHECK_FUNCS([getrandom getentropy arc4random_buf])
 
 AM_CONDITIONAL(STRCASECMP, test $ac_cv_func_stricmp = no -a $ac_cv_func_strcasecmp = no)
 AM_CONDITIONAL(GETOPT, test $ac_cv_func_getopt = no -a $ac_cv_func_getopt_long = no)
