@@ -45,6 +45,9 @@
 #define DEFAULT_FORMAT "application/sparql-results+xml"
 #define DEFAULT_FORMAT_LEN 30
 
+/* Some public endpoints refuse requests that have no User-Agent */
+#define DEFAULT_USER_AGENT "rasqal/" RASQAL_VERSION_STRING
+
 
 struct rasqal_service_s
 {
@@ -202,6 +205,10 @@ rasqal_free_service(rasqal_service* svc)
  * @www: WWW object (or NULL)
  *
  * Set the WWW object to use when executing the service
+ *
+ * The service takes ownership of @www.  A WWW object set here is used
+ * with its own User-Agent, if any.  Otherwise the service creates one
+ * that sends a User-Agent of "rasqal/" followed by the library version.
  * 
  * Return value: non 0 on failure
  **/
@@ -276,25 +283,98 @@ rasqal_service_content_type_handler(raptor_www* www, void* userdata,
   rasqal_service* svc = (rasqal_service*)userdata;
   size_t len;
   
-  if(svc->content_type)
-    RASQAL_FREE(char*, svc->content_type);
-
-  len = strlen(content_type);
-  svc->content_type = RASQAL_MALLOC(char*, len + 1);
-
   if(svc->content_type) {
-    char* p;
-
-    memcpy(svc->content_type, content_type, len + 1);
-
-    for(p = svc->content_type; *p; p++) {
-      if(*p == ';' || *p == ' ') {
-        *p = '\0';
-        break;
-      }
-    }
+    RASQAL_FREE(char*, svc->content_type);
+    svc->content_type = NULL;
   }
 
+  /* Remove parameters and any whitespace around the media type */
+  content_type += strspn(content_type, " \t");
+  len = strcspn(content_type, "; \t");
+  if(!len)
+    return;
+
+  svc->content_type = RASQAL_MALLOC(char*, len + 1);
+  if(svc->content_type) {
+    memcpy(svc->content_type, content_type, len);
+    svc->content_type[len] = '\0';
+  }
+}
+
+
+/* Content types of SPARQL XML results and of XML in general */
+static const char* const rasqal_service_xml_content_types[] = {
+  DEFAULT_FORMAT,
+  "application/xml",
+  "text/xml",
+  NULL
+};
+
+
+/* Content types of RDF graphs */
+static const char* const rasqal_service_rdf_content_types[] = {
+  "application/rdf+xml",
+  "text/rdf",
+  "text/turtle",
+  "application/x-turtle",
+  "application/turtle",
+  "text/n3",
+  "text/rdf+n3",
+  "application/rdf+n3",
+  "application/n-triples",
+  "application/n-quads",
+  "text/x-nquads",
+  "application/trig",
+  "application/x-trig",
+  "application/ld+json",
+  "application/rdf+json",
+  NULL
+};
+
+
+static int
+rasqal_service_has_content_type(rasqal_service* svc,
+                                const char* const* content_types)
+{
+  int i;
+
+  for(i = 0; content_types[i]; i++) {
+    if(!rasqal_strcasecmp(svc->content_type, content_types[i]))
+      return 1;
+  }
+
+  return 0;
+}
+
+
+/* Log the single error for a response that could not be read as SPARQL
+ * XML results.
+ *
+ * The declared content type is only used here, once reading has failed,
+ * since it may be missing or be left over from a redirect.
+ */
+static void
+rasqal_service_log_decode_error(rasqal_service* svc)
+{
+  const char* uri_string;
+
+  uri_string = RASQAL_GOOD_CAST(const char*,
+                                raptor_uri_as_string(svc->service_uri));
+
+  if(!svc->content_type ||
+     rasqal_service_has_content_type(svc, rasqal_service_xml_content_types))
+    rasqal_log_error_simple(svc->world, RAPTOR_LOG_LEVEL_ERROR, NULL,
+                            "Failed to decode SPARQL XML results returned from service <%s>",
+                            uri_string);
+  else if(rasqal_service_has_content_type(svc,
+                                          rasqal_service_rdf_content_types))
+    rasqal_log_error_simple(svc->world, RAPTOR_LOG_LEVEL_ERROR, NULL,
+                            "Service <%s> returned content type %s, not SPARQL XML results; an RDF graph was returned, as for a CONSTRUCT or DESCRIBE query",
+                            uri_string, svc->content_type);
+  else
+    rasqal_log_error_simple(svc->world, RAPTOR_LOG_LEVEL_ERROR, NULL,
+                            "Service <%s> returned content type %s, not SPARQL XML results",
+                            uri_string, svc->content_type);
 }
 
 
@@ -303,6 +383,9 @@ rasqal_service_content_type_handler(raptor_www* www, void* userdata,
  * @svc: rasqal service
  *
  * INTERNAL - Execute a rasqal sparql protocol service to a rowsurce
+ *
+ * The response is always read as SPARQL XML results.  It is a failure if
+ * the start of it, up to the first row, cannot be read as that.
  *
  * Return value: query results or NULL on failure
  */
@@ -328,6 +411,13 @@ rasqal_service_execute_as_rowsource(rasqal_service* svc,
                               "Failed to create WWW");
       goto error;
     }
+
+#if RASQAL_RAPTOR_VERSION < 20016
+    raptor_www_set_user_agent(svc->www, DEFAULT_USER_AGENT);
+#else
+    raptor_www_set_user_agent2(svc->www, DEFAULT_USER_AGENT,
+                               sizeof(DEFAULT_USER_AGENT) - 1);
+#endif
   }
     
   svc->started = 0;
@@ -481,11 +571,14 @@ rasqal_service_execute_as_rowsource(rasqal_service* svc,
                                                                 read_base_uri,
                                                                 /* flags */ 1);
   read_iostr = NULL;
-  if(!rowsource) {
-    rasqal_log_error_simple(svc->world, RAPTOR_LOG_LEVEL_ERROR, NULL,
-                            "Failed to decode %s query results data returned from %s",
-                            svc->content_type,
-                            raptor_uri_as_string(read_base_uri));
+
+  /* Start reading now, while the content type is known */
+  if(!rowsource || rasqal_rowsource_ensure_variables(rowsource)) {
+    rasqal_service_log_decode_error(svc);
+    if(rowsource) {
+      rasqal_free_rowsource(rowsource);
+      rowsource = NULL;
+    }
     goto error;
   }
 
@@ -528,6 +621,10 @@ rasqal_service_execute_as_rowsource(rasqal_service* svc,
  *
  * Execute a rasqal sparql protocol service
  *
+ * Only variable binding results in SPARQL XML format can be read.  Any
+ * other response, such as an RDF graph returned for a CONSTRUCT or
+ * DESCRIBE query, is a failure.
+ *
  * Return value: query results or NULL on failure
  */
 rasqal_query_results*
@@ -536,6 +633,7 @@ rasqal_service_execute(rasqal_service* svc)
   rasqal_query_results* results = NULL;
   rasqal_variables_table* vars_table;
   rasqal_rowsource* rowsource = NULL;
+  int rc = 1;
 
   results = rasqal_new_query_results2(svc->world, NULL, 
                                       RASQAL_QUERY_RESULTS_BINDINGS);
@@ -552,17 +650,36 @@ rasqal_service_execute(rasqal_service* svc)
   if(!rowsource)
     goto error;
 
-  while(1) {
+  /* The sequence is needed even when there are no rows */
+  rc = rasqal_query_results_ensure_row_sequence(results);
+  while(!rc) {
     rasqal_row* row = rasqal_rowsource_read_row(rowsource);
     if(!row)
       break;
-    rasqal_query_results_add_row(results, row);
+    rc = rasqal_query_results_add_row(results, row);
   }
+
+  if(rowsource->failed)
+    rc = 1;
+
+  /* Adding rows leaves the results positioned at the end */
+  if(!rc)
+    rc = rasqal_query_results_rewind(results);
+
+  if(rc)
+    rasqal_log_error_simple(svc->world, RAPTOR_LOG_LEVEL_ERROR, NULL,
+                            "Failed to read query results returned from service <%s>",
+                            raptor_uri_as_string(svc->service_uri));
 
 
   error:
   if(rowsource)
     rasqal_free_rowsource(rowsource);
+
+  if(rc && results) {
+    rasqal_free_query_results(results);
+    results = NULL;
+  }
 
   return results;
 }

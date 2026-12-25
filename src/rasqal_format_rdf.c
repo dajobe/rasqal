@@ -495,6 +495,9 @@ rasqal_rowsource_rdf_process(rasqal_rowsource_rdf_context* con)
   if(con->parsed)
     return 0;
 
+  /* The input can only be read once, even if that fails */
+  con->parsed = 1;
+
   formatter_context = (rasqal_query_results_format_rdf*)con->formatter->context;
   
   con->ds = rasqal_new_dataset(con->world);
@@ -502,6 +505,7 @@ rasqal_rowsource_rdf_process(rasqal_rowsource_rdf_context* con)
   if(rasqal_dataset_load_graph_iostream(con->ds,
                                         formatter_context->read_format_name,
                                         con->iostr, con->base_uri)) {
+    con->failed = 1;
     return 1;
   }
 
@@ -711,13 +715,16 @@ rasqal_rowsource_rdf_process(rasqal_rowsource_rdf_context* con)
   rasqal_free_literal(binding_uri_literal); binding_uri_literal = NULL;
   
 
-  if(!raptor_sequence_size(con->results_sequence))
+  if(!raptor_sequence_size(con->results_sequence)) {
+    /* A result set with no variables may be a boolean one */
+    if(con->rowsource->size > 0)
+      con->rowsource->flags |= RASQAL_ROWSOURCE_FLAGS_EMPTY_RESULT;
+
     /* Empty result set with variables defined; so remove vars */
     rasqal_rowsource_remove_all_variables(con->rowsource);
+  }
 
   /* sort sequence of rows by ?index or original order */
-
-  con->parsed = 1;
 
   return 0;
 }
@@ -747,6 +754,8 @@ rasqal_rowsource_rdf_read_row(rasqal_rowsource* rowsource,
   con = (rasqal_rowsource_rdf_context*)user_data;
 
   rasqal_rowsource_rdf_process(con);
+  if(con->failed)
+    rowsource->failed = 1;
   
   if(!con->failed && raptor_sequence_size(con->results_sequence) > 0) {
     RASQAL_DEBUG1("getting row from stored sequence\n");

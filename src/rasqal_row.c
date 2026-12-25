@@ -826,6 +826,24 @@ rasqal_row_set_weak_rowsource(rasqal_row* row, rasqal_rowsource* rowsource)
   row->flags |= RASQAL_ROW_FLAG_WEAK_ROWSOURCE;
 }
 
+/* Turn a row's reference to its rowsource into a weak one
+ *
+ * For a row held by its own rowsource until it is read.  An unread row
+ * with a full reference would prevent the rowsource from being freed.
+ * Use rasqal_row_set_rowsource() before returning the row.
+ */
+void
+rasqal_row_weaken_rowsource(rasqal_row* row)
+{
+  rasqal_rowsource* rowsource = row->rowsource;
+
+  if(!rowsource || (row->flags & RASQAL_ROW_FLAG_WEAK_ROWSOURCE))
+    return;
+
+  rasqal_row_set_weak_rowsource(row, rowsource);
+  rasqal_free_rowsource(rowsource);
+}
+
 rasqal_variable*
 rasqal_row_get_variable_by_offset(rasqal_row* row, int offset)
 {

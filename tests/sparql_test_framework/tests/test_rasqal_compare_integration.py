@@ -108,6 +108,81 @@ class TestSyntaxWarnings(CommandLineTest):
 class TestRoqetResults(CommandLineTest):
     tool_name = "roqet"
 
+    def read_results(self, format_name, content):
+        with tempfile.NamedTemporaryFile() as results:
+            results.write(content.encode("ascii"))
+            results.flush()
+            return subprocess.run(
+                [self.tool, "-q", "-R", format_name, "-r", "tsv", "-t", results.name],
+                capture_output=True,
+                text=True,
+                env=dict(os.environ, RASQAL_DEBUG_LEVEL="0"),
+            )
+
+    def test_rdf_results_syntax(self):
+        rs = "http://www.w3.org/2001/sw/DataAccess/tests/result-set#"
+        turtle = f'@prefix rs: <{rs}> .\n[] a rs:ResultSet ; rs:resultVariable "v" '
+        rdfxml = (
+            '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"'
+            f' xmlns:rs="{rs}"><rs:ResultSet>'
+            "<rs:resultVariable>v</rs:resultVariable>%s</rs:ResultSet>"
+        )
+        row = (
+            '<rs:solution rdf:parseType="Resource">'
+            '<rs:binding rdf:parseType="Resource"><rs:variable>v</rs:variable>'
+            "<rs:value>one</rs:value></rs:binding></rs:solution>"
+        )
+        turtle_row = (
+            turtle
+            + '; rs:solution [ rs:binding [ rs:variable "v" ; rs:value "one" ] ] .'
+        )
+        documents = {
+            # format: (one row, one row then truncated, no rows)
+            "turtle": (turtle_row, turtle_row + " <urn:a>", turtle + "."),
+            "rdfxml": (
+                rdfxml % row + "</rdf:RDF>",
+                rdfxml % row,
+                rdfxml % "" + "</rdf:RDF>",
+            ),
+        }
+        help_text = subprocess.check_output([self.tool, "-h"], text=True)
+        for format_name, (valid, truncated, empty) in documents.items():
+            if format_name not in help_text.split():
+                continue
+            # Content that is a multiple of a read buffer needs care to finish
+            for size in (0, 8191, 8192, 8193, 16384):
+                with self.subTest(format=format_name, size=size):
+                    result = self.read_results(format_name, valid.rjust(size))
+                    self.assertEqual(result.stderr, "")
+                    self.assertEqual(result.stdout, '?v\n"one"\n')
+                    self.assertEqual(result.returncode, 0)
+
+                    result = self.read_results(format_name, truncated.rjust(size))
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("Failed to read results from", result.stderr)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+
+                    result = self.read_results(format_name, empty.rjust(size))
+                    self.assertEqual(result.stderr, "")
+                    self.assertEqual(result.returncode, 0)
+
+    def test_turtle_final_chunk_diagnostics(self):
+        if "turtle" not in subprocess.check_output([self.tool, "-h"], text=True).split():
+            self.skipTest("Turtle reader is disabled")
+        document = (
+            "@prefix rs: <http://www.w3.org/2001/sw/DataAccess/tests/result-set#> .\n"
+            '[] a rs:ResultSet ; rs:resultVariable "v" ; '
+            'rs:solution [ rs:binding [ rs:variable "v" ; rs:value "one" ] ] .\n'
+            "zz:a zz:b zz:c .\n"
+        )
+        for size in (0, 1024, 8192):
+            with self.subTest(size=size):
+                result = self.read_results("turtle", document.rjust(size))
+                self.assertEqual(result.returncode, 1, result.stderr)
+                errors = [line for line in result.stderr.splitlines() if "zz:a" in line]
+                self.assertTrue(errors, result.stderr)
+                self.assertEqual(len(errors), len(set(errors)), result.stderr)
+
     def test_srj_rejects_before_writing_results(self):
         help_text = subprocess.check_output([self.tool, "-h"], text=True)
         if "srj" not in help_text.split():

@@ -717,6 +717,11 @@ rasqal_sparql_xml_sax2_start_element_handler(void *user_data,
     case STATE_result:
       if(1) {
         con->row = rasqal_new_row(con->rowsource);
+        if(!con->row) {
+          con->failed = 1;
+          return;
+        }
+        rasqal_row_weaken_rowsource(con->row);
         RASQAL_DEBUG2("Made new row %d\n", con->offset);
         con->offset++;
       }
@@ -993,15 +998,9 @@ rasqal_rowsource_sparql_xml_process(rasqal_rowsource_sparql_xml_context* con)
   }
 
   if(con->failed && con->results_sequence) {
-    /* Discard the rows read so far: each holds a reference to this
-     * rowsource, which could otherwise never be freed.
-     */
+    /* Discard the rows read so far */
     while(raptor_sequence_size(con->results_sequence) > 0)
       rasqal_free_row((rasqal_row*)raptor_sequence_unshift(con->results_sequence));
-    if(con->row) {
-      rasqal_free_row(con->row);
-      con->row = NULL;
-    }
   }
 }
 
@@ -1041,6 +1040,7 @@ rasqal_rowsource_sparql_xml_read_row(rasqal_rowsource* rowsource,
   }
 #endif
     row=(rasqal_row*)raptor_sequence_unshift(con->results_sequence);
+    rasqal_row_set_rowsource(row, rowsource);
   }
 
   return row;
@@ -1110,6 +1110,9 @@ rasqal_sparql_xml_free_context(rasqal_rowsource_sparql_xml_context* con)
 
   if(con->sax2)
     raptor_free_sax2(con->sax2);
+
+  if(con->row)
+    rasqal_free_row(con->row);
 
   if(con->results_sequence)
     raptor_free_sequence(con->results_sequence);

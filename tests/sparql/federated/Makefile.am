@@ -22,15 +22,16 @@
 SPARQL_MANIFEST_FILE= manifest.ttl
 
 TEST_EXTENSIONS = .test
-TESTS = service-no-net.test service-variable-endpoint.test
+TESTS = service-no-net.test service-protocol.test service-variable-endpoint.test
 
 AM_TESTS_ENVIRONMENT = \
   ROQET='$(abs_top_builddir)/utils/roqet'; export ROQET; \
-  SERVICE_NO_NET_PYTHON='$(PYTHON3)'; export SERVICE_NO_NET_PYTHON;
+  SERVICE_NO_NET_PYTHON='$(PYTHON3)'; export SERVICE_NO_NET_PYTHON; \
+  SERVICE_PROTOCOL_PYTHON='$(PYTHON3)'; export SERVICE_PROTOCOL_PYTHON;
 
 EXTRA_DIST= \
 $(SPARQL_MANIFEST_FILE) $(TESTS) service-no-net.py \
-service-variable-endpoint.py
+test_service_protocol.py service-variable-endpoint.py
 
 CLEANFILES=sparql-parser-positive-plan.ttl
 
@@ -39,6 +40,22 @@ build-sparql-parser-test:
 
 check-local: build-sparql-parser-test
 	@$(PYTHON) $(top_srcdir)/tests/bin/run-test-suites .
+
+# Needs valgrind so not run by 'make check', which cannot see leaks
+VALGRIND_ROQET = $(LIBTOOL) --mode=execute valgrind --quiet \
+  --leak-check=full --errors-for-leak-kinds=definite,indirect \
+  --error-exitcode=99
+
+.PHONY: check-service-valgrind
+
+check-service-valgrind:
+	@valgrind --version
+	ROQET_WRAPPER='$(VALGRIND_ROQET)' \
+	$(PYTHON3) $(srcdir)/test_service_protocol.py \
+	  $(abs_top_builddir)/utils/roqet -v \
+	  ServiceTest.test_rows ServiceTest.test_limit \
+	  ServiceTest.test_not_results ServiceTest.test_bad_xml \
+	  ServiceTest.test_late_error
 
 get-testsuites-list:
 	@echo "sparql-parser-positive"

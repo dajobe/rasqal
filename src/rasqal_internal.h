@@ -1479,6 +1479,7 @@ int rasqal_xsd_date_check(const char* string);
 
 
 /* rasqal_dataset.c */
+int rasqal_parse_rdf_iostream(raptor_parser* parser, raptor_iostream* iostr, raptor_uri* base_uri);
 typedef struct rasqal_dataset_s rasqal_dataset;
 typedef struct rasqal_dataset_term_iterator_s rasqal_dataset_term_iterator;
 typedef struct rasqal_dataset_triples_iterator_s rasqal_dataset_triples_iterator;
@@ -1912,6 +1913,7 @@ int rasqal_row_bind_variables(rasqal_row* row, rasqal_variables_table* vars_tabl
 raptor_sequence* rasqal_row_sequence_copy(raptor_sequence *seq);
 void rasqal_row_set_rowsource(rasqal_row* row, rasqal_rowsource* rowsource);
 void rasqal_row_set_weak_rowsource(rasqal_row* row, rasqal_rowsource* rowsource);
+void rasqal_row_weaken_rowsource(rasqal_row* row);
 rasqal_variable* rasqal_row_get_variable_by_offset(rasqal_row* row, int offset);
 
 /* rasqal_row_compatible.c */

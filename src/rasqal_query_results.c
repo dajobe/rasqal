@@ -345,21 +345,8 @@ rasqal_new_query_results_from_string(rasqal_world* world,
     goto failed;
 
   if(type == RASQAL_QUERY_RESULTS_GRAPH) {
-    /* For graph results, use RDF parsing instead of query results formatting */
-    raptor_parser* parser;
-    const char* parser_name = "turtle";  /* try turtle explicitly instead of guess */
-    
-    parser = raptor_new_parser(raptor_world_ptr, parser_name);
-    if(!parser)
-      goto failed;
-
-    raptor_parser_set_statement_handler(parser, results,
-                                       rasqal_query_results_statement_handler);
-    /* parse and store triples */
-    rc = raptor_parser_parse_iostream(parser, iostr, base_uri);
-    raptor_free_parser(parser);
-    
-    if(rc)
+    if(rasqal_query_results_load_graph_iostream(results, "turtle", iostr,
+                                                base_uri))
       goto failed;
   } else {
     /* For bindings and other result types, use query results formatters */
@@ -1771,6 +1758,7 @@ rasqal_query_results_load_graph_iostream(rasqal_query_results* query_results,
                                          raptor_uri* base_uri)
 {
   raptor_parser* parser;
+  int rc;
 
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(query_results, rasqal_query_results, 1);
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(iostr, raptor_iostream, 1);
@@ -1798,12 +1786,11 @@ rasqal_query_results_load_graph_iostream(rasqal_query_results* query_results,
   raptor_parser_set_statement_handler(parser, query_results,
                                       rasqal_query_results_statement_handler);
 
-  /* parse and store triples */
-  raptor_parser_parse_iostream(parser, iostr, base_uri);
+  rc = rasqal_parse_rdf_iostream(parser, iostr, base_uri);
 
   raptor_free_parser(parser);
 
-  return 0;
+  return rc;
 }
 
 
@@ -2339,6 +2326,86 @@ test_empty_bindings(rasqal_world* world, const char* uri, const char* text)
              rasqal_query_results_rewind(results) ||
              !rasqal_query_results_finished(results);
     rasqal_free_query_results(results);
+  }
+  raptor_free_uri(base);
+  return failed;
+}
+
+
+/* An iostream over a string is at its end as soon as the last byte is
+ * read, unlike one over a file, so parsing content that is a multiple of
+ * a read buffer has to be finished separately. */
+static int
+test_rdf_results_lengths(rasqal_world* world)
+{
+  static const char* const valid =
+    "@prefix rs: <http://www.w3.org/2001/sw/DataAccess/tests/result-set#> . "
+    "[] a rs:ResultSet ; rs:resultVariable \"v\" ; "
+    "rs:solution [ rs:binding [ rs:variable \"v\" ; rs:value \"a\" ] ] .";
+  static const char* const end = " <urn:a>";
+  static const int lengths[] = { 8191, 8192, 8193, 16384 };
+  static char text[16384 + 1];
+  char content[512];
+  raptor_uri* base;
+  size_t i;
+  int truncated;
+  int failed = 0;
+
+  if(!raptor_world_is_parser_name(world->raptor_world_ptr, "turtle"))
+    return 0;
+
+  base = raptor_new_uri(world->raptor_world_ptr,
+                        (const unsigned char*)"http://example.org/test.ttl");
+  if(!base)
+    return 1;
+
+  for(i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++) {
+    for(truncated = 0; truncated < 2; truncated++) {
+      rasqal_query_results* results;
+      int count;
+
+      raptor_snprintf(content, sizeof(content), "%s%s", valid,
+                      truncated ? end : "");
+      memset(text, ' ', sizeof(text));
+      memcpy(text + lengths[i] - strlen(content), content,
+             strlen(content) + 1);
+      results = rasqal_new_query_results_from_string(world,
+          RASQAL_QUERY_RESULTS_BINDINGS, base, text, 0);
+      for(count = 0; results && !rasqal_query_results_finished(results); count++)
+        rasqal_query_results_next(results);
+      if(truncated ? results != NULL : count != 1) {
+        fprintf(stderr, "%s RDF results of length %d gave %s with %d rows\n",
+                truncated ? "Truncated" : "Valid", lengths[i],
+                results ? "results" : "a failure", count);
+        failed = 1;
+      }
+      if(results)
+        rasqal_free_query_results(results);
+
+      raptor_snprintf(content, sizeof(content), "<urn:s> <urn:p> \"a\" .%s",
+                      truncated ? end : "");
+      memset(text, ' ', sizeof(text));
+      memcpy(text + lengths[i] - strlen(content), content,
+             strlen(content) + 1);
+      results = rasqal_new_query_results_from_string(world,
+          RASQAL_QUERY_RESULTS_GRAPH, base, text, 0);
+      count = 0;
+      if(results) {
+        rasqal_query_results_rewind(results);
+        while(rasqal_query_results_get_triple(results)) {
+          count++;
+          if(rasqal_query_results_next_triple(results))
+            break;
+        }
+      }
+      if(truncated ? results != NULL : count != 1) {
+        fprintf(stderr, "%s graph of length %d gave %d triples\n",
+                truncated ? "Truncated" : "Valid", lengths[i], count);
+        failed = 1;
+      }
+      if(results)
+        rasqal_free_query_results(results);
+    }
   }
   raptor_free_uri(base);
   return failed;
@@ -3076,6 +3143,11 @@ main(int argc, char *argv[])
   if(test_empty_bindings(world, "http://example.org/test.csv", "v\r\n") ||
      test_empty_bindings(world, "http://example.org/test.tsv", "?v\n")) {
     fprintf(stderr, "%s: FAILED empty CSV/TSV results test\n", program);
+    failures++;
+  }
+
+  if(test_rdf_results_lengths(world)) {
+    fprintf(stderr, "%s: FAILED RDF results lengths test\n", program);
     failures++;
   }
 

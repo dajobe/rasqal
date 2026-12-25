@@ -1,0 +1,11 @@
+#!/bin/sh
+
+set -eu
+
+python=${SERVICE_PROTOCOL_PYTHON-python3}
+if ! "$python" -c 'import sys; sys.exit(sys.version_info < (3, 8))' 2>/dev/null; then
+  echo 'Python 3.8 or newer is required for the SPARQL protocol test'
+  exit 77
+fi
+
+exec "$python" "$(dirname "$0")/test_service_protocol.py" "$ROQET"

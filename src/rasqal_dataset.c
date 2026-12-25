@@ -192,6 +192,44 @@ rasqal_dataset_statement_handler(void *user_data,
 }
 
 
+/* Raptor can miss the final chunk of a string stream whose length is
+ * an exact buffer multiple.  Look ahead after full reads to flag the
+ * last data chunk even for file streams.  A separate empty final chunk
+ * can cause the Turtle parser to report the same error twice. */
+int
+rasqal_parse_rdf_iostream(raptor_parser* parser, raptor_iostream* iostr,
+                          raptor_uri* base_uri)
+{
+  unsigned char buffers[2][1024];
+  int current = 0;
+  int len;
+  int rc = raptor_parser_parse_start(parser, base_uri);
+
+  if(rc)
+    return rc;
+
+  len = raptor_iostream_read_bytes(buffers[current], 1,
+                                   sizeof(buffers[0]), iostr);
+  if(len < 0)
+    return 1;
+  while(1) {
+    int next = 0;
+    if(!raptor_iostream_read_eof(iostr)) {
+      next = raptor_iostream_read_bytes(buffers[!current], 1,
+                                        sizeof(buffers[0]), iostr);
+      if(next < 0)
+        return 1;
+    }
+    rc = raptor_parser_parse_chunk(parser, buffers[current],
+                                   RASQAL_GOOD_CAST(size_t, len), !next);
+    if(rc || !next)
+      return rc;
+    current = !current;
+    len = next;
+  }
+}
+
+
 /*
  * rasqal_dataset_load_graph_iostream:
  * @ds: dataset
@@ -200,6 +238,9 @@ rasqal_dataset_statement_handler(void *user_data,
  * @base_uri: base URI for reading from stream (or NULL)
  *
  * INTERNAL - Load an rdf graph format from an iostream into a dataset
+ *
+ * It is a failure if the content has a syntax error.  The dataset then
+ * holds the triples that were seen before the error.
  *
  * Return value: non-0 on failure
  */
@@ -210,6 +251,7 @@ rasqal_dataset_load_graph_iostream(rasqal_dataset* ds,
                                    raptor_uri* base_uri)
 {
   raptor_parser* parser;
+  int rc;
 
   if(!ds)
     return 1;
@@ -237,15 +279,17 @@ rasqal_dataset_load_graph_iostream(rasqal_dataset* ds,
 
   /* parse iostr with parser and base_uri */
   parser = raptor_new_parser(ds->world->raptor_world_ptr, name);
+  if(!parser)
+    return 1;
+
   raptor_parser_set_statement_handler(parser, ds,
                                       rasqal_dataset_statement_handler);
 
-  /* parse and store triples */
-  raptor_parser_parse_iostream(parser, iostr, base_uri);
+  rc = rasqal_parse_rdf_iostream(parser, iostr, base_uri);
 
   raptor_free_parser(parser);
 
-  return ds->oom_error;
+  return rc || ds->oom_error;
 }
 
 
