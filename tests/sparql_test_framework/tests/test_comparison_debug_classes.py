@@ -23,6 +23,7 @@ the licenses in COPYING.LIB, COPYING and LICENSE-2.0.txt respectively.
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -40,6 +41,7 @@ from sparql_test_framework.runners.debug_output_manager import DebugOutputManage
 from sparql_test_framework.config import TestConfig
 from sparql_test_framework.runners.query_executor import QueryExecutor
 from sparql_test_framework.test_types import Namespaces, TestResult, TestType
+from sparql_test_framework.utils import find_tool
 
 
 class TestComparisonResult(unittest.TestCase):
@@ -227,6 +229,12 @@ class TestResultComparer(unittest.TestCase):
         self.assertIn("Unknown result type", result.error_message)
 
     def test_ask_result_formats(self):
+        # QueryExecutor always asks roqet for ASK results in SRJ.
+        roqet = find_tool("roqet")
+        self.assertIsNotNone(roqet)
+        help_text = subprocess.check_output([roqet, "-h"], text=True)
+        if "srj" not in help_text.split():
+            self.skipTest("SRJ writer is disabled")
         root = Path(__file__).resolve().parents[2] / "sparql"
         functions = root / "sparql11-test-suite/functions"
         query = Path(self.temp_dir) / "ask.rq"
