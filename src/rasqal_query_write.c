@@ -888,12 +888,11 @@ rasqal_query_write_sparql_graph_pattern(sparql_writer_context *wc,
   }
 
   if(op == RASQAL_GRAPH_PATTERN_OPERATOR_BIND) {
-    /* LAQRS */
-    raptor_iostream_counted_string_write("LET (", 5, iostr);
-    rasqal_query_write_sparql_variable(wc, iostr, gp->var);
-    raptor_iostream_counted_string_write(" := ", 4, iostr);
+    raptor_iostream_counted_string_write("BIND(", 5, iostr);
     rasqal_query_write_sparql_expression(wc, iostr, gp->filter_expression);
-    raptor_iostream_counted_string_write(") .", 3, iostr);
+    raptor_iostream_counted_string_write(" AS ", 4, iostr);
+    rasqal_query_write_sparql_variable(wc, iostr, gp->var);
+    raptor_iostream_counted_string_write(")\n", 2, iostr);
     return;
   }
   

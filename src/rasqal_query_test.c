@@ -1342,6 +1342,60 @@ check_boolean_terms(rasqal_query* query)
 }
 
 
+/* Describe a graph pattern without the indexes that depend on nesting */
+static char*
+graph_pattern_as_string(rasqal_graph_pattern* gp)
+{
+  static const char label[] = "graph pattern[";
+  const size_t label_len = sizeof(label) - 1;
+  raptor_iostream* iostr;
+  void* string = NULL;
+  char* from;
+  char* to;
+  int rc;
+
+  iostr = raptor_new_iostream_to_string(gp->query->world->raptor_world_ptr,
+                                        &string, NULL, rasqal_alloc_memory);
+  if(!iostr)
+    return NULL;
+  rc = rasqal_graph_pattern_write(gp, iostr);
+  raptor_free_iostream(iostr);
+  if(rc || !string) {
+    if(string)
+      rasqal_free_memory(string);
+    return NULL;
+  }
+
+  from = to = (char*)string;
+  while(*from) {
+    if(!strncmp(from, label, label_len)) {
+      from += label_len;
+      from += strspn(from, "0123456789]");
+      *to++ = '#';
+    } else
+      *to++ = *from++;
+  }
+  *to = '\0';
+
+  return (char*)string;
+}
+
+
+static int
+compare_graph_patterns(const char* expected, rasqal_graph_pattern* gp)
+{
+  char* actual = gp ? graph_pattern_as_string(gp) : NULL;
+  int failed = !expected || !actual || strcmp(expected, actual);
+
+  if(failed)
+    fprintf(stderr, "Graph pattern changed from\n%s\nto\n%s\n",
+            expected ? expected : "(none)", actual ? actual : "(none)");
+  if(actual)
+    rasqal_free_memory(actual);
+  return failed;
+}
+
+
 static int
 test_query_round_trip(rasqal_world* world, const char* language,
                       const unsigned char* request,
@@ -1351,11 +1405,19 @@ test_query_round_trip(rasqal_world* world, const char* language,
   rasqal_query* query = rasqal_new_query(world, language, NULL);
   raptor_iostream* iostr;
   void* output = NULL;
+  char* pattern = NULL;
   int rc = 1;
 
   if(!query)
     return 1;
-  if(rasqal_query_prepare(query, request, NULL) || (check && check(query)))
+  if(rasqal_query_prepare(query, request, NULL))
+    goto tidy;
+  if(query->query_graph_pattern) {
+    pattern = graph_pattern_as_string(query->query_graph_pattern);
+    if(!pattern)
+      goto tidy;
+  }
+  if(check && check(query))
     goto tidy;
 
   iostr = raptor_new_iostream_to_string(world->raptor_world_ptr, &output,
@@ -1376,14 +1438,57 @@ test_query_round_trip(rasqal_world* world, const char* language,
   rasqal_free_query(query);
   query = rasqal_new_query(world, language, NULL);
   rc = !query || rasqal_query_prepare(query, (const unsigned char*)output, NULL) ||
+       (pattern && compare_graph_patterns(pattern, query->query_graph_pattern)) ||
        (check && check(query));
 
   tidy:
+  if(pattern)
+    rasqal_free_memory(pattern);
   if(output)
     rasqal_free_memory(output);
   if(query)
     rasqal_free_query(query);
   return rc;
+}
+
+
+/* Check the text sent for a query that is a single SERVICE pattern */
+static int
+check_service_query(rasqal_query* query, const char* expected)
+{
+  rasqal_algebra_node* node = NULL;
+  rasqal_graph_pattern* body;
+  rasqal_query* remote = NULL;
+  char* pattern = NULL;
+  int failed = 1;
+
+  body = rasqal_graph_pattern_get_sub_graph_pattern(query->query_graph_pattern,
+                                                    0);
+  if(!body)
+    return 1;
+  pattern = graph_pattern_as_string(body);
+  if(!pattern)
+    return 1;
+
+  node = rasqal_algebra_pattern_to_algebra(query, query->query_graph_pattern);
+  if(!node || node->op != RASQAL_ALGEBRA_OPERATOR_SERVICE ||
+     !node->query_string)
+    goto tidy;
+
+  remote = rasqal_new_query(query->world, "sparql", NULL);
+  failed = !remote || rasqal_query_prepare(remote, node->query_string, NULL) ||
+           strcmp((const char*)node->query_string, expected) ||
+           compare_graph_patterns(pattern, remote->query_graph_pattern);
+  if(failed)
+    fprintf(stderr, "Unexpected SERVICE query:\n%s", node->query_string);
+
+  tidy:
+  if(remote)
+    rasqal_free_query(remote);
+  if(node)
+    rasqal_free_algebra_node(node);
+  rasqal_free_memory(pattern);
+  return failed;
 }
 
 
@@ -1399,27 +1504,37 @@ check_subselect_service(rasqal_query* query)
     "  }\n"
     "  LIMIT 1\n"
     "}\n";
-  rasqal_algebra_node* node;
-  rasqal_query* remote = NULL;
-  int failed = 1;
 
-  node = rasqal_algebra_pattern_to_algebra(query, query->query_graph_pattern);
-  if(!node)
-    return 1;
-  if(node->op != RASQAL_ALGEBRA_OPERATOR_SERVICE || !node->query_string)
-    goto tidy;
+  return check_service_query(query, expected);
+}
 
-  remote = rasqal_new_query(query->world, "sparql", NULL);
-  failed = !remote || rasqal_query_prepare(remote, node->query_string, NULL) ||
-           strcmp((const char*)node->query_string, expected);
-  if(failed)
-    fprintf(stderr, "Unexpected SERVICE query:\n%s", node->query_string);
 
-  tidy:
-  if(remote)
-    rasqal_free_query(remote);
-  rasqal_free_algebra_node(node);
-  return failed;
+static int
+check_bind_service(rasqal_query* query)
+{
+  static const char expected[] =
+    "SELECT *\n"
+    "WHERE {\n"
+    "  {\n"
+    "    ?s ?p ?x .\n"
+    "  }\n\n"
+    "  BIND(( ?x + 1 ) AS ?y)\n"
+    "}\n";
+
+  return check_service_query(query, expected);
+}
+
+
+static int
+check_lone_bind_service(rasqal_query* query)
+{
+  static const char expected[] =
+    "SELECT *\n"
+    "WHERE {\n"
+    "  BIND(1 AS ?y)\n"
+    "}\n";
+
+  return check_service_query(query, expected);
 }
 
 
@@ -1516,6 +1631,117 @@ test_subselect_round_trips(rasqal_world* world)
 }
 
 
+static int
+test_bind_round_trips(rasqal_world* world)
+{
+  static const struct {
+    const char* request;
+    const char* expected;
+    int (*check)(rasqal_query*);
+  } cases[] = {
+    {
+      /* BIND sees only the patterns before it so its position matters */
+      "SELECT ?y WHERE { ?s ?p ?x BIND(?x + 1 AS ?y) ?s ?q ?z "
+      "BIND(?z AS ?w) FILTER(?y > 1) }",
+      "SELECT ?y\n"
+      "WHERE {\n"
+      "  {\n"
+      "    {\n"
+      "      ?s ?p ?x .\n"
+      "    }\n\n"
+      "    BIND(( ?x + 1 ) AS ?y)\n\n"
+      "    {\n"
+      "      ?s ?q ?z .\n"
+      "    }\n\n"
+      "    BIND(?z AS ?w)\n"
+      "    FILTER( ( ?y > 1 ) )\n"
+      "  }\n"
+      "}\n",
+      NULL
+    },
+    {
+      "SELECT ?y WHERE { ?s ?p ?x OPTIONAL { ?s ?q ?z BIND(?z AS ?y) } "
+      "OPTIONAL { BIND(2 AS ?w) } }",
+      "SELECT ?y\n"
+      "WHERE {\n"
+      "  {\n"
+      "    {\n"
+      "      ?s ?p ?x .\n"
+      "    }\n\n"
+      "    OPTIONAL {\n"
+      "      {\n"
+      "        {\n"
+      "          ?s ?q ?z .\n"
+      "        }\n\n"
+      "        BIND(?z AS ?y)\n"
+      "      }\n"
+      "    }\n\n"
+      "    OPTIONAL {\n"
+      "      {\n"
+      "        BIND(2 AS ?w)\n"
+      "      }\n"
+      "    }\n"
+      "  }\n"
+      "}\n",
+      NULL
+    },
+    {
+      "SELECT ?y WHERE { SELECT ?y WHERE { ?s ?p ?x BIND(?x + 1 AS ?y) } "
+      "LIMIT 1 }",
+      "SELECT ?y\n"
+      "WHERE {\n"
+      "  SELECT ?y\n"
+      "  WHERE {\n"
+      "    {\n"
+      "      ?s ?p ?x .\n"
+      "    }\n\n"
+      "    BIND(( ?x + 1 ) AS ?y)\n"
+      "  }\n"
+      "  LIMIT 1\n"
+      "}\n",
+      NULL
+    },
+    {
+      "SELECT ?y WHERE { SERVICE <http://example.org/sparql> { "
+      "?s ?p ?x BIND(?x + 1 AS ?y) } }",
+      "SELECT ?y\n"
+      "WHERE {\n"
+      "  SERVICE <http://example.org/sparql> {\n"
+      "    {\n"
+      "      ?s ?p ?x .\n"
+      "    }\n\n"
+      "    BIND(( ?x + 1 ) AS ?y)\n"
+      "  }\n"
+      "}\n",
+      check_bind_service
+    },
+    {
+      "SELECT ?y WHERE { SERVICE <http://example.org/sparql> { "
+      "BIND(1 AS ?y) } }",
+      "SELECT ?y\n"
+      "WHERE {\n"
+      "  SERVICE <http://example.org/sparql> {\n"
+      "    BIND(1 AS ?y)\n"
+      "  }\n"
+      "}\n",
+      check_lone_bind_service
+    }
+  };
+  size_t i;
+  int failures = 0;
+
+  for(i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    if(test_query_round_trip(world, "sparql",
+                             (const unsigned char*)cases[i].request,
+                             cases[i].expected, cases[i].check)) {
+      fprintf(stderr, "BIND round trip failed for %s\n", cases[i].request);
+      failures++;
+    }
+  }
+  return failures;
+}
+
+
 static void
 count_unused_warnings(void* user_data, raptor_log_message* message)
 {
@@ -1603,6 +1829,11 @@ main(int argc, char **argv) {
   }
 
   if(test_subselect_round_trips(world)) {
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_bind_round_trips(world)) {
     rc = 1;
     goto tidy;
   }
