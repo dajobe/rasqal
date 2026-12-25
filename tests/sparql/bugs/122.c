@@ -27,6 +27,12 @@
 #define REJECTED(name, query, message) \
   { name, INVALID_QUERY, NULL, query, message }
 
+#define BAD_ESCAPE4 "Bad \\u escape: expected 4 hexadecimal digits"
+#define BAD_ESCAPE8 "Bad \\U escape: expected 8 hexadecimal digits"
+#define MALFORMED(escape, message) \
+  REJECTED("Malformed IRI escape " escape, \
+           "SELECT * WHERE { ?s ?p <urn:a" escape "b> }", message)
+
 /* An excluded character given by its 4 hex digits */
 #define ESCAPED(hex) \
   REJECTED("Escaped U+" hex, \
@@ -106,22 +112,46 @@ const regression_test tests_122[] = {
            "SELECT * WHERE { ?s ?p <http://example.org/a\\u007cb> }",
            NOT_ALLOWED "U+007C"),
 
-  /* Malformed escapes that sscanf() accepts in part */
+  /* Issue #137: malformed escapes must fail before IRI character checks. */
   REJECTED("Escape one digit short",
            "SELECT * WHERE { ?s ?p <http://example.org/a\\u002> }",
            "u over end of line"),
-  REJECTED("Escape with one digit",
-           "SELECT * WHERE { ?s ?p <http://example.org/a\\u2zzzb> }",
-           NOT_ALLOWED "U+0002"),
-  REJECTED("Escape with 0x",
-           "SELECT * WHERE { ?s ?p <http://example.org/a\\u0x7Cb> }",
-           NOT_ALLOWED "U+007C"),
-  REJECTED("Escape with a sign",
-           "SELECT * WHERE { ?s ?p <http://example.org/a\\u+07Cb> }",
-           NOT_ALLOWED "U+007C"),
+  REJECTED("Long escape one digit short",
+           "SELECT * WHERE { ?s ?p <urn:a\\U0000041> }",
+           "U over end of line"),
+  MALFORMED("\\uZ041", BAD_ESCAPE4),
+  MALFORMED("\\u0Z41", BAD_ESCAPE4),
+  MALFORMED("\\u04Z1", BAD_ESCAPE4),
+  MALFORMED("\\u041Z", BAD_ESCAPE4),
+  MALFORMED("\\u2zzz", BAD_ESCAPE4),
+  MALFORMED("\\u0x41", BAD_ESCAPE4),
+  MALFORMED("\\u+041", BAD_ESCAPE4),
+  MALFORMED("\\u-000", BAD_ESCAPE4),
+  MALFORMED("\\UZ0000041", BAD_ESCAPE8),
+  MALFORMED("\\U000Z0041", BAD_ESCAPE8),
+  MALFORMED("\\U0000041Z", BAD_ESCAPE8),
+  MALFORMED("\\U0X000041", BAD_ESCAPE8),
+  MALFORMED("\\U+0000041", BAD_ESCAPE8),
+  MALFORMED("\\U-0000000", BAD_ESCAPE8),
+  MALFORMED("\\U00110000", "Illegal Unicode character"),
   REJECTED("Escape with spaces",
            "SELECT * WHERE { ?s ?p <http://example.org/a\\u  41b> }",
            LITERAL("0020")),
+  REJECTED("Long escape with spaces",
+           "SELECT * WHERE { ?s ?p <urn:a\\U 0000041b> }",
+           LITERAL("0020")),
+  REJECTED("Malformed double-quoted string escape",
+           "SELECT * WHERE { ?s ?p \"a\\u041Zb\" }", BAD_ESCAPE4),
+  REJECTED("Malformed single-quoted string escape",
+           "SELECT * WHERE { ?s ?p 'a\\U0x000041b' }", BAD_ESCAPE8),
+  REJECTED("Whitespace in a long double-quoted string escape",
+           "SELECT * WHERE { ?s ?p \"\"\"a\\u 041b\"\"\" }", BAD_ESCAPE4),
+  REJECTED("Sign in a long single-quoted string escape",
+           "SELECT * WHERE { ?s ?p '''a\\U+0000041b''' }", BAD_ESCAPE8),
+  REJECTED("Malformed variable escape",
+           "SELECT * WHERE { ?s ?p ?a\\u041Zb }", BAD_ESCAPE4),
+  REJECTED("Malformed blank node escape",
+           "SELECT * WHERE { _:a\\U0000041Zb ?p ?o }", BAD_ESCAPE8),
 
   RAW("0001", "\001"), RAW("0002", "\002"), RAW("0003", "\003"),
   RAW("0004", "\004"), RAW("0005", "\005"), RAW("0006", "\006"),
@@ -212,6 +242,7 @@ const regression_test tests_122[] = {
   PREFIXED("NUL", "\\u0000", "Invalid SPARQL local name"),
   PREFIXED(">", "\\u003E", "Invalid SPARQL local name"),
   PREFIXED("backslash", "\\\\", "Invalid SPARQL local name"),
+  PREFIXED("malformed escape", "\\u041Z", BAD_ESCAPE4),
 
   ACCEPTED("literal non-ASCII", "<http://example.org/\xc3\xa9\xe2\x82\xac>",
            "<http://example.org/\\u00E9\\u20AC>"),
@@ -230,6 +261,8 @@ const regression_test tests_122[] = {
            "<http://example.org/\\u007F\\u0085\\u00A0>"),
   ACCEPTED("escaped ASCII", "<http://example.org/\\u0041\\u0021\\u003D>",
            "<http://example.org/A!=>"),
+  ACCEPTED("text after both escape widths", "<urn:a\\u0041b\\U00000042c>",
+           "<urn:aAbBc>"),
   ACCEPTED("percent-escapes keep their case",
            "<http://example.org/%20%3c%3E%c3%A9>",
            "<http://example.org/%20%3c%3E%c3%A9>"),
@@ -244,6 +277,8 @@ const regression_test tests_122[] = {
   ACCEPTED("one escaped character", "<\\u0078>", "<http://example.org/dir/x>"),
   EXPLICIT("Accepted: prefixed name with an escape", "?x",
            "{ VALUES ?x { :\\u00E9b } }", "?x\n<http://example.org/\\u00E9b>\n"),
+  EXPLICIT("Accepted: string with text after both escape widths", "?x",
+           "{ VALUES ?x { \"a\\u0041b\\U00000042c\" } }", "?x\n\"aAbBc\"\n"),
 
   COMPARED("?a<?b"),
   COMPARED("?a < ?b && ?c > ?d"),

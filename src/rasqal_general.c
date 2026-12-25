@@ -739,6 +739,37 @@ rasqal_basename(const char *name)
 
 const raptor_unichar rasqal_unicode_max_codepoint = 0x10FFFF;
 
+/*
+ * Parse exactly width ASCII hex digits (4 or 8), with at least that
+ * many bytes available. Return nonzero on an invalid digit.
+ */
+int
+rasqal_parse_unicode_escape(const unsigned char* digits, size_t width,
+                            unsigned long* codepoint)
+{
+  unsigned long value = 0;
+  size_t i;
+
+  for(i = 0; i < width; i++) {
+    unsigned char c = digits[i];
+    unsigned int digit;
+
+    if(c >= '0' && c <= '9')
+      digit = c - '0';
+    else if(c >= 'A' && c <= 'F')
+      digit = c - 'A' + 10;
+    else if(c >= 'a' && c <= 'f')
+      digit = c - 'a' + 10;
+    else
+      return 1;
+
+    value = (value << 4) | digit;
+  }
+
+  *codepoint = value;
+  return 0;
+}
+
 /**
  * rasqal_escaped_name_to_utf8_string:
  * @src: source name string
@@ -827,20 +858,22 @@ rasqal_escaped_name_to_utf8_string(const unsigned char *src, size_t len,
           return 0;
         }
         
-        n = sscanf(RASQAL_GOOD_CAST(const char*, p), ((ulen == 4) ? "%04lx" : "%08lx"), &unichar);
-        if(n != 1) {
+        if(rasqal_parse_unicode_escape(p, ulen, &unichar)) {
           if(error_handler)
-            error_handler(error_data, "Bad %c escape", c);
-          break;
+            error_handler(error_data, "Bad \\%c escape: expected %u hexadecimal digits",
+                          c, (unsigned int)ulen);
+          RASQAL_FREE(char*, result);
+          return NULL;
         }
         
         p+=ulen;
         len-=ulen;
         
-        if(unichar > 0x10ffff) {
+        if(unichar > rasqal_unicode_max_codepoint) {
           if(error_handler)
             error_handler(error_data, "Illegal Unicode character with code point #x%lX.", unichar);
-          break;
+          RASQAL_FREE(char*, result);
+          return NULL;
         }
           
         n = raptor_unicode_utf8_string_put_char(unichar, dest,

@@ -878,7 +878,7 @@ sparql_copy_qname(rasqal_query *rq, const unsigned char *text, size_t len)
 
   p = RASQAL_GOOD_CAST(unsigned char*, strchr(RASQAL_GOOD_CAST(const char*, s), ':'));
   if(!p) {
-    /* A malformed escape can consume the ':' during decoding */
+    /* An embedded NUL can hide the ':' in the decoded name. */
     sparql_syntax_error(rq, "Invalid SPARQL QName \"%s\"", s);
     RASQAL_FREE(char*, s);
     return NULL;
@@ -1082,16 +1082,15 @@ sparql_stringbuffer_append_sparql_string(rasqal_query* rq,
         int n;
         
         s++; i++;
-        if(i + ulen > len) {
+        if(len - i < ulen) {
           sparql_syntax_error(rq, "SPARQL string \\%c over end of line", c);
           RASQAL_FREE(char*, string);
           return 1;
         }
         
-        n = sscanf(RASQAL_GOOD_CAST(const char*, s), ((ulen == 4) ? "%04lx" : "%08lx"), &unichar);
-        if(n != 1) {
-          sparql_syntax_error(rq, "Bad SPARQL string Uncode escape '%c%s...'",
-                              c, s);
+        if(rasqal_parse_unicode_escape(s, ulen, &unichar)) {
+          sparql_syntax_error(rq, "Bad \\%c escape: expected %u hexadecimal digits",
+                              c, (unsigned int)ulen);
           RASQAL_FREE(char*, string);
           return 1;
         }
