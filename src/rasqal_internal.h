@@ -597,6 +597,9 @@ struct rasqal_graph_pattern_s {
   /* Sub-pattern flag - marks patterns that are sub-patterns (EXISTS, GRAPH, etc.) */
   unsigned int is_subpattern : 1;
 
+  /* The parser reduced a standalone braced group to this pattern. */
+  unsigned int is_explicit_group : 1;
+
   /* Set on the group of an OPTIONAL while preparing a query */
   unsigned int is_optional_body : 1;
 

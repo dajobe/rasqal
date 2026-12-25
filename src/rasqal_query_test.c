@@ -1541,13 +1541,15 @@ test_delete_where_templates(rasqal_world* world)
     { "DELETE WHERE { ?a ?b ?c . GRAPH :g { ?d ?e ?f } ?g ?h ?i }",
       TEMPLATE("a", "b", "c") "\n" TEMPLATE("d", "e", "f") IN_G
       TEMPLATE("g", "h", "i") "\n" },
-    /* The nested forms below are extensions to the SPARQL 1.1 grammar */
-    { "DELETE WHERE { { ?a ?b ?c GRAPH :g { { ?d ?e ?f } } } ?g ?h ?i }",
-      TEMPLATE("a", "b", "c") "\n" TEMPLATE("d", "e", "f") IN_G
-      TEMPLATE("g", "h", "i") "\n" },
-    { "DELETE WHERE { GRAPH :g { GRAPH :h { ?a ?b ?c } ?d ?e ?f } ?g ?h ?i }",
-      TEMPLATE("a", "b", "c") IN_H TEMPLATE("d", "e", "f") IN_G
-      TEMPLATE("g", "h", "i") "\n" },
+    { "DELETE WHERE { ?a ?b ?c . GRAPH :g { } "
+      "GRAPH :h { ?d ?e ?f } . GRAPH ?v { ?g ?h ?i } ?j ?k ?l }",
+      TEMPLATE("a", "b", "c") "\n" TEMPLATE("d", "e", "f") IN_H
+      TEMPLATE("g", "h", "i") " with origin(variable(v))\n"
+      TEMPLATE("j", "k", "l") "\n" },
+    /* Full DELETE templates still accept group patterns in WHERE. */
+    { "DELETE { ?x ?y ?z } WHERE { { GRAPH :g { GRAPH :h { ?x ?y ?z } } } }; "
+      "DELETE WHERE { ?a ?b ?c }",
+      TEMPLATE("a", "b", "c") "\n" },
     /* Triples of an earlier operation are not part of this one */
     { "DELETE { ?x ?y ?z } WHERE { ?x ?y ?z }; DELETE WHERE { ?a ?b ?c }",
       TEMPLATE("a", "b", "c") "\n" },
@@ -1690,6 +1692,13 @@ test_delete_where_errors(rasqal_world* world)
     { "SELECT ?s { ?s ?p ?o }", "Select pattern is not allowed" },
     { "{ SELECT ?s { ?s ?p ?o } }", "Select pattern is not allowed" },
     { "GRAPH ?g { ?s ?p ?o FILTER(?o > 1) }", "Filter pattern is not allowed" },
+    { "GRAPH <urn:a> { GRAPH <urn:b> { ?s ?p ?o } }",
+      "Nested GRAPH is not allowed in DELETE WHERE" },
+    { "GRAPH ?g { GRAPH ?h { } }", "Nested GRAPH is not allowed in DELETE WHERE" },
+    { "{ ?s ?p ?o }", "Extra group is not allowed in DELETE WHERE" },
+    { "{ }", "Extra group is not allowed in DELETE WHERE" },
+    { "{ GRAPH ?g { ?s ?p ?o } }", "Extra group is not allowed in DELETE WHERE" },
+    { "GRAPH ?g { { ?s ?p ?o } }", "Extra group is not allowed in DELETE WHERE" },
     { "_:a ?p ?o", blank },
     { "?s ?p _:a", blank },
     { "[] ?p ?o", blank },

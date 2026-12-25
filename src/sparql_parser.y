@@ -146,12 +146,14 @@ sparql_check_values_aliases(rasqal_query* rq, rasqal_projection* projection,
 }
 
 
-/* DELETE WHERE takes a quad pattern: triples and GRAPH blocks only, without
- * blank nodes.  It is parsed as a graph pattern, so report anything else
- * here.  Return value: non-0 if the pattern is not allowed.
+/* DELETE WHERE takes a quad pattern: triples and top-level GRAPH blocks,
+ * without blank nodes or standalone braced groups.  GROUP nodes can also
+ * represent implicit lists of patterns created by the parser.
+ * Return value: non-0 if the pattern is not allowed.
  */
 static int
-sparql_check_delete_where(rasqal_query* rq, rasqal_graph_pattern* gp)
+sparql_check_delete_where(rasqal_query* rq, rasqal_graph_pattern* gp,
+                          int inside_graph)
 {
   rasqal_graph_pattern* sgp;
   rasqal_triple* t;
@@ -170,6 +172,19 @@ sparql_check_delete_where(rasqal_query* rq, rasqal_graph_pattern* gp)
     return 1;
   }
 
+  if(gp->is_explicit_group) {
+    sparql_syntax_error(rq, "Extra group is not allowed in DELETE WHERE");
+    return 1;
+  }
+
+  if(gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_GRAPH) {
+    if(inside_graph) {
+      sparql_syntax_error(rq, "Nested GRAPH is not allowed in DELETE WHERE");
+      return 1;
+    }
+    inside_graph = 1;
+  }
+
   for(i = 0; (t = rasqal_graph_pattern_get_triple(gp, i)); i++) {
     if(t->subject->type == RASQAL_LITERAL_BLANK ||
        t->predicate->type == RASQAL_LITERAL_BLANK ||
@@ -180,7 +195,7 @@ sparql_check_delete_where(rasqal_query* rq, rasqal_graph_pattern* gp)
   }
 
   for(i = 0; (sgp = rasqal_graph_pattern_get_sub_graph_pattern(gp, i)); i++) {
-    if(sparql_check_delete_where(rq, sgp))
+    if(sparql_check_delete_where(rq, sgp, inside_graph))
       return 1;
   }
 
@@ -1755,7 +1770,7 @@ DeleteQuery: DELETE DatasetClauseList WhereClauseOpt
     YYERROR;
   }
 
-  if(!$3 || sparql_check_delete_where(rq, $3)) {
+  if(!$3 || sparql_check_delete_where(rq, $3, 0)) {
     if($3)
       rasqal_free_graph_pattern($3);
     YYERROR;
@@ -3872,6 +3887,8 @@ GroupOrUnionGraphPattern: GroupGraphPattern UNION GroupOrUnionGraphPatternList
 | GroupGraphPattern
 {
   $$ = $1;
+  if($$)
+    $$->is_explicit_group = 1;
 }
 ;
 
