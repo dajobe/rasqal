@@ -29,6 +29,7 @@ import subprocess
 import tempfile
 import unittest
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 import io
@@ -175,6 +176,55 @@ class TestRoqetResults(CommandLineTest):
                 result = self.read_results(format_name, header)
                 self.assertEqual(result.returncode, 1, result.stderr)
                 self.assertEqual(result.stdout, "")
+
+    def test_tsv_rdf_bindings_round_trip(self):
+        variables = ("typed", "lang", "custom", "escaped", "iri", "blank",
+                     "empty", "missing", "integer", "decimal", "double", "boolean",
+                     "typed_double")
+        xsd = "http://www.w3.org/2001/XMLSchema#"
+        content = "\t".join(f"?{name}" for name in variables) + "\n"
+        content += "\t".join((
+            f'"1"^^<{xsd}integer>', '"chat"@fr-CA', '"abc"^^<urn:custom>',
+            r'"a\t\n\r\"\\\u00E9"', "<urn:example>", "_:node", '""', "",
+            "7", "-.5", "1.2e3", "true", f'"2"^^<{xsd}double>',
+        )) + "\n"
+        expected = {
+            "typed": ("literal", "1", {"datatype": xsd + "integer"}),
+            "lang": ("literal", "chat", {"{http://www.w3.org/XML/1998/namespace}lang": "fr-ca"}),
+            "custom": ("literal", "abc", {"datatype": "urn:custom"}),
+            "escaped": ("literal", 'a\t\n\r"\\é', {}),
+            "iri": ("uri", "urn:example", {}),
+            "blank": ("bnode", "node", {}),
+            "empty": ("literal", "", {}),
+            "missing": ("unbound", "", {}),
+            "integer": ("literal", "7", {"datatype": xsd + "integer"}),
+            "decimal": ("literal", "-.5", {"datatype": xsd + "decimal"}),
+            "double": ("literal", "1.2e3", {"datatype": xsd + "double"}),
+            "boolean": ("literal", "true", {"datatype": xsd + "boolean"}),
+            "typed_double": ("literal", "2", {"datatype": xsd + "double"}),
+        }
+        ns = "{http://www.w3.org/2005/sparql-results#}"
+        serialized = self.read_results("tsv", content)
+        self.assertEqual(serialized.returncode, 0, serialized.stderr)
+        for source, tsv in (("original", content), ("round trip", serialized.stdout)):
+            with self.subTest(source=source):
+                result = self.read_results("tsv", tsv, "xml")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                rows = ET.fromstring(result.stdout).findall(f"{ns}results/{ns}result")
+                self.assertEqual(len(rows), 1)
+                bindings = {
+                    binding.attrib["name"]: (
+                        term.tag[len(ns):], term.text or "", term.attrib,
+                    )
+                    for binding in rows[0] for term in binding
+                }
+                self.assertEqual(bindings, expected)
+
+    def test_csv_fields_remain_strings(self):
+        result = self.read_results("csv", 'uri,number,quoted,missing\r\n<urn:x>,7,"chat, ""hi""",\r\n')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout,
+                         '?uri\t?number\t?quoted\t?missing\n"<urn:x>"\t"7"\t"chat, \\"hi\\""\t\n')
 
     def test_rdf_results_syntax(self):
         rs = "http://www.w3.org/2001/sw/DataAccess/tests/result-set#"

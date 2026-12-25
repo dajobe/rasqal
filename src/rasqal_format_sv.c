@@ -86,6 +86,47 @@ rasqal_iostream_write_csv_string(const unsigned char *string, size_t len,
   return 0;
 }
 
+/* Identify the Turtle shorthand forms allowed in SPARQL TSV cells. */
+static rasqal_literal_type
+rasqal_tsv_bare_literal_type(const char* field)
+{
+  static const char digits[] = "0123456789";
+  const char* p = field;
+  size_t whole, fraction = 0;
+  rasqal_literal_type type = RASQAL_LITERAL_INTEGER;
+
+  if(!strcmp(field, "true") || !strcmp(field, "false"))
+    return RASQAL_LITERAL_BOOLEAN;
+
+  if(*p == '+' || *p == '-')
+    p++;
+  whole = strspn(p, digits);
+  p += whole;
+  if(*p == '.') {
+    type = RASQAL_LITERAL_DECIMAL;
+    p++;
+    fraction = strspn(p, digits);
+    p += fraction;
+  }
+
+  if(!whole && !fraction)
+    return RASQAL_LITERAL_UNKNOWN;
+
+  if(*p == 'e' || *p == 'E') {
+    p++;
+    if(*p == '+' || *p == '-')
+      p++;
+    if(!*p || p[strspn(p, digits)])
+      return RASQAL_LITERAL_UNKNOWN;
+    return RASQAL_LITERAL_DOUBLE;
+  }
+
+  if(*p || (type == RASQAL_LITERAL_DECIMAL && !fraction))
+    return RASQAL_LITERAL_UNKNOWN;
+  return type;
+}
+
+
 /*
  * rasqal_query_results_write_sv:
  * @iostr: #raptor_iostream to write the query to
@@ -211,10 +252,9 @@ rasqal_query_results_write_sv(raptor_iostream *iostr,
                 ltype = rasqal_xsd_datatype_uri_to_type(l->world, l->datatype);
 
                 if(ltype >= RASQAL_LITERAL_INTEGER &&
-                   ltype <= RASQAL_LITERAL_DECIMAL) {
-                  /* write integer, float, double and decimal XSD typed
-                   * data without quotes, datatype or language
-                   */
+                   ltype <= RASQAL_LITERAL_DECIMAL &&
+                   ltype == rasqal_tsv_bare_literal_type((const char*)l->string)) {
+                  /* Use shorthand when it preserves the datatype. */
                   raptor_string_ntriples_write(l->string, l->string_len, '\0', iostr);
                   break;
                 }
@@ -454,10 +494,6 @@ rasqal_rowsource_sv_header_callback(sv *t, void *user_data,
                               "CSV header should omit '?' before variable names");
   }
 
-  /* Preserve libsv's existing escape handling for TSV data rows. */
-  if(con->data_is_turtle)
-    sv_set_option(t, SV_OPTION_ESCAPE_CHAR, '\\');
-
   return SV_STATUS_OK;
 
   fail:
@@ -473,6 +509,7 @@ rasqal_rowsource_sv_data_callback(sv *t, void *user_data,
 {
   rasqal_rowsource_sv_context* con;
   rasqal_row* row;
+  sv_status_t status = SV_STATUS_NO_MEMORY;
   unsigned i;
 
   con = (rasqal_rowsource_sv_context*)user_data;
@@ -496,74 +533,43 @@ rasqal_rowsource_sv_data_callback(sv *t, void *user_data,
     if(!field_len) {
       /* missing */
       l = NULL;
-    } else if(con->data_is_turtle) {
-      /* For TSV, we need to handle quoted literals properly */
-      unsigned char* ntriples_field = NULL;
-      size_t ntriples_len = field_len;
-
-      /* If this looks like a literal (not a URI or blank node), add quotes for N-Triples parsing */
-      if(field_len > 0 && *field != '<' && *field != '_') {
-        /* This is likely a literal, add quotes for N-Triples parsing */
-        ntriples_field = RASQAL_MALLOC(unsigned char*, field_len + 3);
-        if(!ntriples_field)
-          goto fail;
-
-        ntriples_field[0] = '"';
-        memcpy(ntriples_field + 1, field, field_len);
-        ntriples_field[field_len + 1] = '"';
-        ntriples_field[field_len + 2] = '\0';
-        ntriples_len = field_len + 2;
-      } else {
-        /* URI or blank node, use as-is */
-        ntriples_field = RASQAL_GOOD_CAST(unsigned char*, field);
-      }
-
-      l = rasqal_new_literal_from_ntriples_counted_string(con->world,
-                                                          ntriples_field,
-                                                          ntriples_len);
-
-      /* Free the allocated field if we created one */
-      if(ntriples_field != RASQAL_GOOD_CAST(unsigned char*, field)) {
-        RASQAL_FREE(char*, ntriples_field);
-      }
-
-      if(!l) {
-        /* N-Triples parsing failed, try as plain string literal */
-        unsigned char* lvalue;
-
-        lvalue = RASQAL_MALLOC(unsigned char*, field_len + 1);
-        if(!lvalue)
-          goto fail;
-
-        if(!field_len)
-          *lvalue = '\0';
-        else
-          memcpy(lvalue, field, field_len);
-        lvalue[field_len] = '\0';
-
-        l = rasqal_new_string_literal_node(con->world, lvalue, NULL, NULL);
-        if(!l) {
-          RASQAL_FREE(char*, lvalue);
-          goto fail;
-        }
-      }
     } else {
       unsigned char* lvalue;
+      raptor_uri* datatype = NULL;
 
       lvalue = RASQAL_MALLOC(unsigned char*, field_len + 1);
       if(!lvalue)
         goto fail;
 
-      if(!widths[i])
-        *lvalue = '\0';
-      else
-        memcpy(lvalue, field, field_len + 1);
-
-      l = rasqal_new_string_literal_node(con->world, lvalue, NULL, NULL);
-      if(!l) {
-        RASQAL_FREE(char*, lvalue);
-        goto fail;
+      memcpy(lvalue, field, field_len + 1);
+      if(con->data_is_turtle &&
+         (*field == '"' || *field == '<' || !strncmp(field, "_:", 2))) {
+        /* Raptor 2.0.16 decodes escapes in place. */
+        l = rasqal_new_literal_from_ntriples_counted_string(con->world, lvalue,
+                                                            field_len);
+        RASQAL_FREE(unsigned char*, lvalue);
+        if(!l)
+          status = SV_STATUS_FAILED;
+      } else {
+        if(con->data_is_turtle) {
+          rasqal_literal_type type = rasqal_tsv_bare_literal_type(field);
+          if(type != RASQAL_LITERAL_UNKNOWN) {
+            datatype = raptor_uri_copy(rasqal_xsd_datatype_type_to_uri(con->world,
+                                                                     type));
+            if(!datatype) {
+              RASQAL_FREE(unsigned char*, lvalue);
+              goto fail;
+            }
+          }
+        }
+        /* CSV fields and legacy bare TSV strings have no datatype. */
+        if(datatype)
+          l = rasqal_new_string_literal(con->world, lvalue, NULL, datatype, NULL);
+        else
+          l = rasqal_new_string_literal_node(con->world, lvalue, NULL, NULL);
       }
+      if(!l)
+        goto fail;
     }
 
     rasqal_row_set_value_at(row, RASQAL_GOOD_CAST(int, i), l);
@@ -587,7 +593,7 @@ rasqal_rowsource_sv_data_callback(sv *t, void *user_data,
   con->failed = 1;
   if(row)
     rasqal_free_row(row);
-  return SV_STATUS_NO_MEMORY;
+  return status;
 }
 
 
@@ -608,7 +614,8 @@ rasqal_rowsource_sv_init(rasqal_rowsource* rowsource, void *user_data)
     return 1;
 
   if(con->data_is_turtle)
-    sv_set_option(con->t, SV_OPTION_QUOTED_FIELDS, 0L);
+    /* Preserve RDF quoting and escapes for the TSV term parser. */
+    sv_set_option(con->t, SV_OPTION_QUOTE_CHAR, 0);
   else
     sv_set_option(con->t, SV_OPTION_LINE_CALLBACK, rasqal_rowsource_csv_header_line);
 
