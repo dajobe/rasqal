@@ -4,6 +4,7 @@
 usage: test-roqet-formats.py ROQET
 """
 
+import html
 import json
 import subprocess
 import sys
@@ -74,6 +75,20 @@ def main(roqet):
     result = run(roqet, "-r", "json", "-e", BOOLEAN)
     check("JSON boolean", result, result.returncode == 0 and
           json.loads(result.stdout)["boolean"] is True)
+
+    for uri, is_link in (("http://example.org/?a=1&b=2", True),
+                         ("HTTPS://example.org/", True),
+                         ("mailto:user@example.org", True),
+                         ("javascript:alert(1)", False),
+                         ("JavaScript:alert(1)", False),
+                         ("data:text/html,x", False),
+                         ("urn:x", False)):
+        result = run(roqet, "-r", "html", "-e",
+                     "SELECT ?x { VALUES ?x { <" + uri + "> } }")
+        text = html.escape(uri)
+        cell = '<a href="{0}">{0}</a>'.format(text) if is_link else text
+        check("HTML for <" + uri + ">", result, result.returncode == 0 and
+              '<span class="uri">' + cell + "</span>" in result.stdout)
 
     result = run(roqet, "-r", "ntriples", "-e", GRAPH)
     if "ntriples" in names["graph"]:

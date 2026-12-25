@@ -41,6 +41,29 @@
 #include <rasqal_internal.h>
 
 
+/* Schemes that are safe to follow from a page of results.  The IRIs come
+ * from the data, and one such as javascript: would run in the page. */
+static const char* const html_link_prefixes[] = {
+  "http:", "https:", "ftp:", "mailto:", NULL
+};
+
+
+static int
+rasqal_html_uri_is_link(const unsigned char* str)
+{
+  int i;
+
+  for(i = 0; html_link_prefixes[i]; i++) {
+    const char* prefix = html_link_prefixes[i];
+
+    if(!rasqal_strncasecmp((const char*)str, prefix, strlen(prefix)))
+      return 1;
+  }
+
+  return 0;
+}
+
+
 static int
 rasqal_iostream_write_html_literal(rasqal_world* world,
                                    raptor_iostream *iostr,
@@ -57,11 +80,14 @@ rasqal_iostream_write_html_literal(rasqal_world* world,
       case RASQAL_LITERAL_URI:
         str = RASQAL_GOOD_CAST(const unsigned char*, raptor_uri_as_counted_string(l->value.uri, &len));
         raptor_iostream_counted_string_write("<span class=\"uri\">", 18, iostr);
-        raptor_iostream_counted_string_write("<a href=\"", 9, iostr);
-        raptor_xml_escape_string_write(str, len, '"', iostr);
-        raptor_iostream_counted_string_write("\">", 2, iostr);
-        raptor_xml_escape_string_write(str, len, 0, iostr);
-        raptor_iostream_counted_string_write("</a>", 4, iostr);
+        if(rasqal_html_uri_is_link(str)) {
+          raptor_iostream_counted_string_write("<a href=\"", 9, iostr);
+          raptor_xml_escape_string_write(str, len, '"', iostr);
+          raptor_iostream_counted_string_write("\">", 2, iostr);
+          raptor_xml_escape_string_write(str, len, 0, iostr);
+          raptor_iostream_counted_string_write("</a>", 4, iostr);
+        } else
+          raptor_xml_escape_string_write(str, len, 0, iostr);
         break;
 
       case RASQAL_LITERAL_BLANK:
