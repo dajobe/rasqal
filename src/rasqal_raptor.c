@@ -313,11 +313,8 @@ rasqal_raptor_init_triples_source_common(rasqal_world* world,
                                               rtsc,
                                               rasqal_raptor_generate_id_handler);
 
-#ifdef RAPTOR_FEATURE_NO_NET
     if(flags & 1)
-      raptor_set_feature(parser, RAPTOR_FEATURE_NO_NET,
-                         rdf_query->features[RASQAL_FEATURE_NO_NET]);
-#endif
+      raptor_parser_set_option(parser, RAPTOR_OPTION_NO_NET, NULL, 1);
 
     if(iostr) {
       rc = raptor_parser_parse_iostream(parser, iostr, dg->base_uri);

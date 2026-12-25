@@ -21,8 +21,15 @@
 
 SPARQL_MANIFEST_FILE= manifest.ttl
 
+TEST_EXTENSIONS = .test
+TESTS = service-no-net.test
+
+AM_TESTS_ENVIRONMENT = \
+  ROQET='$(abs_top_builddir)/utils/roqet'; export ROQET; \
+  SERVICE_NO_NET_PYTHON='$(PYTHON3)'; export SERVICE_NO_NET_PYTHON;
+
 EXTRA_DIST= \
-$(SPARQL_MANIFEST_FILE)
+$(SPARQL_MANIFEST_FILE) $(TESTS) service-no-net.py
 
 CLEANFILES=sparql-parser-positive-plan.ttl
 

@@ -1,0 +1,11 @@
+#!/bin/sh
+
+set -eu
+
+python=${SERVICE_NO_NET_PYTHON-python3}
+if ! "$python" -c 'import sys; sys.exit(sys.version_info[0] != 3)' 2>/dev/null; then
+  echo 'Python 3 is required for the SERVICE noNet test'
+  exit 77
+fi
+
+exec "$python" "$(dirname "$0")/service-no-net.py" "$ROQET"

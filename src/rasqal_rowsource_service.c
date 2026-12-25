@@ -58,19 +58,27 @@ static int
 rasqal_service_rowsource_init(rasqal_rowsource* rowsource, void *user_data)
 {
   rasqal_service_rowsource_context* con;
+  rasqal_query* query;
 
   con = (rasqal_service_rowsource_context*)user_data;
+  query = con->query;
 
-  con->rowsource = rasqal_service_execute_as_rowsource(con->svc,
-                                                       con->query->vars_table);
+  if(query->features[RASQAL_FEATURE_NO_NET]) {
+    if(!(con->flags & RASQAL_ENGINE_BITFLAG_SILENT))
+      rasqal_log_error_simple(query->world, RAPTOR_LOG_LEVEL_ERROR,
+                              &query->locator,
+                              "Network access denied for SERVICE (noNet)");
+  } else {
+    con->rowsource = rasqal_service_execute_as_rowsource(con->svc,
+                                                         query->vars_table);
+  }
 
   if(!con->rowsource) {
     /* Silent errors return an empty rowsource */
 
     if(con->flags & RASQAL_ENGINE_BITFLAG_SILENT) {
-      con->rowsource = rasqal_new_empty_rowsource(con->query->world,
-                                                  con->query);
-      return 0;
+      con->rowsource = rasqal_new_empty_rowsource(query->world, query);
+      return !con->rowsource;
     }
 
     return 1;
