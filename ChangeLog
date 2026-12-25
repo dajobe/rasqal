@@ -1,5 +1,25 @@
 2026-12-25  Dave Beckett <dave@dajobe.org>
 
+	* .github/scripts/install-raptor.sh, .github/workflows/ci.yml,
+	.github/workflows/codeql.yml, .github/workflows/release-ci.yml: Cached
+	the Raptor release tarballs used by CI
+
+	A CodeQL job failed because its runner could not connect to
+	download.librdf.org. Each of its four attempts took over two minutes
+	to give up. The workflows now keep the release tarballs in the GitHub
+	Actions cache, so most jobs do not need the server, and the download
+	gives up sooner and tries more often.
+
+	- .github/scripts/install-raptor.sh (unpack_release): Added use of a
+	  tarball already present if its checksum is right, and otherwise a
+	  new download with a 15 second connection timeout and 8 retries. A
+	  file with the wrong checksum is never kept under the name used by
+	  the cache.
+	- .github/workflows/ci.yml, .github/workflows/codeql.yml,
+	  .github/workflows/release-ci.yml: Added a cache step to the jobs
+	  that use a Raptor release. The cache key changes when the script,
+	  which has the versions and checksums, changes.
+
 	* RELEASE.html: Removed a confusing PCRE2 remark from the 0.9.34
 	release notes
 
@@ -8,6 +28,26 @@
 	builds.
 
 	- Removed the sentence from the paragraph for issue #140.
+
+	* src/rasqal_rowsource_triples.c: Fixed a heap overflow in the triples
+	rowsource for large queries
+
+	The triples rowsource allocates a matrix with one entry for each pair
+	of triple pattern and variable. The size was calculated as an int, so
+	it could wrap around to a small positive number and the rowsource then
+	wrote past the end of the buffer. A graph pattern of 65537 triple
+	patterns that uses 65537 variables, which is a 2 MB query, was enough
+	to cause it. With 46341 of each the size became negative and the query
+	failed instead.
+
+	The matrix was added after 0.9.33, so no release has the problem. It
+	was found by CodeQL.
+
+	(rasqal_new_triples_rowsource): Calculated the matrix size as a size_t
+	and failed if it does not fit, so that the buffer always matches the
+	number of triple patterns and variables.
+	(column_var_matrix_lookup): Calculated the index as a size_t, since
+	the entries of a large matrix can be beyond INT_MAX.
 
 	* RELEASE.html: Added the PCRE1 REPLACE fix to the 0.9.34 release
 	notes
