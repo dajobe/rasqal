@@ -36,6 +36,8 @@
 #include <stdlib.h>
 #endif
 #include <stdarg.h>
+#include <errno.h>
+#include <limits.h>
 
 #include "rasqal.h"
 #include "rasqal_internal.h"
@@ -114,6 +116,65 @@ rasqal_query_write_sparql_uri(sparql_writer_context *wc,
 }
 
 
+/*
+ * rasqal_query_write_sparql_is_bare_number:
+ * @l: numeric literal
+ *
+ * INTERNAL - Check if a literal can be written without quotes and datatype
+ *
+ * The form of a bare SPARQL number gives its datatype: xsd:integer for
+ * digits alone, xsd:decimal with a '.' followed by a digit and xsd:double
+ * with an exponent.
+ *
+ * Return value: non-0 if the bare form is the same RDF term
+ */
+static int
+rasqal_query_write_sparql_is_bare_number(rasqal_literal* l)
+{
+  static const char digits[] = "0123456789";
+  const char* string = RASQAL_GOOD_CAST(const char*, l->string);
+  const char* p = string;
+  size_t whole;
+  size_t fraction = 0;
+  long value;
+
+  if(*p == '+' || *p == '-')
+    p++;
+  whole = strspn(p, digits);
+  p += whole;
+
+  if(!*p && whole) {
+    if(l->type != RASQAL_LITERAL_DECIMAL)
+      return l->type == RASQAL_LITERAL_INTEGER;
+
+    /* An xsd:integer too large for an int is held as an xsd:decimal, with
+     * nothing to show which it was.  It is much more likely to have been
+     * an integer.
+     */
+    errno = 0;
+    value = strtol(string, NULL, 10);
+    return errno == ERANGE || value < INT_MIN || value > INT_MAX;
+  }
+
+  if(*p == '.') {
+    p++;
+    fraction = strspn(p, digits);
+    p += fraction;
+    if(!*p && fraction)
+      return l->type == RASQAL_LITERAL_DECIMAL;
+  }
+
+  if((*p != 'e' && *p != 'E') || (!whole && !fraction))
+    return 0;
+  p++;
+  if(*p == '+' || *p == '-')
+    p++;
+  whole = strspn(p, digits);
+
+  return whole && !p[whole] && l->type == RASQAL_LITERAL_DOUBLE;
+}
+
+
 static void
 rasqal_query_write_sparql_literal(sparql_writer_context *wc,
                                   raptor_iostream* iostr, rasqal_literal* l)
@@ -153,24 +214,20 @@ rasqal_query_write_sparql_literal(sparql_writer_context *wc,
       raptor_iostream_write_byte(')', iostr);
       break;
 
-    case RASQAL_LITERAL_INTEGER:
-      raptor_iostream_decimal_write(l->value.integer, iostr);
-      break;
-
-    case RASQAL_LITERAL_DOUBLE:
-    case RASQAL_LITERAL_FLOAT:
-    case RASQAL_LITERAL_DECIMAL:
-      raptor_iostream_counted_string_write(l->string, l->string_len, iostr);
-      break;
-
     case RASQAL_LITERAL_VARIABLE:
       rasqal_query_write_sparql_variable(wc, iostr, l->value.variable);
       break;
 
+    case RASQAL_LITERAL_INTEGER:
+    case RASQAL_LITERAL_DOUBLE:
+    case RASQAL_LITERAL_FLOAT:
+    case RASQAL_LITERAL_DECIMAL:
     case RASQAL_LITERAL_BOOLEAN:
       /* Bare 0 and 1 parse as integers, so retain their Boolean datatype. */
-      if(l->string == rasqal_xsd_boolean_true ||
-         l->string == rasqal_xsd_boolean_false) {
+      if((l->type == RASQAL_LITERAL_BOOLEAN) ?
+         (l->string == rasqal_xsd_boolean_true ||
+          l->string == rasqal_xsd_boolean_false) :
+         rasqal_query_write_sparql_is_bare_number(l)) {
         raptor_iostream_counted_string_write(l->string, l->string_len, iostr);
         break;
       }

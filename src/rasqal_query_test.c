@@ -1997,6 +1997,26 @@ test_filter_scope_round_trips(rasqal_world* world)
 }
 
 
+static int
+test_service_text(rasqal_world* world, const char* request,
+                  raptor_uri* document_uri, const char* expected,
+                  int same_pattern)
+{
+  rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+  int failed;
+
+  if(!query)
+    return 1;
+  failed = rasqal_query_prepare(query, (const unsigned char*)request,
+                                document_uri) ||
+           check_service_text(query, expected, same_pattern);
+  if(failed)
+    fprintf(stderr, "SERVICE query changed for %s\n", request);
+  rasqal_free_query(query);
+  return failed;
+}
+
+
 /* Check that a SERVICE body keeps its meaning when sent to an endpoint */
 static int
 test_service_queries(rasqal_world* world)
@@ -2165,19 +2185,81 @@ test_service_queries(rasqal_world* world)
     return 1;
 
   for(i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-    rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
-
-    if(!query ||
-       rasqal_query_prepare(query, (const unsigned char*)cases[i].request,
-                            document_uri) ||
-       check_service_text(query, cases[i].expected, cases[i].same_pattern)) {
-      fprintf(stderr, "SERVICE query changed for %s\n", cases[i].request);
+    if(test_service_text(world, cases[i].request, document_uri,
+                         cases[i].expected, cases[i].same_pattern))
       failures++;
-    }
-    if(query)
-      rasqal_free_query(query);
   }
   raptor_free_uri(document_uri);
+  return failures;
+}
+
+
+static int
+test_numeric_round_trips(rasqal_world* world)
+{
+  /* Each lexical form and datatype, and the form expected in a query */
+  static const struct {
+    const char* lexical;
+    const char* datatype;
+    const char* expected;
+  } cases[] = {
+    { "1", "integer", "1" },
+    { "01", "integer", "01" },
+    { "+1", "integer", "+1" },
+    { "-1", "integer", "-1" },
+    { "99999999999999999999", "integer", "99999999999999999999" },
+    { "1", "int", NULL },
+    { "1", "decimal", NULL },
+    { "1.50", "decimal", "1.50" },
+    { "-.5", "decimal", "-.5" },
+    { "1.", "decimal", NULL },
+    { "1", "double", NULL },
+    { "1.5", "double", NULL },
+    { "1e0", "double", "1e0" },
+    { "-1.5E+01", "double", "-1.5E+01" },
+    /* Rasqal does not treat this as a valid double */
+    { ".5e1", "double", NULL },
+    { "1.e1", "double", "1.e1" },
+    { "INF", "double", NULL },
+    { "NaN", "double", NULL },
+    { "1", "float", NULL },
+    { "1.5", "float", NULL },
+    { "1.5e1", "float", NULL }
+  };
+#define TEST_XSD "http://www.w3.org/2001/XMLSchema#"
+  size_t i;
+  int failures = 0;
+
+  for(i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    char request[512];
+    char expected[512];
+    char typed[128];
+    const char* term = cases[i].expected;
+
+    raptor_snprintf(typed, sizeof(typed), "\"%s\"^^<" TEST_XSD "%s>",
+                    cases[i].lexical, cases[i].datatype);
+    if(!term)
+      term = typed;
+    raptor_snprintf(request, sizeof(request),
+                    "SELECT * WHERE { SERVICE <http://example.org/sparql> { "
+                    "?s ?p %s BIND(%s AS ?x) VALUES ?v { %s } "
+                    "FILTER(?o = %s) } }", typed, typed, typed, typed);
+    raptor_snprintf(expected, sizeof(expected),
+                    "SELECT *\n"
+                    "WHERE {\n"
+                    "  {\n"
+                    "    ?s ?p %s .\n"
+                    "  }\n\n"
+                    "  BIND(%s AS ?x)\n\n"
+                    "  VALUES ?v { %s }\n"
+                    "  FILTER( ( ?o = %s ) )\n"
+                    "}\n", term, term, term, term);
+    if(test_service_text(world, request, NULL, expected, 1)) {
+      fprintf(stderr, "Numeric literal %s changed\n", typed);
+      failures++;
+    }
+  }
+#undef TEST_XSD
   return failures;
 }
 
@@ -2388,6 +2470,11 @@ main(int argc, char **argv) {
   }
 
   if(test_service_queries(world)) {
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_numeric_round_trips(world)) {
     rc = 1;
     goto tidy;
   }
