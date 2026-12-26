@@ -125,6 +125,10 @@ from making network requests.  Fixes <a href="https://github.com/dajobe/rasqal/i
 status 2.  0.9.33 gave the exit status without the message.  Use
 <code>-W 0</code> to turn off both.</p>
 
+<p>Some error messages now include the query URI and line number.  An
+undeclared prefix now gives one error, without a second one about a
+syntax error at the end of the query.</p>
+
 <p>The warnings about variables that are bound but unused, or used but
 never bound, now check each <code>SELECT</code> separately and also check
 <code>UNION</code> alternatives and the templates of SPARQL updates.  This
@@ -297,6 +301,13 @@ extra members outside terms.  The <code>json</code> writer is still
 available without YAJL.</p>
 
 <p>Added writing of <code>ASK</code> results as CSV and TSV.</p>
+
+<p>CSV, TSV and SPARQL XML results with no rows now list the variable
+names, which 0.9.33 left out.</p>
+
+<p>Fixed writing an infinite <code>xsd:double</code> calculated by a
+query.  It is now <code>INF</code> or <code>-INF</code>, but was
+<code>INFE0</code> or had a stray character at the end.</p>
 
 <p>Fixed reading CSV and TSV results that have a header and no rows.
 Fixes <a href="https://github.com/dajobe/rasqal/issues/78">Issue #78</a></p>
