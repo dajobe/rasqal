@@ -1,5 +1,31 @@
 2026-12-25  Dave Beckett <dave@dajobe.org>
 
+	* autogen.sh, tests/Makefile.am, tests/autogen-args.sh: Fixed
+	autogen.sh passing arguments with spaces to configure
+
+	Joining the arguments and evaluating them again split a value such as
+	--enable-query-languages="sparql laqrs" into separate options, so
+	configure failed. Dry runs instead combined all the arguments into a
+	single word. Both paths now keep the original arguments and put the
+	script's defaults first.
+
+	This is the same fix and test as in Raptor, which has a copy of the
+	script. See https://github.com/dajobe/raptor/issues/180
+
+	- autogen.sh: Passed user arguments unchanged to configure, evaluated
+	  only the built-in defaults and checked the argument count for the
+	  warning.
+	- autogen.sh (quote_args): Added quoting of the arguments in the
+	  displayed configure command so that a dry run can be replayed in a
+	  POSIX shell.
+	- autogen.sh: Disabled shellcheck warnings for variables that are used
+	  through eval.
+	- tests/autogen-args.sh (run_autogen, check_args, check, fail): Added
+	  a test of normal runs, dry runs, NOCONFIGURE and configure failures
+	  that uses a stub configure.
+	- tests/Makefile.am: Added the test to make check and the
+	  distribution.
+
 	* docs/, scripts/fix-gtkdoc-header.py, src/rasqal.h.in: Fixed GTK-Doc
 	warnings in the API documentation
 
