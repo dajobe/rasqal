@@ -247,6 +247,12 @@ sparql_parser.c: $(srcdir)/sparql_parser.y $(top_srcdir)/libfsp/scripts/postproc
 
 sparql_parser.h: sparql_parser.c ; @exit 0
 
+# sparql_parser.c includes sparql_lexer.h, which is generated after it, so
+# a parallel make must wait for it before compiling any of these
+sparql_parser.lo \
+sparql_lexer_alloc_test-sparql_parser.$(OBJEXT) \
+sparql_parser_test-sparql_parser.$(OBJEXT): sparql_lexer.h
+
 endif
 
 
