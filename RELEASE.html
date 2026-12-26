@@ -214,6 +214,10 @@ language shared by all values.  Fixes <a href="https://github.com/dajobe/rasqal/
 named graphs when it contains a subquery with <code>ORDER BY</code> or
 <code>GROUP BY</code>.  Fixes <a href="https://github.com/dajobe/rasqal/issues/70">Issue #70</a></p>
 
+<p>Fixed three or more triple patterns joined with an
+<code>OPTIONAL</code>, <code>UNION</code>, group or subquery.  These could
+lose solutions, or return ones that do not match the data.</p>
+
 <p>An <code>OPTIONAL</code> with nothing before it now returns one
 solution when it does not match, and a <code>BIND</code> or
 <code>SELECT</code> expression that fails leaves its variable unbound and
