@@ -1,5 +1,19 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* src/rasqal_rowsource_exists.c, src/rasqal_triples_source_test.c,
+	tests/sparql/exists: Fixed EXISTS ignoring a repeated variable in one
+	triple
+
+	FILTER EXISTS { ?x :p ?x } was true if there was any :p triple, even
+	when none had the same subject and object, and NOT EXISTS was wrong
+	the same way.
+
+	This was not in any release.
+
+	- (rasqal_check_triple_exists_in_data): Bind the matches when a
+	  variable is repeated, then unset the variables.
+	- src/rasqal_triples_source_test.c, tests/sparql/exists: Added tests.
+
 	* src/rasqal_rowsource_triples.c, src/rasqal_triples_source_test.c:
 	Fixed joins of three or more triple patterns using changed variables
 
