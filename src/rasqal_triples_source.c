@@ -42,6 +42,20 @@
 
 
 /**
+ * SECTION:section-triples_source
+ * @section_id: rasqal-section-triples-source
+ * @title: Triples Source
+ * @short_description: Source of matches to a triple pattern.
+ *
+ * A factory that provides the raw triple matches for a triple pattern
+ * against some RDF graph.  The #rasqal_triples_source_factory
+ * must create a new #rasqal_triples_source that can be used
+ * to initialise and build a #rasqal_triples_match for some
+ * #rasqal_triple (subject, predicate, object, origin URI).
+ */
+
+
+/**
  * rasqal_set_triples_source_factory:
  * @world: rasqal_world object
  * @register_fn: registration function

@@ -55,6 +55,16 @@
 #include "rasqal_internal.h"
 
 
+/**
+ * SECTION:section-utilities
+ * @section_id: rasqal-section-utilities
+ * @title: Utilities
+ * @short_description: Utility functions.
+ *
+ * Miscellaneous utility functions.
+ */
+
+
 
 
 

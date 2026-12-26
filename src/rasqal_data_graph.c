@@ -41,6 +41,19 @@
 #include "rasqal_internal.h"
 
 
+/**
+ * SECTION:section-data
+ * @section_id: rasqal-section-data
+ * @title: Data Graphs
+ * @short_description: RDF graph sources for triples.
+ *
+ * Data graphs are used in the query to describe RDF graphs that can be
+ * used to query against.  The graphs can be used either with #raptor_uri
+ * to name the graph, or without a name.  The query language determines
+ * which graphs are used in the query.
+ */
+
+
 static rasqal_data_graph*
 rasqal_new_data_graph_common(rasqal_world* world,
                              raptor_uri* uri,

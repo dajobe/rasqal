@@ -42,6 +42,19 @@
 
 
 /**
+ * SECTION:section-triple
+ * @section_id: rasqal-section-triple
+ * @title: Triples
+ * @short_description: Triple pattern or RDF triple.
+ *
+ * An object for a triple pattern or an RDF triple in a query.  It
+ * contains the three parts of an RDF triple - subject, predicate,
+ * object as well as origin for matching triples in some graph (such as
+ * with the SPARQL <literal>GRAPH</literal>).
+ */
+
+
+/**
  * rasqal_new_triple:
  * @subject: Triple subject.
  * @predicate: Triple predicate.

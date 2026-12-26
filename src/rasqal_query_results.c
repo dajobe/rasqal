@@ -40,6 +40,25 @@
 #include "rasqal.h"
 #include "rasqal_internal.h"
 
+
+/**
+ * SECTION:section-query_results
+ * @section_id: rasqal-section-query-results
+ * @title: Query Results
+ * @short_description: Query results as variable bindings, boolean or RDF graphs.
+ *
+ * A query results object is only ever constructed by the internal
+ * query engine evaluating a #rasqal_query with rasqal_query_execute().
+ * It provides interface to the multiple types of result supported.
+ *
+ * There are a large set of methods for returning all or parts of a
+ * variable binding query result including the names, values or
+ * individuals.  A boolean result is straightforward to get with
+ * rasqal_query_results_get_boolean() and an RDF graph returns a
+ * sequence of raptor triples that can be easily passed to the Raptor
+ * library for serializing to a syntax.
+ */
+
 #ifdef RASQAL_SERVICE_ALLOC_TEST
 raptor_sequence* rasqal_result_sequence_new(raptor_data_free_handler,
                                             raptor_data_print_handler);

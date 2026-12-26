@@ -42,6 +42,21 @@
 #include "rasqal_internal.h"
 
 
+/**
+ * SECTION:section-query_results_formatter
+ * @section_id: rasqal-section-query-results-formatter
+ * @title: Query Results Formatter
+ * @short_description: Query results formatted into a syntax.
+ *
+ * Variable bindings and boolean query results can be formatted into
+ * different syntaxes such as SPARQL Query Results Format or JSON.
+ * The rasqal_query_results_formatter class allows choosing a formatter
+ * for a particular syntax and writing the syntax to a raptor_iostream
+ * which allows turning the syntax into a string, writing to a file
+ * handle or other custom destination.
+ */
+
+
 
 /*
  * rasqal_world_register_query_result_format_factory:

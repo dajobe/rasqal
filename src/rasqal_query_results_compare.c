@@ -39,6 +39,27 @@
 #include "rasqal_internal.h"
 #include "rasqal_graph_isomorphism.h"
 
+
+/**
+ * SECTION:section-query_results_compare
+ * @section_id: rasqal-section-query-results-compare
+ * @title: Query Results Compare
+ * @short_description: Compare two query results and report the differences.
+ *
+ * Compares two #rasqal_query_results of the same type, which can be
+ * variable bindings, boolean or RDF graph results.  A comparison is made
+ * with rasqal_new_query_results_compare() and run with
+ * rasqal_query_results_compare_execute(), which returns a
+ * #rasqal_query_results_compare_result that says whether the results are equal
+ * and descriptions of the differences found.
+ *
+ * The #rasqal_query_results_compare_options control whether the order of
+ * results matters, how blank nodes are matched, how literals are compared
+ * and how many differences are reported.  Initialise them with
+ * rasqal_query_results_compare_options_init() and set them with
+ * rasqal_query_results_compare_set_options().
+ */
+
 #ifndef STANDALONE
 
 /*

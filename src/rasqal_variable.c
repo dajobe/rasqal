@@ -41,6 +41,31 @@
 #include "rasqal.h"
 #include "rasqal_internal.h"
 
+
+/**
+ * SECTION:section-variable
+ * @section_id: rasqal-section-variable
+ * @title: Variables
+ * @short_description: Variable with names and literal value.
+ *
+ * A class to hold a variable with optional name and a
+ * #rasqal_literal value.  The name is not required for SPARQL
+ * anonymous variables.
+ */
+
+
+/**
+ * SECTION:section-variables-table
+ * @section_id: rasqal-section-variables-table
+ * @title: Variables Table
+ * @short_description: A table of variables with optional bound literal values.
+ *
+ * A table of #rasqal_variable usually associated with a #rasqal_query query
+ * or #rasqal_query_results query result set.  The order of the variables in
+ * the table may be significant, such as for a standalone query result set
+ * in which case it might define the order of variables in resulting rows.
+ */
+
 /* Variable usage debugging enabled at debug level 3 */
 
 #ifndef STANDALONE

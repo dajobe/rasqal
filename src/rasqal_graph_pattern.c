@@ -41,6 +41,23 @@
 #include "rasqal_internal.h"
 
 
+/**
+ * SECTION:section-graph_pattern
+ * @section_id: rasqal-section-graph-pattern
+ * @title: Graph patterns
+ * @short_description: Collections of triple patterns, sub-graph patterns with operators.
+ *
+ * Graph patterns form a tree structure that builds a #rasqal_query
+ * top-level graph pattern (see rasqal_query_get_query_graph_pattern())
+ * which may have sub-graph patterns.  Graph patterns at the leaf of the
+ * tree operate over triple patterns (#rasqal_triple) matching the
+ * RDF triples in the data sources for %RASQAL_GRAPH_PATTERN_OPERATOR_BASIC
+ * or %RASQAL_GRAPH_PATTERN_OPERATOR_OPTIONAL.  Other graph pattern
+ * operators operate over sub graph patterns and group them, union them
+ * or apply a GRAPH matching keyword (%RASQAL_GRAPH_PATTERN_OPERATOR_GRAPH).
+ */
+
+
 /*
  * rasqal_new_graph_pattern:
  * @query: #rasqal_graph_pattern query object

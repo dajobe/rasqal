@@ -42,6 +42,18 @@
 
 
 /**
+ * SECTION:section-prefix
+ * @section_id: rasqal-section-prefix
+ * @title: Prefixes
+ * @short_description: XML QName-style prefixes made from a URI and a short text prefix.
+ *
+ * Used inside a #rasqal_query to declare syntax prefix abbreviations
+ * for URIs.  Once a #rasqal_query is constructed, these are for information
+ * only.
+ */
+
+
+/**
  * rasqal_new_prefix:
  * @world: rasqal_world object
  * @prefix: Short prefix string to stand for URI (or NULL)

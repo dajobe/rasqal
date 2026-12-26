@@ -42,6 +42,20 @@
 #include "rasqal.h"
 #include "rasqal_internal.h"
 
+
+/**
+ * SECTION:section-service
+ * @section_id: rasqal-section-service
+ * @title: Service
+ * @short_description: Execute queries remotely via a SPARQL HTTP Protocol service.
+ *
+ * The SPARQL Protocol defines an HTTP binding that enables remote
+ * queries to be executed over specified default and named graphs.
+ * This class allows that to be constructed and executed, returning
+ * a Rasqal query results #rasqal_query_results that may be used,
+ * for example, with a formatter to generate output.
+ */
+
 #define DEFAULT_FORMAT "application/sparql-results+xml"
 #define DEFAULT_FORMAT_LEN 30
 

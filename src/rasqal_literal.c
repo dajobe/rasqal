@@ -66,6 +66,18 @@
 #include "rasqal_internal.h"
 
 
+/**
+ * SECTION:section-literal
+ * @section_id: rasqal-section-literal
+ * @title: Literal
+ * @short_description: RDF literals and RDF query-specific literals.
+ *
+ * A class for handling RDF terms (URI, blank nodes, strings, datatyped
+ * literals) as well as those natively used in a query such as
+ * boolean, double, floating, integer, regex pattern and variables.
+ */
+
+
 
 #ifndef STANDALONE
 

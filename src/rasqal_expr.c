@@ -42,6 +42,19 @@
 #include "rasqal_internal.h"
 
 
+/**
+ * SECTION:section-expression
+ * @section_id: rasqal-section-expression
+ * @title: Expressions
+ * @short_description: Query language expressions.
+ *
+ * Expressions form an expression tree that can be evaluated using
+ * rasqal_expression_evaluate() over #rasqal_op operators, #rasqal_literal
+ * constants and #rasqal_variable values bound in some
+ * #rasqal_query_results.  The result is a #rasqal_literal value.
+ */
+
+
 
 
 #ifndef STANDALONE

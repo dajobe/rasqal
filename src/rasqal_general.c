@@ -44,6 +44,20 @@
 #include <git-version.h>
 #endif
 
+
+/**
+ * SECTION:section-general
+ * @section_id: rasqal-section-general
+ * @title: General library facilities
+ * @short_description: Startup and shutdown, memory handling, version checks and misc functions.
+ *
+ * The functions in this section cover general library features such
+ * as startup and shutdown, checking the current library version and
+ * dealing with memory allocation and freeing.  It also provides
+ * functions to enumerate and check the supported query languages,
+ * their names, labels and URI.
+ */
+
 /* prototypes for helper functions */
 static void rasqal_delete_query_language_factories(rasqal_world*);
 static void rasqal_free_query_language_factory(rasqal_query_language_factory *factory);

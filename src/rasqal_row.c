@@ -41,6 +41,18 @@
 #include "rasqal_internal.h"
 
 
+/**
+ * SECTION:section-row
+ * @section_id: rasqal-section-row
+ * @title: Query Result Row
+ * @short_description: Result row in a query result set containing a set of literals that are bound to variables.
+ *
+ * An ordered row of #rasqal_literal values that are each bound to
+ * #rasqal_variable defined in an associated #rasqal_variables_table inside
+ * a #rasqal_query_results query result set.
+ */
+
+
 
 
 static rasqal_row*

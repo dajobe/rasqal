@@ -43,6 +43,18 @@
 #include "rasqal.h"
 #include "rasqal_internal.h"
 
+
+/**
+ * SECTION:section-xsd
+ * @section_id: rasqal-section-xsd
+ * @title: XML Schema Datetime and Decimals
+ * @short_description: XML Schema datetime and arbitrary length decimal number arithmetic.
+ *
+ * Classes for providing XSD datatypes for Datetimes plus Decimals with
+ * arbitrary length floating point decimals and standard
+ * operators on the Decimals suitable for SPARQL.
+ */
+
 /* Local definitions */
  
 static int rasqal_xsd_datetime_parse(const char *datetime_string, rasqal_xsd_datetime *result, int is_dateTime);

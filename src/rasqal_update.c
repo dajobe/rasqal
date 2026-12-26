@@ -40,6 +40,19 @@
 #include "rasqal_internal.h"
 
 
+/**
+ * SECTION:section-updates
+ * @section_id: rasqal-section-updates
+ * @title: Updates
+ * @short_description: Graph update operations
+ *
+ * This class provides an object to record a graph update operation
+ * with adding and/or removing triples, using a templated insert/delete
+ * with optional where clause.  It is designed to be able to record
+ * the SPARQL 1.1 Update operations.
+ */
+
+
 static const char* const rasqal_update_type_labels[RASQAL_UPDATE_TYPE_LAST + 1] = {
   "Unknown",
   "CLEAR",
