@@ -67,6 +67,21 @@ dist-gzip: distdir
 	test "$$rc" = 0 || exit "$$rc"
 	$(am__post_remove_distdir)
 
+# HTML pages in the distribution that are generated from man pages
+HTML_MAN_PAGES = utils/roqet.html utils/rasqal-compare.html
+
+# Refuse to distribute an HTML man page without any sections, which a groff
+# without working HTML output can leave behind.  This checks the copies in
+# the distribution so it also finds old pages that make did not rebuild.
+dist-hook:
+	@for page in $(HTML_MAN_PAGES); do \
+	  grep "<h2" "$(distdir)/$$page" >/dev/null || { \
+	    echo "ERROR: $$page is empty or has no man page sections." >&2; \
+	    echo "Delete it, then run make dist in maintainer mode with a groff that supports -Txhtml." >&2; \
+	    exit 1; \
+	  }; \
+	done
+
 # Check the extracted archive for paths that exceed the v7 tar limit.
 .PHONY: distcheck-hook
 distcheck-hook:
