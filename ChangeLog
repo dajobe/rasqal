@@ -1,3 +1,16 @@
+2026-12-26  Dave Beckett <dave@dajobe.org>
+
+	* RELEASE.html: Added output changes to the 0.9.34 release notes
+
+	Describe the variable names in results with no rows, the format of
+	infinite doubles and the changes to error messages.
+
+	* configure.ac: Fixed YAJL check changing the link order
+
+	The check left the YAJL library directory at the start of LDFLAGS, so
+	another Raptor installed there was linked instead of the one that
+	pkg-config found.
+
 2026-12-25  Dave Beckett <dave@dajobe.org>
 
 	* autogen.sh, tests/Makefile.am, tests/autogen-args.sh: Fixed
