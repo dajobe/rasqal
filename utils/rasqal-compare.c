@@ -234,7 +234,7 @@ print_help(rasqal_world* world, raptor_world* raptor_world_ptr)
   puts("    1  Results are different");
   puts("    2  Error occurred");
 
-  puts("\nReport bugs to http://bugs.librdf.org/");
+  puts("\nReport bugs to https://github.com/dajobe/rasqal/issues");
 }
 
 

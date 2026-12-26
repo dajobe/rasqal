@@ -163,7 +163,7 @@ print_help(rasqal_world* world, raptor_world* raptor_world_ptr)
   puts(HELP_TEXT("q", "quiet           ", "No extra information messages"));
   puts(HELP_TEXT("t TEST", "test TEST  ", "Run just one TEST"));
   puts(HELP_TEXT("v", "version         ", "Print the Rasqal version"));
-  puts("\nReport bugs to http://bugs.librdf.org/");
+  puts("\nReport bugs to https://github.com/dajobe/rasqal/issues");
 }
 
 

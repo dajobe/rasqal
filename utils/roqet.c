@@ -858,7 +858,7 @@ print_help(rasqal_world* world, raptor_world* raptor_world_ptr)
   puts("\nDEBUG options:");
   puts(HELP_TEXT_LONG("store-results BOOL", "Set store results yes/no BOOL"));
 #endif
-  puts("\nReport bugs to http://bugs.librdf.org/");
+  puts("\nReport bugs to https://github.com/dajobe/rasqal/issues");
 }
 
 
