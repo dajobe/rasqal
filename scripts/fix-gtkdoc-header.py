@@ -42,6 +42,14 @@ def main():
         # and unsigned char in a handler typedef
         line = re.sub(r"typedef unsigned char\s*\*", "typedef char *", line)
 
+        # and takes the name of a plain long parameter to be its type
+        line = re.sub(r"\blong (\w+)(?=[,)])", r"long int \1", line)
+
+        # and only pairs struct _name with a typedef of the same name
+        line = re.sub(
+            r"^((?:typedef )?struct )(rasqal_\w+)_s(?=;| \{| \w+;)", r"\1_\2", line
+        )
+
         print(line, end="")
 
 

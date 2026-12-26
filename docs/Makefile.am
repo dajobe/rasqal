@@ -52,6 +52,7 @@ EXTRA_HFILES=$(builddir)/rasqal-fake.h
 # Headers to ignore: yes rasqal.h is intended to be in this list
 # since it is added as a fixed file rasqal-fake.h by EXTRA_HFILES above
 IGNORE_HFILES= \
+	git-version.h \
 	rasqal.h \
 	rasqal_config.h \
 	rasqal_getopt.h \
@@ -61,6 +62,7 @@ IGNORE_HFILES= \
 	sparql_lexer.h \
 	sparql_parser.h \
 	ssort.h \
+	sv_config.h \
 	win32_rasqal_config.h \
 	mtwist_config.h
 
@@ -131,13 +133,6 @@ librasqal.html: $(srcdir)/librasqal.3 $(top_srcdir)/scripts/fix-groff-xhtml.py
 	$(PYTHON3) $(top_srcdir)/scripts/fix-groff-xhtml.py $@.tmp < $@.xhtml
 	rm -f $@.xhtml
 	mv $@.tmp $@
-
-# FIXME: automate updating the rasqal-overrides.txt definition of
-#   rasqal_triples_match  rasqal_triples_source
-# based on the definitions of the struct NAME_s in ../src/rasqal.h
-#
-# rasqal-overrides.txt: rasqal-overrides.txt.in $(srcdir)/src/rasqal.h
-#	$(PERL) $(srcdir)/update-overrides $< $(srcdir)/src/rasqal.h $@
 
 README: README.html
 	$(LYNX) $(LYNXARGS) $< > $@

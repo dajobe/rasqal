@@ -582,7 +582,6 @@ typedef struct {
  * @type: Type of literal.
  * @string: String form of literal for literal types UTF-8 string, pattern, qname, blank, double, float, decimal, datetime.
  * @string_len: Length of @string.
- * @value: Alternate value content.
  * @language: Language for string literal type.
  * @datatype: Datatype for string literal type.
  * @flags: Flags for literal types
@@ -590,6 +589,9 @@ typedef struct {
  * @valid: >0 if literal format is a valid lexical form for this datatype. 0 if not valid. <0 if this has not been checked yet
  *
  * Rasqal literal class.
+ *
+ * The value union field holds the native value for the literal types
+ * that have one, such as integer, double, URI, variable and decimal.
  *
  */
 struct rasqal_literal_s {
@@ -732,7 +734,8 @@ struct rasqal_literal_s {
  * @RASQAL_EXPR_UUID: Expression for SPARQL 1.1 UUID()
  * @RASQAL_EXPR_STRUUID: Expression for SPARQL 1.1 STRUUID()
  * @RASQAL_EXPR_EXISTS: Expression for SPARQL 1.1 EXISTS { graph_pattern }
- * @RASQAL_EXPR_NOT_EXISTS: Expression for SPARQL 1.1 NOT EXISTS { graph_pattern  * @RASQAL_EXPR_UNKNOWN: Internal
+ * @RASQAL_EXPR_NOT_EXISTS: Expression for SPARQL 1.1 NOT EXISTS { graph_pattern }
+ * @RASQAL_EXPR_UNKNOWN: Internal
  * @RASQAL_EXPR_LAST: Internal
  *
  * Rasqal expression operators.  A mixture of unary, binary and
@@ -1120,6 +1123,7 @@ typedef struct {
  * @RASQAL_GRAPH_PATTERN_OPERATOR_GRAPH: A graph term + a graph pattern and constraints.
  * @RASQAL_GRAPH_PATTERN_OPERATOR_FILTER: A filter graph pattern with an expression
  * @RASQAL_GRAPH_PATTERN_OPERATOR_BIND: BIND(?var AS Expression) (SPARQL 1.1)
+ * @RASQAL_GRAPH_PATTERN_OPERATOR_LET: Former name of #RASQAL_GRAPH_PATTERN_OPERATOR_BIND
  * @RASQAL_GRAPH_PATTERN_OPERATOR_SELECT: SELECT graph pattern
  * @RASQAL_GRAPH_PATTERN_OPERATOR_SERVICE: SERVICE graph pattern
  * @RASQAL_GRAPH_PATTERN_OPERATOR_MINUS: MINUS graph pattern
@@ -1592,10 +1596,6 @@ typedef struct {
 
 /**
  * rasqal_query_results_compare:
- * @world: rasqal world
- * @first_results: first query results to compare
- * @second_results: second query results to compare
- * @options: comparison options
  *
  * Query results comparison context
  */

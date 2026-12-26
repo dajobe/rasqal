@@ -451,14 +451,12 @@ RASQAL_API
 RASQAL_LITERAL_UDT_DEFINED
 RASQAL_QUERY_RESULTS_FORMATTER_DECLARED
 RASQAL_WORLD_DECLARED
-bind_match
-finish
-free_triples_source
-init_triples_match
-is_end
-next_match
-rasqal_expression_s
 rasqal_random
-support_feature
-triple_present
+<SUBSECTION Private>
+# Names from other libraries that the documentation cannot link to
+FILE
+rand_r
+raptor_free_uri
+raptor_sequence_pop
+raptor_world_set_log_handler
 </SECTION>
