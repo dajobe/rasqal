@@ -214,7 +214,17 @@ static const struct {
     "g1 n1 n2 n3\ng2 n1 n3 g2\ng2 g1 n1 n3\n" },
   { "GRAPH with a fixed graph",
     "SELECT ?a ?b ?c WHERE { ?a :next ?b GRAPH :g1 { ?b :in ?c } }",
-    "n0 n1 n2\nn1 n2 n3\n" }
+    "n0 n1 n2\nn1 n2 n3\n" },
+  { "three patterns then OPTIONAL",
+    "SELECT ?a ?c ?x WHERE { ?a :next ?b . ?c :blocked ?y . ?a :color ?x "
+    "OPTIONAL { ?a :self ?d } }",
+    "n0 n1 red\nn0 n1 red\nn0 n4 red\nn0 n4 red\nn1 n1 red\nn1 n1 blue\n"
+    "n1 n4 red\nn1 n4 blue\nn1 n1 red\nn1 n1 blue\nn1 n4 red\n"
+    "n1 n4 blue\n" },
+  { "three patterns joined with a UNION",
+    "SELECT ?a ?c ?x WHERE { ?a :next ?b . ?c :blocked ?y . ?a :color ?x { "
+    "?a :self ?d } UNION { ?c :self ?a } }",
+    "n0 n1 red\nn0 n1 red\nn0 n4 red\nn0 n4 red\n" }
 };
 
 #define TESTS_COUNT (sizeof(tests) / sizeof(tests[0]))

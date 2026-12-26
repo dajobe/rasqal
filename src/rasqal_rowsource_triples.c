@@ -555,6 +555,23 @@ rasqal_triples_rowsource_get_next_constraint_based_row(rasqal_rowsource* rowsour
     con->current_column = con->start_column;
   }
 
+  /* Bind the columns before the current one again to restore their values.
+   *
+   * Other rowsources may have changed shared variables since the last row.
+   * For example, in a query like:
+   *   { ?a rdf:type :T . ?b rdf:type :T } JOIN { ?a :p ?x }
+   * the right rowsource binds ?a while iterating, replacing the value set by
+   * this (left) rowsource.
+   *
+   * This must be done before matching any more triples, since these values
+   * constrain the later columns as well as being returned in the row.
+   */
+  for(column = con->start_column; column < con->current_column; column++) {
+    m = &con->triple_meta[column - con->start_column];
+    if(m->triples_match && m->parts)
+      rasqal_triples_match_bind_match(m->triples_match, m->bindings, m->parts);
+  }
+
 #ifdef RASQAL_DEBUG
   if(rasqal_get_debug_level() >= 2) {
     RASQAL_DEBUG2("Processing column %d\n", con->current_column);
@@ -568,25 +585,6 @@ rasqal_triples_rowsource_get_next_constraint_based_row(rasqal_rowsource* rowsour
     if(con->current_column > con->end_column) {
       /* All columns processed - we have a complete solution */
       RASQAL_DEBUG1("All columns bound successfully - solution found\n");
-
-      /* CRITICAL FIX: Re-bind all columns to ensure variables have correct values.
-       *
-       * When this rowsource is used in a join operation, other rowsources may
-       * modify shared variables between calls. For example, in a query like:
-       *   { ?a rdf:type :T . ?b rdf:type :T } JOIN { ?a :p ?x }
-       * the right rowsource will rebind variable ?a while iterating, corrupting
-       * the value set by this (left) rowsource. We must restore all variable
-       * values from the current iterator positions before the row is created.
-       *
-       * Without this fix, rows can be created with incorrect variable values,
-       * leading to wrong query results (e.g., [s3,s2] instead of [s1,s2]).
-       */
-      for(column = con->start_column; column <= con->end_column; column++) {
-        rasqal_triple_meta *rebind_m = &con->triple_meta[column - con->start_column];
-        if(rebind_m->triples_match && rebind_m->parts) {
-          rasqal_triples_match_bind_match(rebind_m->triples_match, rebind_m->bindings, rebind_m->parts);
-        }
-      }
 
       /* Advance rightmost column for next iteration */
       m = &con->triple_meta[con->end_column - con->start_column];
