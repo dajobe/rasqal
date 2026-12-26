@@ -1,5 +1,20 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* RELEASE.html, src/rasqal_query_transform.c, tests/sparql/bugs:
+	Fixed merging triple patterns taking in those of other patterns (#145)
+
+	A group with triple patterns, then a nested group of triple patterns,
+	then another pattern such as OPTIONAL, UNION, MINUS, [NOT] EXISTS or a
+	subquery returned wrong rows without an error. The triple patterns of
+	the last part were also required by the group.
+
+	- (rasqal_graph_patterns_count_mergeable): Added to count the basic
+	  graph patterns whose triples are next to each other.
+	- (rasqal_query_merge_triple_patterns,
+	  rasqal_query_merge_graph_patterns): Only merge those.
+	- (check_values): Allowed a test to expect no VALUES blocks.
+	- tests/sparql/bugs: Added tests for issue #145.
+
 	* RELEASE.html: Added the triple pattern join fix to the 0.9.34
 	release notes
 
