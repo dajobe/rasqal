@@ -218,6 +218,11 @@ named graphs when it contains a subquery with <code>ORDER BY</code> or
 <code>OPTIONAL</code>, <code>UNION</code>, group or subquery.  These could
 lose solutions, or return ones that do not match the data.</p>
 
+<p>Fixed triple patterns followed by a nested group of triple patterns and
+then another pattern such as <code>OPTIONAL</code> or <code>UNION</code>.
+These returned wrong rows, since the triple patterns of the last part were
+also required outside it.  Fixes <a href="https://github.com/dajobe/rasqal/issues/145">Issue #145</a></p>
+
 <p>An <code>OPTIONAL</code> with nothing before it now returns one
 solution when it does not match, and a <code>BIND</code> or
 <code>SELECT</code> expression that fails leaves its variable unbound and

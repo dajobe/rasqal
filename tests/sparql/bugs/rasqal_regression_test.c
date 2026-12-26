@@ -104,6 +104,7 @@ static const struct {
   { "116", tests_116, 0 },
   { "119", tests_119, 0 },
   { "122", tests_122, 0 },
+  { "145", tests_145, 0 },
   { NULL, NULL, 0 }
 };
 
@@ -343,10 +344,13 @@ check_values(rasqal_query* query, const char* expected)
     describe_bindings(sb, query->bindings);
   }
   actual = (const char*)raptor_stringbuffer_as_string(sb);
-  rc = !actual || strcmp(actual, expected);
+  /* NULL when there are no VALUES blocks */
+  if(!actual)
+    actual = "";
+  rc = strcmp(actual, expected);
   if(rc)
     fprintf(stderr, "Expected VALUES %s received %s\n", expected,
-            actual ? actual : "none");
+            *actual ? actual : "none");
   raptor_free_stringbuffer(sb);
   return rc;
 }

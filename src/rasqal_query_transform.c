@@ -392,6 +392,64 @@ rasqal_query_remove_duplicate_select_vars(rasqal_query* rq,
 
 
 
+/*
+ * rasqal_graph_patterns_count_mergeable:
+ * @graph_patterns: sequence of graph patterns
+ * @first: offset in @graph_patterns of a basic graph pattern
+ *
+ * INTERNAL - Count the basic graph patterns from @first that can be merged
+ *
+ * A basic graph pattern is a range of columns in a sequence of triples so
+ * patterns can only be merged when their ranges together have no gap.  A
+ * gap has the triples of some other graph pattern, such as an OPTIONAL
+ * later in the same group, since the parser adds the first triples of a
+ * group after the triples of the graph patterns that follow them.
+ *
+ * Return value: largest number of graph patterns that can be merged, 1 if
+ * the one at @first cannot be merged with those after it
+ */
+static int
+rasqal_graph_patterns_count_mergeable(raptor_sequence* graph_patterns,
+                                      int first)
+{
+  int size = raptor_sequence_size(graph_patterns);
+  raptor_sequence* triples = NULL;
+  int start = 0;
+  int end = 0;
+  int triples_count = 0;
+  int count = 1;
+  int i;
+
+  for(i = first; i < size; i++) {
+    rasqal_graph_pattern *sgp;
+
+    sgp = (rasqal_graph_pattern*)raptor_sequence_get_at(graph_patterns, i);
+    if(sgp->op != RASQAL_GRAPH_PATTERN_OPERATOR_BASIC)
+      break;
+
+    if(i == first) {
+      triples = sgp->triples;
+      start = sgp->start_column;
+      end = sgp->end_column;
+    } else {
+      if(sgp->triples != triples)
+        break;
+      if(sgp->start_column < start)
+        start = sgp->start_column;
+      if(sgp->end_column > end)
+        end = sgp->end_column;
+    }
+    triples_count += sgp->end_column - sgp->start_column + 1;
+
+    /* Continue after a gap because a later pattern may fill it */
+    if(end - start + 1 == triples_count)
+      count = i - first + 1;
+  }
+
+  return count;
+}
+
+
 /**
  * rasqal_query_merge_triple_patterns:
  * @query: query (not used here)
@@ -405,6 +463,7 @@ rasqal_query_remove_duplicate_select_vars(rasqal_query* rq,
  *  from { { a } { b } { c }  D... } 
  *  to { a b c  D... }
  *  if the types of a, b, c are all BASIC GPs (just triples)
+ *   and their triples are next to each other in the query triples
  *   D... is anything else
  * 
  */
@@ -452,7 +511,7 @@ rasqal_query_merge_triple_patterns(rasqal_query* query,
     int bgp_count;
     rasqal_graph_pattern *dest_bgp;
     raptor_sequence *seq;
-    int i, j;
+    int i;
     int first = 0, last = 0;
     int size = raptor_sequence_size(gp->graph_patterns);
     
@@ -475,25 +534,10 @@ rasqal_query_merge_triple_patterns(rasqal_query* query,
     /* Next time, start after this BGP */
     offset = i+1;
     
-    /* count basic graph patterns */
-    bgp_count = 0;
-    dest_bgp = NULL; /* destination graph pattern */
-    for(j = i; j < size; j++) {
-      rasqal_graph_pattern *sgp;
-
-      sgp = (rasqal_graph_pattern*)raptor_sequence_get_at(gp->graph_patterns, j);
-
-      if(sgp->op == RASQAL_GRAPH_PATTERN_OPERATOR_BASIC) {
-        bgp_count++;
-
-        if(!dest_bgp)
-          dest_bgp = sgp;
-
-        last = j;
-      } else
-        break;
-    }
-
+    /* count basic graph patterns to merge into the first */
+    dest_bgp = (rasqal_graph_pattern*)raptor_sequence_get_at(gp->graph_patterns, first);
+    bgp_count = rasqal_graph_patterns_count_mergeable(gp->graph_patterns, first);
+    last = first + bgp_count - 1;
 
   #if defined(RASQAL_DEBUG) && RASQAL_DEBUG > 1
     RASQAL_DEBUG3("Found sequence of %d basic sub-graph patterns in %d\n", bgp_count, gp->gp_index);
@@ -839,6 +883,7 @@ rasqal_query_merge_graph_patterns(rasqal_query* query,
    * patterns and either:
    *   1) a single triple
    *   2) a single constraint
+   * and their triples are next to each other
    */
   for(i = 0; i < size; i++) {
     rasqal_graph_pattern *sgp;
@@ -882,6 +927,10 @@ rasqal_query_merge_graph_patterns(rasqal_query* query,
     /* was at least 1 OK sub graph-pattern */
     merge_gp_ok = 1;
   }
+
+  if(merge_gp_ok &&
+     rasqal_graph_patterns_count_mergeable(gp->graph_patterns, 0) != size)
+    merge_gp_ok = 0;
 
   merge_check_done:
   
