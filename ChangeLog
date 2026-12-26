@@ -1,5 +1,11 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* README.html, TODO.html, configure.ac, utils/rasqal-compare.c,
+	utils/roqet.c, utils/testrunner.c: Changed the bug reporting links to
+	the GitHub issues
+
+	The Mantis tracker at bugs.librdf.org has been retired.
+
 	* RELEASE.html, src/rasqal_query_transform.c, tests/sparql/bugs:
 	Fixed merging triple patterns taking in those of other patterns (#145)
 
