@@ -1,5 +1,12 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* utils/testrunner.c, utils/Makefile.am, utils/.gitignore: Removed
+	the testrunner utility, which no longer built
+
+	The code that ran the tests was removed in July 2025 and the Python
+	test framework replaced it.  It was never built by default or
+	installed.
+
 	* README.html, TODO.html, configure.ac, utils/rasqal-compare.c,
 	utils/roqet.c, utils/testrunner.c: Changed the bug reporting links to
 	the GitHub issues
