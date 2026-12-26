@@ -25,6 +25,10 @@ if RASQAL_QUERY_SPARQL
 SUBDIRS += sparql
 endif
 
+TESTS=autogen-args.sh
+
+EXTRA_DIST=autogen-args.sh
+
 # Ensure bin directory is included in distribution
 dist-hook:
 	@if test ! -d $(distdir)/bin; then \
