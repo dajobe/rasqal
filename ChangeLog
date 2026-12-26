@@ -1,5 +1,39 @@
 2026-12-25  Dave Beckett <dave@dajobe.org>
 
+	* docs/, scripts/fix-gtkdoc-header.py, src/rasqal.h.in: Fixed GTK-Doc
+	warnings in the API documentation
+
+	Some of the warnings were errors in the generated pages, such as
+	structure fields that were missing and long parameters shown without
+	their names. The fields of the public structures now come from the
+	header and not from copies in docs/rasqal-overrides.txt.
+
+	- scripts/fix-gtkdoc-header.py (main): Renamed structures and changed
+	  long parameters in the copy of the header that GTK-Doc reads.
+	- docs/rasqal-overrides.txt: Removed the copies of
+	  rasqal_triples_match and rasqal_triples_source.
+	- docs/rasqal-sections.txt: Removed structure members and marked names
+	  from other libraries as private.
+	- docs/Makefile.am (IGNORE_HFILES): Added git-version.h and
+	  sv_config.h.
+	- src/rasqal.h.in: Corrected the descriptions of rasqal_op,
+	  rasqal_graph_pattern_operator, rasqal_literal and
+	  rasqal_query_results_compare.
+
+	* src/rasqal_*.c, src/rasqal_internal.h,
+	tests/engine/rasqal_limit_test.c: Fixed compiler warnings in
+	maintainer mode builds
+
+	- (rasqal_expression_evaluate_exists): Added braces around a debug
+	  message that is empty without debugging.
+	- (pad, rasqal_query_scope_print_scope_variable_usage,
+	  rasqal_query_scope_print_variable_analysis): Compiled only with
+	  RASQAL_DEBUG.
+	- (rasqal_get_debug_level): Moved from an inline function in
+	  src/rasqal_internal.h to src/rasqal_general.c.
+	- tests/engine/rasqal_limit_test.c (main): Initialized the result
+	  string.
+
 	* docs/Makefile.am, docs/tmpl, src/rasqal.h.in, src/rasqal_*.c: Moved
 	the API documentation section text into the source
 
