@@ -1,5 +1,8 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* utils/Makefile.am (rasqal_mcp_server_LDADD): Fixed linking the
+	example rasqal-mcp-server, which uses YAJL itself
+
 	* utils/testrunner.c, utils/Makefile.am, utils/.gitignore: Removed
 	the testrunner utility, which no longer built
 
