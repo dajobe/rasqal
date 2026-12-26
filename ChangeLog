@@ -1,5 +1,25 @@
 2026-12-25  Dave Beckett <dave@dajobe.org>
 
+	* .github/scripts/install-raptor.sh: Added Debian as a second source of
+	the Raptor tarballs for CI
+
+	Three CodeQL jobs failed because their runners could not connect to
+	download.librdf.org. Every attempt in those jobs timed out, while
+	other jobs running at the same time downloaded the file at the first
+	attempt, so more attempts on the same runner do not help.
+
+	The script now makes three attempts and then uses the copy in the
+	Debian archive. The Debian files for Raptor 2.0.15 and 2.0.16 have the
+	checksums that the script already required. A new Raptor release has
+	no second source until Debian packages it.
+
+	(download_release): Added a function that tries each server in turn
+	and accepts only a file with the right checksum. It logs a GitHub
+	warning for each server that fails, with different text for a wrong
+	checksum, so that using the second server does not hide a problem with
+	the first.
+	(unpack_release): Changed to use download_release.
+
 	* .github/scripts/install-raptor.sh, .github/workflows/ci.yml,
 	.github/workflows/codeql.yml, .github/workflows/release-ci.yml: Cached
 	the Raptor release tarballs used by CI
