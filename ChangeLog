@@ -1,5 +1,78 @@
 2026-12-25  Dave Beckett <dave@dajobe.org>
 
+	* docs/Makefile.am, docs/tmpl, src/rasqal.h.in, src/rasqal_*.c: Moved
+	the API documentation section text into the source
+
+	GTK-Doc 1.26 and later ignores the template files in docs/tmpl without
+	a warning. They held the title, summary and introduction of each
+	section of the API reference, so documentation built with a current
+	GTK-Doc had titles such as "section-query" and no introductions.
+
+	The text is now in SECTION comments in the source files that implement
+	each section. Each comment sets the section ID, so the names of the
+	pages and the links to them do not change. The rest of the template
+	text was already in the source comments, apart from the description of
+	RASQAL_DEPRECATED.
+
+	- Added SECTION comments for the 18 documented sections that had
+	  templates, with small corrections to the wording. The updates section
+	  no longer describes SPARQL 1.1 Update as a draft.
+	- Added a SECTION comment for the query results compare section, which
+	  had no template.
+	- src/rasqal.h.in (RASQAL_DEPRECATED): Added a documentation comment
+	  from the template.
+	- Removed docs/tmpl and the unused MKTMPL_OPTIONS from
+	  docs/Makefile.am.
+
+	* Makefile.am: Made make dist fail for empty HTML man pages
+
+	An empty HTML man page that is newer than its man page is up to date
+	as far as make is concerned, so make dist still shipped it even though
+	the rules that generate the pages now fail. The 0.9.31 release
+	contained an empty roqet.html.
+
+	The check looks for a section heading in the copies made for the
+	distribution, so it finds pages from either the source or the build
+	directory and needs neither groff nor maintainer mode.
+
+	(dist-hook): Added a check that each HTML man page has at least one
+	section, with an error that names the page and how to regenerate it.
+	(HTML_MAN_PAGES): Added a list of the pages to check.
+
+	* .github/workflows/release-ci.yml, docs/Makefile.am,
+	scripts/fix-groff-xhtml.py, utils/Makefile.am: Made man page HTML
+	generation fail when groff fails
+
+	The roqet.html, rasqal-compare.html and librasqal.html rules piped
+	groff into tidy and the HTML fix-up script, and ignored errors. When
+	groff failed or had no working HTML output, make succeeded and left a
+	page with only the copyright line, which was then considered up to
+	date and shipped by make dist.
+
+	The rules now run groff and the script as separate steps, and replace
+	the page only when both succeed. They use the native XHTML output of
+	groff, as Raptor does, so tidy is no longer needed. The script is the
+	version from Raptor with titles added for rasqal-compare. The
+	sections, links and section fragments of the pages are unchanged.
+
+	- docs/Makefile.am, utils/Makefile.am: Changed the rules to use groff
+	  -Txhtml, check the exit status of each step and write to temporary
+	  files that make clean removes. Added a GROFF variable so another
+	  program can be given on the make command line.
+	- scripts/fix-groff-xhtml.py (normalize_headings, make_xml_id): Added
+	  stable section IDs that are legal XML IDs, and an error when the
+	  groff output has no headings.
+	- scripts/fix-groff-xhtml.py (normalize_doctype, normalize_encoding,
+	  decode_named_entities): Added conversion of the groff output to valid
+	  XHTML 1.0 Transitional in UTF-8.
+	- scripts/fix-groff-xhtml.py (replace_xml_id_attr): Replaced
+	  replace_spaces_in_attr so that id and anchor name values are legal
+	  XML IDs.
+	- scripts/fix-groff-xhtml.py (main): Added an error when no known title
+	  is found, and wrote the output only after processing succeeds.
+	- .github/workflows/release-ci.yml: Removed tidy from the packages
+	  installed.
+
 	* .github/scripts/install-raptor.sh: Added Debian as a second source of
 	the Raptor tarballs for CI
 
