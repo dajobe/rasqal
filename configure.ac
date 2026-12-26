@@ -789,6 +789,7 @@ if test "x$yajl_prefix" != "xno" ; then
 
     # Store old flags
     oCPPFLAGS="$CPPFLAGS"
+    oLDFLAGS="$LDFLAGS"
     oLIBS="$LIBS"
 
     if test "$yajl_prefix" = "/usr"; then
@@ -812,8 +813,11 @@ if test "x$yajl_prefix" != "xno" ; then
       fi
     fi
 
-    # Restore flags
+    # Restore flags. YAJL is added to RASQAL_EXTERNAL_LIBS below, after
+    # Raptor. Leaving its directory in LDFLAGS would put it first and link
+    # with any other Raptor that is installed there.
     CPPFLAGS="$oCPPFLAGS"
+    LDFLAGS="$oLDFLAGS"
     LIBS="$oLIBS"
   fi
 fi
