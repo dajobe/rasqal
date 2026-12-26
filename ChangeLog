@@ -1,5 +1,10 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* src/Makefile.am: Fixed parallel builds from a new GIT clone
+
+	The parser could be compiled before the sparql_lexer.h that it
+	includes was generated.
+
 	* RELEASE.html: Added output changes to the 0.9.34 release notes
 
 	Describe the variable names in results with no rows, the format of
