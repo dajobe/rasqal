@@ -22,7 +22,7 @@
 
 bin_PROGRAMS = roqet rasqal-compare
 noinst_PROGRAMS = to-ntriples
-EXTRA_PROGRAMS = srxread srxwrite testrunner rasqal-mcp-server
+EXTRA_PROGRAMS = srxread srxwrite rasqal-mcp-server
 
 CLEANFILES = $(EXTRA_PROGRAMS) *.plist \
 roqet.html.xhtml roqet.html.tmp \
@@ -86,17 +86,6 @@ if GETOPT
 rasqal_mcp_server_CPPFLAGS += -I$(top_srcdir)/getopt
 rasqal_mcp_server_LDADD += $(top_builddir)/getopt/libgetopt.la
 rasqal_mcp_server_DEPENDENCIES += $(top_builddir)/libgetopt/libgetopt.la
-endif
-
-testrunner_SOURCES = testrunner.c
-testrunner_CPPFLAGS = $(AM_CPPFLAGS)
-testrunner_LDADD = $(top_builddir)/src/librasqal.la librasqalcmdline.la
-testrunner_DEPENDENCIES = $(top_builddir)/src/librasqal.la librasqalcmdline.la
-testrunner_LDFLAGS = @RAPTOR2_LIBS@
-if GETOPT
-testrunner_CPPFLAGS += -I$(top_srcdir)/getopt
-testrunner_LDADD += $(top_builddir)/getopt/libgetopt.la
-testrunner_DEPENDENCIES += $(top_builddir)/libgetopt/libgetopt.la
 endif
 
 to_ntriples_SOURCES = to-ntriples.c
