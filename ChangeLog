@@ -1,5 +1,43 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* src/rasqal_rowsource_triples.c, src/rasqal_triples_source_test.c:
+	Fixed joins of three or more triple patterns using changed variables
+
+	A group of three or more triple patterns joined with an OPTIONAL,
+	UNION, group or subquery could lose solutions or return wrong ones,
+	with any triples source. The other side of the join can change the
+	variables that they share, and these were restored too late, after
+	they could have been used to match a later pattern.
+
+	- (rasqal_triples_rowsource_get_next_constraint_based_row): Moved
+	  binding the columns again from the end to the start of finding a
+	  row.
+	- src/rasqal_triples_source_test.c: Added tests of three patterns with
+	  an OPTIONAL and with a UNION.
+
+	* src/Makefile.am, src/rasqal.h.in, src/rasqal_triples_source.c,
+	src/rasqal_triples_source_test.c: Fixed lost solutions with external
+	triples sources
+
+	Joins and MINUS returned too few or wrong rows, without an error, when
+	the triples came from a source registered by an application, such as
+	the one in librdf. These sources match any variable that has a value,
+	and variables still had values from an earlier match or another part
+	of the query. The built-in source unsets the variables itself.
+
+	This was not in any release.
+
+	- (rasqal_triple_meta_unset_variables): Added to unset the variables
+	  in a triple pattern that a match will bind.
+	- (rasqal_new_triples_match): Unset those variables before calling the
+	  init_triples_match method of the triples source.
+	- src/rasqal.h.in: Documented how init_triples_match must use
+	  variables that have a value.
+	- src/rasqal_triples_source_test.c: Added a test of the rows returned
+	  by queries, each executed twice, using a triples source like the one
+	  in librdf.
+	- src/Makefile.am: Added the test to make check.
+
 	* src/Makefile.am: Fixed parallel builds from a new GIT clone
 
 	The parser could be compiled before the sparql_lexer.h that it
