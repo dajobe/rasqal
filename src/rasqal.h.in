@@ -2222,7 +2222,7 @@ typedef enum {
  * @version: API version - only V1 is defined for now
  * @query: Source for this query.
  * @user_data: Context user data passed into the factory methods.
- * @init_triples_match: Factory method to initalise a new #rasqal_triples_match.
+ * @init_triples_match: Factory method to initialise a new #rasqal_triples_match.  A variable in the triple pattern that has a value must match that value.  Rasqal first unsets the variables in the parts of the pattern given by the @parts field of the #rasqal_triple_meta, since the match binds those.
  * @triple_present: Factory method to return presence or absence of a complete triple.
  * @free_triples_source: Factory method to deallocate resources.
  * @support_feature: Factory method to test support for a feature, returning non-0 if supported

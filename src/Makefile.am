@@ -69,6 +69,7 @@ rasqal_query_results_compare_public_test$(EXEEXT) \
 rasqal_graph_isomorphism_test$(EXEEXT) \
 rasqal_expr_unbound_test$(EXEEXT) \
 rasqal_solutions_compatible_test$(EXEEXT) \
+rasqal_triples_source_test$(EXEEXT) \
 rasqal_variable_resolution_test$(EXEEXT) \
 rasqal_variable_correlation_map_test$(EXEEXT)
 
@@ -369,6 +370,9 @@ rasqal_row_compatible_test_LDADD = librasqal.la
 
 rasqal_solutions_compatible_test_SOURCES = rasqal_solutions_compatible_test.c
 rasqal_solutions_compatible_test_LDADD = librasqal.la
+
+rasqal_triples_source_test_SOURCES = rasqal_triples_source_test.c
+rasqal_triples_source_test_LDADD = librasqal.la
 
 rasqal_literal_test_SOURCES = rasqal_literal.c
 rasqal_literal_test_CPPFLAGS = -DSTANDALONE

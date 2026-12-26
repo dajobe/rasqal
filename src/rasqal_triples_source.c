@@ -270,6 +270,40 @@ rasqal_free_triples_match(rasqal_triples_match* rtm)
 }
 
 
+/*
+ * rasqal_triple_meta_unset_variables:
+ * @m: triple pattern metadata
+ * @t: triple pattern
+ *
+ * INTERNAL - Unset the variables in a triple pattern that it will bind
+ *
+ * A triples source can use any variable that has a value as a term to
+ * match, so a value left from an earlier match or from another part of the
+ * query would lose solutions.
+ */
+static void
+rasqal_triple_meta_unset_variables(rasqal_triple_meta *m, rasqal_triple *t)
+{
+  rasqal_variable* v;
+
+  if((m->parts & RASQAL_TRIPLE_SUBJECT) &&
+     (v = rasqal_literal_as_variable(t->subject)))
+    rasqal_variable_set_value(v, NULL);
+
+  if((m->parts & RASQAL_TRIPLE_PREDICATE) &&
+     (v = rasqal_literal_as_variable(t->predicate)))
+    rasqal_variable_set_value(v, NULL);
+
+  if((m->parts & RASQAL_TRIPLE_OBJECT) &&
+     (v = rasqal_literal_as_variable(t->object)))
+    rasqal_variable_set_value(v, NULL);
+
+  if((m->parts & RASQAL_TRIPLE_ORIGIN) && t->origin &&
+     (v = rasqal_literal_as_variable(t->origin)))
+    rasqal_variable_set_value(v, NULL);
+}
+
+
 rasqal_triples_match*
 rasqal_new_triples_match(rasqal_query* query,
                          rasqal_triples_source* triples_source,
@@ -298,6 +332,8 @@ rasqal_new_triples_match(rasqal_query* query,
         rtm = NULL;
       }
     } else {
+      rasqal_triple_meta_unset_variables(m, t);
+
       if(triples_source->init_triples_match(rtm, triples_source,
                                             triples_source->user_data,
                                             m, t)) {
