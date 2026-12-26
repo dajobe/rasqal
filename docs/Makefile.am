@@ -113,6 +113,9 @@ rasqal-tutorial-query-results-compare.xml
 DISTCLEANFILES += \
 rasqal-fake.h
 
+CLEANFILES += \
+librasqal.html.xhtml librasqal.html.tmp
+
 $(builddir)/rasqal-fake.h: $(top_builddir)/src/rasqal.h $(top_srcdir)/scripts/fix-gtkdoc-header.py
 	$(PYTHON3) $(top_srcdir)/scripts/fix-gtkdoc-header.py < $< > $@
 
@@ -124,8 +127,13 @@ LYNX=lynx
 LYNXARGS=-dump -nolist
 
 if MAINTAINER_MODE
+GROFF=groff
+
 librasqal.html: $(srcdir)/librasqal.3 $(top_srcdir)/scripts/fix-groff-xhtml.py
-	-groff -man -Thtml -P-l $< | tidy -asxml -wrap 1000 2>/dev/null | $(PYTHON3) $(top_srcdir)/scripts/fix-groff-xhtml.py $@
+	$(GROFF) -man -Txhtml -P-l $< > $@.xhtml
+	$(PYTHON3) $(top_srcdir)/scripts/fix-groff-xhtml.py $@.tmp < $@.xhtml
+	rm -f $@.xhtml
+	mv $@.tmp $@
 
 # FIXME: automate updating the rasqal-overrides.txt definition of
 #   rasqal_triples_match  rasqal_triples_source

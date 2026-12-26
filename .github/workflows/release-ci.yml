@@ -42,14 +42,14 @@ jobs:
         with:
           submodules: recursive
 
-      # groff and tidy generate the HTML manual pages in the tarball;
+      # groff generates the HTML manual pages in the tarball;
       # lynx generates its text files.
       - name: Install dependencies
         run: |
           sudo apt-get update
           # shellcheck disable=SC2086
           sudo apt-get install -y --no-install-recommends \
-            $PACKAGES groff lynx tidy
+            $PACKAGES groff lynx
 
       - name: Cache Raptor tarball
         uses: actions/cache@v6

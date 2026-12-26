@@ -24,7 +24,9 @@ bin_PROGRAMS = roqet rasqal-compare
 noinst_PROGRAMS = to-ntriples
 EXTRA_PROGRAMS = srxread srxwrite testrunner rasqal-mcp-server
 
-CLEANFILES = $(EXTRA_PROGRAMS) *.plist
+CLEANFILES = $(EXTRA_PROGRAMS) *.plist \
+roqet.html.xhtml roqet.html.tmp \
+rasqal-compare.html.xhtml rasqal-compare.html.tmp
 
 man_MANS = roqet.1 rasqal-compare.1
 
@@ -119,11 +121,19 @@ test-mcp-server.py \
 test-roqet-formats.py
 
 if MAINTAINER_MODE
-roqet.html: $(srcdir)/roqet.1 $(srcdir)/../scripts/fix-groff-xhtml.py
-	-groff -man -Thtml -P-l $< | tidy -asxml -wrap 1000 2>/dev/null | $(PYTHON3) $(srcdir)/../scripts/fix-groff-xhtml.py $@
+GROFF=groff
 
-rasqal-compare.html: $(srcdir)/rasqal-compare.1 $(srcdir)/../scripts/fix-groff-xhtml.py
-	-groff -man -Thtml -P-l $< | tidy -asxml -wrap 1000 2>/dev/null | $(PYTHON3) $(srcdir)/../scripts/fix-groff-xhtml.py $@
+roqet.html: $(srcdir)/roqet.1 $(top_srcdir)/scripts/fix-groff-xhtml.py
+	$(GROFF) -man -Txhtml -P-l $< > $@.xhtml
+	$(PYTHON3) $(top_srcdir)/scripts/fix-groff-xhtml.py $@.tmp < $@.xhtml
+	rm -f $@.xhtml
+	mv $@.tmp $@
+
+rasqal-compare.html: $(srcdir)/rasqal-compare.1 $(top_srcdir)/scripts/fix-groff-xhtml.py
+	$(GROFF) -man -Txhtml -P-l $< > $@.xhtml
+	$(PYTHON3) $(top_srcdir)/scripts/fix-groff-xhtml.py $@.tmp < $@.xhtml
+	rm -f $@.xhtml
+	mv $@.tmp $@
 
 endif
 
