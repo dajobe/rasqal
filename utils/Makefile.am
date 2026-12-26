@@ -79,7 +79,9 @@ endif
 
 rasqal_mcp_server_SOURCES = rasqal-mcp-server.c
 rasqal_mcp_server_CPPFLAGS = $(AM_CPPFLAGS)
-rasqal_mcp_server_LDADD = $(top_builddir)/src/librasqal.la librasqalcmdline.la
+# The server uses YAJL directly, so it must be linked with it
+rasqal_mcp_server_LDADD = $(top_builddir)/src/librasqal.la librasqalcmdline.la \
+@RASQAL_EXTERNAL_LIBS@
 rasqal_mcp_server_DEPENDENCIES = $(top_builddir)/src/librasqal.la librasqalcmdline.la
 rasqal_mcp_server_LDFLAGS = @RAPTOR2_LIBS@
 if GETOPT
