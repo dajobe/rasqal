@@ -1,0 +1,8 @@
+# Only :likes has a triple with the same subject and object
+PREFIX : <http://example.org/>
+SELECT ?s ?likes ?next
+WHERE {
+  ?s :next ?o
+  BIND(EXISTS { ?x :likes ?x } AS ?likes)
+  BIND(EXISTS { ?x :next ?x } AS ?next)
+}

@@ -1,0 +1,5 @@
+@prefix : <http://example.org/> .
+
+:a :next :b ;
+   :likes :b , :a .
+:b :next :c .

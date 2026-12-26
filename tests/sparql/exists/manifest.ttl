@@ -19,6 +19,8 @@
     :multi_triple_mixed
     :exists_blank_node
     :not_exists_blank_node
+    :exists_repeated_variable
+    :not_exists_repeated_variable
     ) .
 
 :exists01 rdf:type mf:QueryEvaluationTest ;
@@ -110,4 +112,22 @@
          [ qt:query  <not-exists-blank-node.rq> ;
            qt:data   <blank-node.ttl> ] ;
     mf:result  <not-exists-blank-node.srx>
+    .
+
+:exists_repeated_variable rdf:type mf:QueryEvaluationTest ;
+    mf:name    "exists-repeated-variable - EXISTS on a triple with a repeated variable" ;
+    dawgt:approval dawgt:Approved ;
+    mf:action
+         [ qt:query  <exists-repeated-variable.rq> ;
+           qt:data   <repeated-variable.ttl> ] ;
+    mf:result  <exists-repeated-variable.srx>
+    .
+
+:not_exists_repeated_variable rdf:type mf:QueryEvaluationTest ;
+    mf:name    "not-exists-repeated-variable - NOT EXISTS on a triple with a repeated variable" ;
+    dawgt:approval dawgt:Approved ;
+    mf:action
+         [ qt:query  <not-exists-repeated-variable.rq> ;
+           qt:data   <repeated-variable.ttl> ] ;
+    mf:result  <not-exists-repeated-variable.srx>
     .

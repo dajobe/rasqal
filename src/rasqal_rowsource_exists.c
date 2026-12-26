@@ -720,7 +720,10 @@ rasqal_instantiate_triple_with_bindings(rasqal_triple* triple, rasqal_row* outer
  * Mode 2: Pattern matching - For triples with variables, uses
  *         rasqal_new_triples_match() to perform pattern matching against
  *         the data. This handles variable patterns and returns true if
- *         any matching triples exist.
+ *         any matching triples exist.  If a variable is used more than
+ *         once, such as ?x :p ?x, it also binds the matches until one has
+ *         the same term in each place, since a triples match does not
+ *         check that itself.
  *
  * The function automatically detects which mode to use based on whether
  * the triple contains variables. This optimization is crucial for EXISTS
@@ -754,22 +757,43 @@ rasqal_check_triple_exists_in_data(rasqal_triple* triple, rasqal_triples_source*
   } else {
     /* Pattern with variables - use triples matching */
     rasqal_triple_meta meta;
-    rasqal_triples_match* match;
-    int has_match;
+    rasqal_variable* s = rasqal_literal_as_variable(triple->subject);
+    rasqal_variable* p = rasqal_literal_as_variable(triple->predicate);
+    rasqal_variable* o = rasqal_literal_as_variable(triple->object);
+    int has_match = 0;
 
     /* Initialize the triple meta structure */
     memset(&meta, 0, sizeof(meta));
 
+    /* Only a repeated variable needs the matches to be bound */
+    if((s && (s == p || s == o)) || (p && p == o)) {
+      if(s)
+        meta.parts = (rasqal_triple_parts)(meta.parts | RASQAL_TRIPLE_SUBJECT);
+      if(p)
+        meta.parts = (rasqal_triple_parts)(meta.parts | RASQAL_TRIPLE_PREDICATE);
+      if(o)
+        meta.parts = (rasqal_triple_parts)(meta.parts | RASQAL_TRIPLE_OBJECT);
+    }
+
     /* Create a triples match for this pattern */
-    match = rasqal_new_triples_match(query, triples_source, &meta, triple);
-    if(!match)
+    meta.triples_match = rasqal_new_triples_match(query, triples_source, &meta,
+                                                  triple);
+    if(!meta.triples_match)
       return 0;
 
     /* Check if there are any matches */
-    has_match = !rasqal_triples_match_is_end(match);
+    while(!rasqal_triples_match_is_end(meta.triples_match)) {
+      if(!meta.parts ||
+         rasqal_triples_match_bind_match(meta.triples_match, meta.bindings,
+                                         meta.parts)) {
+        has_match = 1;
+        break;
+      }
+      rasqal_triples_match_next_match(meta.triples_match);
+    }
 
-    /* Clean up */
-    rasqal_free_triples_match(match);
+    /* Clean up, including the values of any variables bound here */
+    rasqal_reset_triple_meta(&meta);
 
     return has_match;
   }

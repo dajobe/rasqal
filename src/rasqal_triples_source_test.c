@@ -85,7 +85,12 @@ static const char* const test_data[][4] = {
   { "g1", "in",      "n4",  "g1" },
   { "n1", "in",      "n3",  "g2" },
   { "n3", "in",      "g2",  "g2" },
-  { "g1", "in",      "n1",  "g2" }
+  { "g1", "in",      "n1",  "g2" },
+  { "loop", "loop",  "n1",  NULL },
+  { "n5", "loop",    "loop", NULL },
+  { "n1", "loop",    "n2",  "g1" },
+  { "same", "same",  "same", "g1" },
+  { "n2", "loop",    "n2",  "g2" }
 };
 
 #define TRIPLES_COUNT (sizeof(test_data) / sizeof(test_data[0]))
@@ -199,6 +204,43 @@ static const struct {
     "SELECT ?a ?b WHERE { ?a :next ?b FILTER NOT EXISTS { ?b :next ?c . ?c "
     ":next ?d } }",
     "n1 n2\nn1 n4\nn5 n6\nn2 n3\nn4 n3\n" },
+  { "EXISTS with the same variable twice",
+    "SELECT ?a WHERE { ?a :blocked ?x FILTER EXISTS { ?z :self ?z } }",
+    "n1\nn4\n" },
+  { "EXISTS with the same variable twice and no match",
+    "SELECT ?a WHERE { ?a :blocked ?x FILTER EXISTS { ?z :next ?z } }",
+    "" },
+  { "NOT EXISTS with the same variable twice",
+    "SELECT ?a WHERE { ?a :blocked ?x FILTER NOT EXISTS { ?z :self ?z } }",
+    "" },
+  { "NOT EXISTS with the same variable twice and no match",
+    "SELECT ?a WHERE { ?a :blocked ?x FILTER NOT EXISTS { ?z :next ?z } }",
+    "n1\nn4\n" },
+  { "EXISTS with the same subject and predicate",
+    "SELECT ?a ?b WHERE { ?a :next ?b FILTER EXISTS { ?z ?z ?b } }",
+    "n0 n1\n" },
+  { "EXISTS with the same predicate and object",
+    "SELECT ?a ?b WHERE { ?a :next ?b FILTER EXISTS { ?a ?z ?z } }",
+    "n5 n6\n" },
+  { "EXISTS with the same variable three times",
+    "SELECT ?g ?a WHERE { GRAPH ?g { ?a :loop ?b FILTER EXISTS { ?z ?z ?z } "
+    "} }",
+    "g1 n1\n" },
+  { "EXISTS with the same variable bound outside",
+    "SELECT ?a ?b WHERE { ?a :next ?b FILTER EXISTS { ?b :self ?b } }",
+    "n1 n4\nn7 n0\n" },
+  { "EXISTS with the same variable twice in GRAPH",
+    "SELECT ?g ?a WHERE { GRAPH ?g { ?a :loop ?b FILTER EXISTS { ?z :loop "
+    "?z } } }",
+    "g2 n2\n" },
+  { "NOT EXISTS with the same variable twice in GRAPH",
+    "SELECT ?g ?a WHERE { GRAPH ?g { ?a :loop ?b FILTER NOT EXISTS { ?z "
+    ":loop ?z } } }",
+    "g1 n1\n" },
+  { "EXISTS with the same variable twice then used again",
+    "SELECT ?a WHERE { ?a :blocked ?x FILTER EXISTS { ?z :self ?z } FILTER "
+    "EXISTS { ?z :color :blue } }",
+    "n1\nn4\n" },
   { "GRAPH",
     "SELECT ?g ?a ?b WHERE { GRAPH ?g { ?a :in ?b } }",
     "g1 n1 n2\ng1 n2 n3\ng1 g1 n4\ng2 n1 n3\ng2 n3 g2\ng2 g1 n1\n" },
