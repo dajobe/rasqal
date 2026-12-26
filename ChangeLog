@@ -1,5 +1,8 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* RELEASE.html: Added the triple pattern join fix to the 0.9.34
+	release notes
+
 	* src/rasqal_rowsource_exists.c, src/rasqal_triples_source_test.c,
 	tests/sparql/exists: Fixed EXISTS ignoring a repeated variable in one
 	triple
