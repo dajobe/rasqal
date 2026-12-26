@@ -64,6 +64,28 @@ static void rasqal_free_query_language_factory(rasqal_query_language_factory *fa
 static void rasqal_query_language_factory_free_handler(void* data);
 
 
+#ifdef RASQAL_DEBUG
+/* Get the debug level set by RASQAL_DEBUG_LEVEL; see rasqal_internal.h */
+int
+rasqal_get_debug_level(void)
+{
+  static int level = -1;  /* -1 = not yet initialized */
+  if (level == -1) {
+    const char* env = getenv("RASQAL_DEBUG_LEVEL");
+    if (env && *env) {
+      level = atoi(env);
+      /* Clamp to valid range 0-3 */
+      if (level < 0) level = 0;
+      if (level > 3) level = 3;
+    } else {
+      level = 1;  /* Default: normal debug output */
+    }
+  }
+  return level;
+}
+#endif
+
+
 /* statics */
 
 const char * const rasqal_short_copyright_string = "Copyright 2003-2023 David Beckett.  Copyright 2003-2005 University of Bristol";

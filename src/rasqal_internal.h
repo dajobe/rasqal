@@ -118,23 +118,7 @@ void rasqal_sign_free(void *ptr);
  * Default level is 1 when RASQAL_DEBUG_LEVEL is not set or invalid.
  * Values outside 0-3 are clamped to valid range.
  */
-static inline int
-rasqal_get_debug_level(void)
-{
-  static int level = -1;  /* -1 = not yet initialized */
-  if (level == -1) {
-    const char* env = getenv("RASQAL_DEBUG_LEVEL");
-    if (env && *env) {
-      level = atoi(env);
-      /* Clamp to valid range 0-3 */
-      if (level < 0) level = 0;
-      if (level > 3) level = 3;
-    } else {
-      level = 1;  /* Default: normal debug output */
-    }
-  }
-  return level;
-}
+int rasqal_get_debug_level(void);
 
 /* Debugging messages - only output if level >= 1 (normal debug) */
 #define RASQAL_DEBUG1(msg) \

@@ -1995,8 +1995,9 @@ rasqal_expression_evaluate_exists(rasqal_expression *e,
    * scope isolation, regardless of frees_triples flag.
    */
   RASQAL_DEBUG1("EXISTS expression evaluation\n");
-  if(gp)
+  if(gp) {
     RASQAL_DEBUG4("  gp->op=%d, gp->triples=%p, gp->frees_triples=%d\n", gp->op, gp->triples, gp->frees_triples);
+  }
     
   if(gp && gp->op == RASQAL_GRAPH_PATTERN_OPERATOR_BASIC && gp->triples) {
     raptor_sequence* exists_triples;

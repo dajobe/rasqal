@@ -560,6 +560,7 @@ typedef struct
 static void rasqal_sparql_xml_free_context(rasqal_rowsource_sparql_xml_context* con);
 
 
+#ifdef RASQAL_DEBUG
 static void
 pad(FILE* fh, int depth)
 {
@@ -567,6 +568,7 @@ pad(FILE* fh, int depth)
   for(i=0; i< depth; i++)
     fputs("  ", fh);
 }
+#endif
 
 static int
 rasqal_sparql_xml_start(rasqal_rowsource_sparql_xml_context* con)

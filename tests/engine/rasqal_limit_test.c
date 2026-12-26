@@ -304,7 +304,7 @@ main(int argc, char **argv) {
       result_i=0;
       while(results && !rasqal_query_results_finished(results)) {
         rasqal_literal *value;
-        const char* str;
+        const char* str = NULL;
         char expected_str[2]={0,0};
         int failed=1;
 

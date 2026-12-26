@@ -49,8 +49,10 @@
 
 static int rasqal_query_build_scope_hierarchy_recursive(rasqal_query* query, rasqal_graph_pattern* gp, rasqal_query_scope* parent_scope);
 static int rasqal_query_triple_in_subpattern(rasqal_query* query, int triple_index);
+#ifdef RASQAL_DEBUG
 static void rasqal_query_scope_print_scope_variable_usage(FILE* fh, rasqal_query* query);
 static void rasqal_query_scope_print_variable_analysis(FILE* fh, rasqal_query_scope* scope, int depth);
+#endif
 static int rasqal_helper_gp_tree_uses_variable(rasqal_graph_pattern* gp, rasqal_variable* v);
 static int rasqal_helper_expr_contains_var_in_exists(rasqal_expression* e, rasqal_variable* v);
 
@@ -2399,6 +2401,7 @@ rasqal_graph_patterns_join(rasqal_graph_pattern *dest_gp,
 }
 
 
+#ifdef RASQAL_DEBUG
 static void
 rasqal_query_scope_print_scope_variable_usage(FILE* fh, rasqal_query* query)
 {
@@ -2542,6 +2545,7 @@ rasqal_query_scope_print_variable_analysis(FILE* fh, rasqal_query_scope* scope, 
     fprintf(fh, "%s\\- No child scopes\n", depth > 0 ? indent : "");
   }
 }
+#endif
 
 
 /*
