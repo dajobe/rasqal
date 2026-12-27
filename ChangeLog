@@ -1,5 +1,8 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* docs/librasqal.3: Fixed the backquotes in the compile command, which
+	were shown as curly quotes
+
 	* rasqal.rdf.in: Removed the Freshmeat categories, as the pages no
 	longer exist
 
