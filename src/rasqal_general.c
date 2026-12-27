@@ -88,6 +88,10 @@ rasqal_get_debug_level(void)
 
 /* statics */
 
+/* A test with its own copy of this file must not define the constants too
+ * when it loads the shared library, which exports them.
+ */
+#ifndef RASQAL_CONSTANTS_FROM_LIBRARY
 const char * const rasqal_short_copyright_string = "Copyright 2003-2023 David Beckett.  Copyright 2003-2005 University of Bristol";
 
 const char * const rasqal_copyright_string = "Copyright (C) 2003-2023 David Beckett - https://www.dajobe.org/\nCopyright (C) 2003-2005 University of Bristol - https://www.bristol.ac.uk/";
@@ -138,6 +142,10 @@ const unsigned int rasqal_version_release = RASQAL_VERSION_RELEASE;
  * See also #rasqal_version_string.
  */
 const unsigned int rasqal_version_decimal = RASQAL_VERSION;
+
+const raptor_unichar rasqal_unicode_max_codepoint = 0x10FFFF;
+
+#endif
 
 
 /**
@@ -782,8 +790,6 @@ rasqal_basename(const char *name)
   return name;
 }
 
-
-const raptor_unichar rasqal_unicode_max_codepoint = 0x10FFFF;
 
 /*
  * Parse exactly width ASCII hex digits (4 or 8), with at least that

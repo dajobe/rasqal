@@ -415,6 +415,9 @@ rasqal_service_alloc_test_CPPFLAGS = -DRASQAL_SERVICE_ALLOC_TEST
 if BUILD_STATIC_LIBRARY
 # Do not also load the shared library since it has the same objects
 rasqal_service_alloc_test_LDFLAGS = -static
+else
+# The shared library has to be loaded, so use the constants it exports
+rasqal_service_alloc_test_CPPFLAGS += -DRASQAL_CONSTANTS_FROM_LIBRARY
 endif
 rasqal_service_alloc_test_LDADD = librasqal.la
 
