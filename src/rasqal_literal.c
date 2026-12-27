@@ -5035,7 +5035,7 @@ rasqal_literal_order_compare_times(time_t secs1, int microseconds1, int tz1,
  *
  * Return value: <0, 0 if the same term or an equal value, or >0
  */
-static int
+int
 rasqal_literal_order_compare(rasqal_literal* l1, rasqal_literal* l2,
                              int flags)
 {

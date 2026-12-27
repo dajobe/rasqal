@@ -149,6 +149,9 @@ typedef struct
   /* literal for computation (e.g. current MAX, MIN seen) */
   rasqal_literal* l;
 
+  /* prepared sort key for the current MIN or MAX */
+  rasqal_literal* extremum_key;
+
   /* Values for AVG and SUM or successfully appended values for GROUP_CONCAT */
   int count;
 
@@ -211,6 +214,8 @@ rasqal_builtin_agg_expression_execute_finish(void* user_data)
   if(b->l)
     rasqal_free_literal(b->l);
 
+  rasqal_free_literal(b->extremum_key);
+
   if(b->sb)
     raptor_free_stringbuffer(b->sb);
   
@@ -233,6 +238,9 @@ rasqal_builtin_agg_expression_execute_reset(void* user_data)
     rasqal_free_literal(b->l);
     b->l = 0;
   }
+
+  rasqal_free_literal(b->extremum_key);
+  b->extremum_key = NULL;
 
   if(b->sb) {
     raptor_free_stringbuffer(b->sb);
@@ -289,6 +297,25 @@ rasqal_builtin_agg_expression_execute_step(void* user_data,
       break;
     }
 
+    if(b->expr->op == RASQAL_EXPR_MIN || b->expr->op == RASQAL_EXPR_MAX) {
+      rasqal_literal* key;
+      int comparison;
+
+      if(rasqal_literal_prepare_order_key(l, &key)) {
+        b->error = 1;
+        return b->error;
+      }
+      comparison = rasqal_literal_order_compare(key, b->extremum_key, 0);
+      if(!b->l || (b->expr->op == RASQAL_EXPR_MIN ? comparison < 0 : comparison > 0)) {
+        rasqal_free_literal(b->l);
+        rasqal_free_literal(b->extremum_key);
+        b->l = rasqal_new_literal_from_literal(l);
+        b->extremum_key = key;
+      } else
+        rasqal_free_literal(key);
+      break;
+    }
+
     if(b->expr->op == RASQAL_EXPR_GROUP_CONCAT) {
       const unsigned char* str;
       int error = 0;
@@ -336,18 +363,6 @@ rasqal_builtin_agg_expression_execute_step(void* user_data,
     else {
       if(b->expr->op == RASQAL_EXPR_SUM || b->expr->op == RASQAL_EXPR_AVG) {
         result = rasqal_literal_add(b->l, l, &b->error);
-      } else if(b->expr->op == RASQAL_EXPR_MIN) {
-        int cmp = rasqal_literal_compare(b->l, l, 0, &b->error);
-        if(cmp <= 0)
-          result = rasqal_new_literal_from_literal(b->l);
-        else
-          result = rasqal_new_literal_from_literal(l);
-      } else if(b->expr->op == RASQAL_EXPR_MAX) {
-        int cmp = rasqal_literal_compare(b->l, l, 0, &b->error);
-        if(cmp >= 0)
-          result = rasqal_new_literal_from_literal(b->l);
-        else
-          result = rasqal_new_literal_from_literal(l);
       } else {
         RASQAL_FATAL2("Builtin aggregation operation %u is not implemented",
                       b->expr->op);

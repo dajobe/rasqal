@@ -1584,6 +1584,12 @@ test_result_rows(rasqal_world* world)
     { "SELECT (MIN(?a) AS ?min) (MAX(?a) AS ?max) "
       "{ VALUES ?a { 'b'^^<urn:d> 'a'^^<urn:d> 'c'^^<urn:d> } }",
       "a,c " },
+    { "SELECT (MIN(?a) AS ?min) (MAX(?a) AS ?max) "
+      "{ VALUES ?a { 'b' 'a' 'c' } }",
+      "a,c " },
+    { "SELECT (MIN(?a) AS ?min) (MAX(?a) AS ?max) "
+      "{ VALUES ?a { 1.0000000000000002 1e0 1.0000000000000004e0 } }",
+      "1e0,1.0000000000000004e0 " },
     /* Ill-typed numbers from data as a condition (issue 180) */
     { "SELECT ?a { VALUES ?a { 1 " XSD_TYPED("abc", "integer") " 0 "
       "'x'^^<urn:d> } FILTER(!?a) }",
@@ -1720,6 +1726,9 @@ test_result_rows(rasqal_world* world)
     { "SELECT (MIN(?a) AS ?min) (MAX(?a) AS ?max) { VALUES ?a { "
       DATE_SET("9999-01-01", "10000-01-01", "2026-01-02") " } }",
       "2026-01-02,10000-01-01 " },
+    { "SELECT (MIN(?a) AS ?min) (MAX(?a) AS ?max) { VALUES ?a { "
+      DATE_SET("2026-01-02", "2026-01-02+05:00", "2026-01-02Z") " } }",
+      "2026-01-02+05:00,2026-01-02Z " },
     { "SELECT ?a { VALUES ?a { "
       DATE_SET("2025-12-31", "2026-01-01", "2026-01-02") " } "
       "FILTER(?a > " XSD_TYPED("2026-01-01", "date") ") }",
