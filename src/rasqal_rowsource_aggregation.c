@@ -152,7 +152,7 @@ typedef struct
   /* Values for AVG and SUM or successfully appended values for GROUP_CONCAT */
   int count;
 
-  /* non-0 if AVG or SUM had a row that was an error or unbound */
+  /* non-0 if any row was an error or unbound */
   int missing;
 
   /* error happened */
@@ -251,6 +251,7 @@ rasqal_builtin_agg_expression_execute_step(void* user_data,
 {
   rasqal_builtin_agg_expression_execute* b;
   rasqal_literal* l;
+  int size;
   int i;
 
   b = (rasqal_builtin_agg_expression_execute*)user_data;
@@ -266,12 +267,16 @@ rasqal_builtin_agg_expression_execute_step(void* user_data,
   }
     
 
-  if(b->expr->op == RASQAL_EXPR_AVG || b->expr->op == RASQAL_EXPR_SUM) {
-    if(raptor_sequence_get_at(literals, 0))
-      b->count++;
-    else
+  /* GROUP_CONCAT may have several arguments but the others have one */
+  size = b->expr->args ? raptor_sequence_size(b->expr->args) : 1;
+  for(i = 0; i < size; i++) {
+    if(!raptor_sequence_get_at(literals, i))
       b->missing = 1;
   }
+
+  if((b->expr->op == RASQAL_EXPR_AVG || b->expr->op == RASQAL_EXPR_SUM) &&
+     raptor_sequence_get_at(literals, 0))
+    b->count++;
 
   for(i = 0; (l = (rasqal_literal*)raptor_sequence_get_at(literals, i)); i++) {
     rasqal_literal* result = NULL;
@@ -290,8 +295,10 @@ rasqal_builtin_agg_expression_execute_step(void* user_data,
       
       str = RASQAL_GOOD_CAST(const unsigned char*, rasqal_literal_as_string_flags(l, 0, &error));
 
-      if(error || !str)
+      if(error || !str) {
+        b->missing = 1;
         continue;
+      }
 
       /* Keep the first tagged literal only while all tags agree. */
       if(!b->count && l->language)
@@ -311,6 +318,22 @@ rasqal_builtin_agg_expression_execute_step(void* user_data,
     }
   
     
+    /* Adding the first value to 0 checks it is a number and gives it the
+     * datatype of a sum.  An integer too large for an int is held as a
+     * decimal and adding to it would lose the integer datatype. */
+    if(!b->l &&
+       (b->expr->op == RASQAL_EXPR_SUM || b->expr->op == RASQAL_EXPR_AVG) &&
+       !(l->type == RASQAL_LITERAL_DECIMAL &&
+         !raptor_uri_equals(l->datatype,
+                            rasqal_xsd_datatype_type_to_uri(b->world,
+                                                            l->type)))) {
+      b->l = rasqal_new_integer_literal(b->world, RASQAL_LITERAL_INTEGER, 0);
+      if(!b->l) {
+        b->error = 1;
+        return b->error;
+      }
+    }
+
     if(!b->l)
       result = rasqal_new_literal_from_literal(l);
     else {
@@ -372,6 +395,14 @@ rasqal_builtin_agg_expression_execute_result(void* user_data)
     return result;
   }
     
+  /* The average of no values is 0 even if there were errors */
+  if(b->expr->op == RASQAL_EXPR_AVG && !b->count)
+    return rasqal_new_integer_literal(b->world, RASQAL_LITERAL_INTEGER, 0);
+
+  /* An error among the values is an error except that SAMPLE may skip it */
+  if(b->missing && b->expr->op != RASQAL_EXPR_SAMPLE)
+    return NULL;
+
   if(b->expr->op == RASQAL_EXPR_GROUP_CONCAT) {
     size_t len;
     unsigned char* str;
@@ -408,14 +439,6 @@ rasqal_builtin_agg_expression_execute_result(void* user_data)
     rasqal_literal* count_l = NULL;
     rasqal_literal* result = NULL;
 
-    /* The average of no values is 0 */
-    if(!b->count)
-      return rasqal_new_integer_literal(b->world, RASQAL_LITERAL_INTEGER, 0);
-
-    /* The total of values with an error among them is an error */
-    if(b->missing)
-      return NULL;
-
     count_l = rasqal_new_integer_literal(b->world, RASQAL_LITERAL_INTEGER,
                                          b->count);
     if(b->l && count_l)
@@ -426,20 +449,9 @@ rasqal_builtin_agg_expression_execute_result(void* user_data)
     return result;
   }
     
-  if(b->expr->op == RASQAL_EXPR_SUM) {
-    /* The total of values with an error among them is an error */
-    if(b->missing)
-      return NULL;
-
-    /* The total of no values is 0 */
-    if(!b->count)
-      return rasqal_new_integer_literal(b->world, RASQAL_LITERAL_INTEGER, 0);
-
-    /* A single value has not been added so may not be a number */
-    if(!b->l || b->l->type == RASQAL_LITERAL_BOOLEAN ||
-       !rasqal_literal_is_numeric(b->l))
-      return NULL;
-  }
+  /* The total of no values is 0 */
+  if(b->expr->op == RASQAL_EXPR_SUM && !b->count)
+    return rasqal_new_integer_literal(b->world, RASQAL_LITERAL_INTEGER, 0);
 
   return rasqal_new_literal_from_literal(b->l);
 }

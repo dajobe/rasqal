@@ -1024,6 +1024,56 @@ test_result_rows(rasqal_world* world)
       "- " },
     { "SELECT (AVG(?a) AS ?v) { VALUES ?a { true 1 } }",
       "- " },
+    /* #174: an error or unbound row makes these aggregates an error */
+    { "SELECT (MIN(?a+1) AS ?n) (MAX(?a+1) AS ?x) "
+      "(GROUP_CONCAT(STR(?a+1)) AS ?g) { VALUES ?a { 1 2 3 } }",
+      "2,4,2 3 4 " },
+    { "SELECT (MIN(?a+1) AS ?n) (MAX(?a+1) AS ?x) "
+      "(GROUP_CONCAT(STR(?a+1)) AS ?g) { VALUES ?a { 'x' 1 2 } }",
+      "-,-,- " },
+    { "SELECT (MIN(?a+1) AS ?n) (MAX(?a+1) AS ?x) "
+      "(GROUP_CONCAT(STR(?a+1)) AS ?g) { VALUES ?a { 1 2 'x' } }",
+      "-,-,- " },
+    { "SELECT (MIN(?a) AS ?n) (MAX(?a) AS ?x) (GROUP_CONCAT(?a) AS ?g) "
+      "{ VALUES ?a { 1 UNDEF 2 } }",
+      "-,-,- " },
+    { "SELECT (MIN(?a) AS ?n) (MAX(?a) AS ?x) (GROUP_CONCAT(?a) AS ?g) "
+      "{ VALUES ?a { UNDEF } }",
+      "-,-,- " },
+    { "SELECT (MIN(?a) AS ?n) (MAX(?a) AS ?x) (GROUP_CONCAT(?a) AS ?g) "
+      "{ VALUES ?a { } }",
+      "-,-, " },
+    { "SELECT (MIN(DISTINCT ?a+1) AS ?n) (GROUP_CONCAT(DISTINCT ?a) AS ?g) "
+      "{ VALUES ?a { 1 'x' 1 } }",
+      "-,1 x " },
+    { "SELECT (GROUP_CONCAT(?a, ?a+1) AS ?g) (GROUP_CONCAT(?a+1, ?a) AS ?h) "
+      "{ VALUES ?a { 1 'x' } }",
+      "-,- " },
+    { "SELECT (GROUP_CONCAT(?a, ?a+1) AS ?g) "
+      "{ VALUES ?a { 1 2 } }",
+      "1 2 2 3 " },
+    { "SELECT (COUNT(?a+1) AS ?c) (SAMPLE(?a+1) AS ?s) "
+      "{ VALUES ?a { 'x' UNDEF 1 2 } }",
+      "2,2 " },
+    { "SELECT ?g (MIN(?a+1) AS ?n) (GROUP_CONCAT(?a) AS ?c) "
+      "{ VALUES (?g ?a) { (1 'x') (1 1) (2 3) (2 5) (3 UNDEF) } } GROUP BY ?g",
+      "1,-,x 1 2,4,3 5 3,-,- " },
+    /* #174: the sum of one value is a calculated value */
+    { "SELECT (SUM(?a) AS ?s) (DATATYPE(SUM(?a)) AS ?d) "
+      "{ VALUES ?a { '5'^^<http://www.w3.org/2001/XMLSchema#byte> } }",
+      "5,http://www.w3.org/2001/XMLSchema#integer " },
+    { "SELECT (SUM(?a) AS ?s) (DATATYPE(SUM(?a)) AS ?d) "
+      "{ VALUES ?a { 1.5e0 } }",
+      "1.5E0,http://www.w3.org/2001/XMLSchema#double " },
+    { "SELECT (SUM(?a) AS ?s) (DATATYPE(SUM(?a)) AS ?d) "
+      "{ VALUES ?a { 1.50 } }",
+      "1.5,http://www.w3.org/2001/XMLSchema#decimal " },
+    { "SELECT (SUM(?a) AS ?s) (DATATYPE(SUM(?a)) AS ?d) "
+      "{ VALUES ?a { '1.5'^^<http://www.w3.org/2001/XMLSchema#float> } }",
+      "1.5E0,http://www.w3.org/2001/XMLSchema#float " },
+    { "SELECT (SUM(?a) AS ?s) (DATATYPE(SUM(?a)) AS ?d) "
+      "{ VALUES ?a { 99999999999 } }",
+      "99999999999,http://www.w3.org/2001/XMLSchema#integer " },
     /* end of row tests */
     { NULL, NULL }
   };
