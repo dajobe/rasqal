@@ -824,6 +824,13 @@ test_expression_values(rasqal_world* world)
     { "1 IN (1/0, 2)", NULL },
     { "1 NOT IN (1/0, 1)", "false" },
     { "1 NOT IN (2, ?u)", NULL },
+    { "IF(1e-16, 'yes', 'no')", "yes" },
+    { "IF(-1e-300, 'yes', 'no')", "yes" },
+    { "!1e-20", "false" },
+    { "IF(0e0, 'yes', 'no')", "no" },
+    { "IF(-0e0, 'yes', 'no')", "no" },
+    { "IF(<http://www.w3.org/2001/XMLSchema#double>('NaN'), 'yes', 'no')",
+      "no" },
     /* end of tests */
     { NULL, NULL }
   };

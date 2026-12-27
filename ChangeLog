@@ -1,5 +1,8 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* src/rasqal_literal.c (rasqal_literal_as_boolean): Fixed the
+	effective boolean value of doubles near zero.  Fixes #157
+
 	* src/rasqal_literal.c (rasqal_literal_string_equals_flags): Made
 	comparing different strings with the same unknown datatype always an
 	error, not only when they have the same length.  Fixes #155

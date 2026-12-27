@@ -1490,6 +1490,21 @@ rasqal_literal_print(rasqal_literal* l, FILE* fh)
 
 
 /*
+ * rasqal_double_is_zero:
+ * @d: double
+ *
+ * INTERNAL - Check if a double is positive or negative zero
+ *
+ * Return value: non-0 if @d is zero
+ */
+static int
+rasqal_double_is_zero(double d)
+{
+  return fpclassify(d) == FP_ZERO;
+}
+
+
+/*
  * rasqal_literal_as_boolean:
  * @l: #rasqal_literal object
  * @error_p: pointer to error flag
@@ -1563,7 +1578,7 @@ rasqal_literal_as_boolean(rasqal_literal* l, int *error_p)
       if(isnan(l->value.floating))
         return 0;
         
-      return fabs(l->value.floating) > RASQAL_DOUBLE_EPSILON;
+      return !rasqal_double_is_zero(l->value.floating);
 
     case RASQAL_LITERAL_VARIABLE:
       return rasqal_literal_as_boolean(l->value.variable->value, error_p);
@@ -1573,21 +1588,6 @@ rasqal_literal_as_boolean(rasqal_literal* l, int *error_p)
       RASQAL_FATAL2("Unknown literal type %u", l->type);
       return 0; /* keep some compilers happy */
   }
-}
-
-
-/*
- * rasqal_double_is_zero:
- * @d: double
- *
- * INTERNAL - Check if a double is positive or negative zero
- *
- * Return value: non-0 if @d is zero
- */
-static int
-rasqal_double_is_zero(double d)
-{
-  return fpclassify(d) == FP_ZERO;
 }
 
 
