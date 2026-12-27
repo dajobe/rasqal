@@ -1222,7 +1222,8 @@ rasqal_expression_evaluate2(rasqal_expression* e,
         goto failed;
       }
 
-      vars.b = (rasqal_literal_compare(l1, l2, flags, &errs.e) < 0);
+      vars.b = (rasqal_literal_compare(l1, l2, flags | RASQAL_COMPARE_RELATIONAL,
+                                       &errs.e) < 0);
       rasqal_free_literal(l1);
       rasqal_free_literal(l2);
       if(errs.e)
@@ -1256,7 +1257,8 @@ rasqal_expression_evaluate2(rasqal_expression* e,
         goto failed;
       }
 
-      vars.b = (rasqal_literal_compare(l1, l2, flags, &errs.e) > 0);
+      vars.b = (rasqal_literal_compare(l1, l2, flags | RASQAL_COMPARE_RELATIONAL,
+                                       &errs.e) > 0);
       rasqal_free_literal(l1);
       rasqal_free_literal(l2);
       if(errs.e)
@@ -1290,7 +1292,8 @@ rasqal_expression_evaluate2(rasqal_expression* e,
         goto failed;
       }
 
-      vars.b = (rasqal_literal_compare(l1, l2, flags, &errs.e) <= 0);
+      vars.b = (rasqal_literal_compare(l1, l2, flags | RASQAL_COMPARE_RELATIONAL,
+                                       &errs.e) <= 0);
       rasqal_free_literal(l1);
       rasqal_free_literal(l2);
       if(errs.e)
@@ -1324,7 +1327,8 @@ rasqal_expression_evaluate2(rasqal_expression* e,
         goto failed;
       }
 
-      vars.b = (rasqal_literal_compare(l1, l2, flags, &errs.e) >= 0);
+      vars.b = (rasqal_literal_compare(l1, l2, flags | RASQAL_COMPARE_RELATIONAL,
+                                       &errs.e) >= 0);
       rasqal_free_literal(l1);
       rasqal_free_literal(l2);
       if(errs.e)

@@ -417,6 +417,7 @@ rasqal_new_decimal_literal(rasqal_world* world, const unsigned char *string)
  * @decimal: rasqal XSD Decimal
  *
  * Constructor - Create a new Rasqal decimal literal.
+ * If @string is NULL, takes ownership of @decimal even on failure.
  * 
  * Return value: New #rasqal_literal or NULL on failure
  **/
@@ -432,8 +433,11 @@ rasqal_new_decimal_literal_from_decimal(rasqal_world* world,
   /* string and decimal NULLness are checked below */
 
   l = RASQAL_CALLOC(rasqal_literal*, 1, sizeof(*l));
-  if(!l)
+  if(!l) {
+    if(!string)
+      rasqal_free_xsd_decimal(decimal);
     return NULL;
+  }
   
   l->valid = 1;
   l->usage = 1;
@@ -450,6 +454,7 @@ rasqal_new_decimal_literal_from_decimal(rasqal_world* world,
       l = NULL;
     }
   } else if(decimal) {
+    l->value.decimal = decimal;
     dt_uri = rasqal_xsd_datatype_type_to_uri(world, l->type);
     if(!dt_uri) {
       rasqal_free_literal(l);
@@ -457,7 +462,6 @@ rasqal_new_decimal_literal_from_decimal(rasqal_world* world,
     } else {
       size_t slen = 0;      
       l->datatype = raptor_uri_copy(dt_uri);
-      l->value.decimal = decimal;
       /* string is owned by l->value.decimal */
       l->string = RASQAL_GOOD_CAST(unsigned char*, rasqal_xsd_decimal_as_counted_string(l->value.decimal, &slen));
       l->string_len = RASQAL_BAD_CAST(unsigned int, slen);
@@ -684,9 +688,20 @@ rasqal_literal_set_typed_value(rasqal_literal* l, rasqal_literal_type type,
     case RASQAL_LITERAL_DOUBLE:
     case RASQAL_LITERAL_FLOAT:
       if(1) {
+        const char* lexical = RASQAL_GOOD_CAST(const char*, l->string);
+        char* localized;
         size_t slen = 0;
-        d = 0.0;
-        (void)sscanf(RASQAL_GOOD_CAST(char*, l->string), "%lf", &d);
+
+        if(rasqal_xsd_localize_number(lexical, &localized))
+          return 1;
+        if(localized)
+          lexical = localized;
+        if(type == RASQAL_LITERAL_FLOAT)
+          d = RASQAL_GOOD_CAST(double, strtof(lexical, NULL));
+        else
+          d = strtod(lexical, NULL);
+        if(localized)
+          RASQAL_FREE(char*, localized);
         l->value.floating = d;
         if(canonicalize) {
           RASQAL_FREE(char*, l->string);
@@ -2406,9 +2421,8 @@ rasqal_literal_string_compare(rasqal_literal* l1, rasqal_literal* l2,
  *   RASQAL_COMPARE_RDF: use RDF term comparison
  *   RASQAL_COMPARE_URI: allow comparison of URIs (for SPARQL ORDER BY and GROUP BY)
  *
- * With RASQAL_COMPARE_XQUERY, comparing two literals with the same
- * unknown datatype is an error unless RASQAL_COMPARE_URI is also set,
- * when they are ordered by their strings.
+ * With RASQAL_COMPARE_XQUERY, RASQAL_COMPARE_RELATIONAL rejects ordered
+ * comparison of literals with an unknown datatype.
  *
  * If @error is not NULL, *error is set to non-0 on error
  *
@@ -2502,9 +2516,7 @@ rasqal_literal_compare(rasqal_literal* l1, rasqal_literal* l2, int flags,
             *error_p = 1;
           return 0;
         }
-        /* The order of values of an unknown datatype is not known, but
-         * sorting needs some order */
-        if(!(flags & RASQAL_COMPARE_URI)) {
+        if(flags & RASQAL_COMPARE_RELATIONAL) {
           if(error_p)
             *error_p = 1;
           return 0;
@@ -3427,35 +3439,50 @@ rasqal_literal_as_integer_string(rasqal_literal* l, size_t* len_p)
  *
  * INTERNAL - Get the xsd:decimal lexical form of a double
  *
- * Uses the fewest digits, from 15, that give the same double, so that
- * 0.1e0 is 0.1 and not the exact value of the nearest binary fraction.
+ * Preserves exact values within the supported 18 decimal digits. For
+ * longer expansions, uses enough digits to round-trip the double.
  *
  * Return value: new string or NULL on failure or if there is no decimal
  */
 static unsigned char*
 rasqal_double_as_decimal_string(double d, size_t* len_p)
 {
-  /* Enough for sign, digit, '.', 16 digits, 'e', sign, exponent and NUL */
-  char buffer[40];
+  char buffer[DBL_DIG + MB_LEN_MAX + 12];
+  char* exponent;
   unsigned char* string;
   size_t len;
   int precision;
+  int exponent_value;
   int decimals;
+  int exact_decimals;
   int size;
+  double whole;
+  double fraction;
 
   if(isnan(d) || isinf(d))
     return NULL;
 
-  /* adding 0.0 turns -0.0 into 0.0 */
-  d += 0.0;
+  if(rasqal_double_is_zero(d))
+    d = 0.0;
 
-  for(precision = 14; ; precision++) {
-    raptor_snprintf(buffer, sizeof(buffer), "%.*e", precision, d);
-    if(precision == 16 || rasqal_double_is_zero(strtod(buffer, NULL) - d))
-      break;
-  }
+  precision = rasqal_xsd_format_double_exponent(buffer, sizeof(buffer), d);
+  if(precision < 0)
+    return NULL;
 
-  decimals = precision - atoi(strchr(buffer, 'e') + 1);
+  exponent = strrchr(buffer, 'E');
+  if(!exponent)
+    return NULL;
+  exponent_value = atoi(exponent + 1);
+  decimals = precision - exponent_value;
+
+  /* If the fraction terminates within 18 significant digits, keep those
+   * digits. Scaling by a power of two checks this without decimal rounding. */
+  exact_decimals = 17 - exponent_value;
+  fraction = modf(d, &whole);
+  if(exact_decimals > decimals &&
+     rasqal_double_is_zero(modf(ldexp(fraction, exact_decimals), &whole)))
+    decimals = exact_decimals;
+
   if(decimals < 1)
     decimals = 1;
 
@@ -3466,13 +3493,23 @@ rasqal_double_as_decimal_string(double d, size_t* len_p)
   string = RASQAL_MALLOC(unsigned char*, len + 1);
   if(!string)
     return NULL;
-  raptor_snprintf(RASQAL_GOOD_CAST(char*, string), len + 1, "%.*f",
-                  decimals, d);
+  size = raptor_snprintf(RASQAL_GOOD_CAST(char*, string), len + 1, "%.*f",
+                        decimals, d);
+  if(size < 0 || RASQAL_GOOD_CAST(size_t, size) > len) {
+    RASQAL_FREE(unsigned char*, string);
+    return NULL;
+  }
+  rasqal_xsd_normalize_decimal_point(RASQAL_GOOD_CAST(char*, string));
+  len = strlen(RASQAL_GOOD_CAST(const char*, string));
 
   /* Remove trailing zeros but keep one digit after '.' */
-  while(string[len - 1] == '0' && string[len - 2] != '.')
+  while(len > 1 && string[len - 1] == '0' && string[len - 2] != '.')
     len--;
   string[len] = '\0';
+  if(!rasqal_xsd_datatype_check(RASQAL_LITERAL_DECIMAL, string, 0)) {
+    RASQAL_FREE(unsigned char*, string);
+    return NULL;
+  }
 
   *len_p = len;
   return string;
@@ -3893,12 +3930,13 @@ rasqal_literal_add(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
         l2_p = rasqal_new_literal_from_promotion(l2, RASQAL_LITERAL_DECIMAL, flags);
       if(l1_p && l2_p) {
         dec = rasqal_new_xsd_decimal(l1->world);
-        if(rasqal_xsd_decimal_add(dec, l1_p->value.decimal,
-                                  l2_p->value.decimal)) {
-          error = 1;
-          rasqal_free_xsd_decimal(dec);
-        } else
-          result = rasqal_new_decimal_literal_from_decimal(l1->world, NULL, dec);
+        if(dec) {
+          if(rasqal_xsd_decimal_add(dec, l1_p->value.decimal,
+                                    l2_p->value.decimal))
+            rasqal_free_xsd_decimal(dec);
+          else
+            result = rasqal_new_decimal_literal_from_decimal(l1->world, NULL, dec);
+        }
       }
       break;
       
@@ -3931,7 +3969,7 @@ rasqal_literal_add(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
       break;
   }
 
-  if(error) {
+  if(error || !result) {
     if(error_p)
       *error_p = 1;
   }

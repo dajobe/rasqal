@@ -32,6 +32,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
+#include <locale.h>
+#include <float.h>
 #ifdef HAVE_STDLIB_H
 #include <stdlib.h>
 #endif
@@ -200,6 +202,7 @@ rasqal_xsd_check_double_format(const unsigned char* string, int flags)
 {
   const char *p = RASQAL_GOOD_CAST(const char*, string);
   const char *saved_p;
+  int has_digits;
   int i;
   
   if(!*p)
@@ -220,31 +223,22 @@ rasqal_xsd_check_double_format(const unsigned char* string, int flags)
     return 0;
 
   saved_p = p;
-  while(isdigit(*p))
+  while(*p >= '0' && *p <= '9')
     p++;
-  
-  /* no digits is a failure */
-  if(p == saved_p)
-    return 0;
+  has_digits = (p != saved_p);
 
-  /* ending now is ok - whole number (-1, +2, 3) */
-  if(!*p)
-    return 1;
-
-  /* .DIGITS is optional */
+  /* The mantissa needs a digit on at least one side of the point. */
   if(*p == '.') {
     p++;
-    /* ending after . is not ok */
-    if(!*p)
-      return 0;
-
-    while(isdigit(*p))
+    saved_p = p;
+    while(*p >= '0' && *p <= '9')
       p++;
-
-    /* ending with digits now is ok (-1.2, +2.3, 2.3) */
-    if(!*p)
-      return 1;
+    has_digits |= (p != saved_p);
   }
+  if(!has_digits)
+    return 0;
+  if(!*p)
+    return 1;
 
   /* must be an exponent letter here (-1E... +2e... , -1.3E...,
    * +2.4e..., 2E..., -4e...) */
@@ -257,7 +251,7 @@ rasqal_xsd_check_double_format(const unsigned char* string, int flags)
     p++;
 
   saved_p = p;
-  while(isdigit(*p))
+  while(*p >= '0' && *p <= '9')
     p++;
   if(p == saved_p)
     return 0;
@@ -266,6 +260,59 @@ rasqal_xsd_check_double_format(const unsigned char* string, int flags)
     return 0;
 
   return 1;
+}
+
+
+/* Replace the locale's radix character in a formatted number with '.'. */
+void
+rasqal_xsd_normalize_decimal_point(char* string)
+{
+  const char* separator = localeconv()->decimal_point;
+  char* point;
+
+  if(!*separator || !strcmp(separator, "."))
+    return;
+
+  point = strstr(string, separator);
+  if(point) {
+    const char* rest = point + strlen(separator);
+    *point = '.';
+    memmove(point + 1, rest, strlen(rest) + 1);
+  }
+}
+
+
+/* Make a localized copy of a valid XSD numeric string if needed. */
+int
+rasqal_xsd_localize_number(const char* string, char** localized_p)
+{
+  const char* point = strchr(string, '.');
+  const char* separator;
+  size_t prefix_len;
+  size_t separator_len;
+  size_t suffix_len;
+  char* localized;
+
+  *localized_p = NULL;
+  if(!point)
+    return 0;
+
+  separator = localeconv()->decimal_point;
+  if(!*separator || !strcmp(separator, "."))
+    return 0;
+
+  prefix_len = RASQAL_GOOD_CAST(size_t, point - string);
+  separator_len = strlen(separator);
+  suffix_len = strlen(point + 1);
+  localized = RASQAL_MALLOC(char*, prefix_len + separator_len + suffix_len + 1);
+  if(!localized)
+    return 1;
+
+  memcpy(localized, string, prefix_len);
+  memcpy(localized + prefix_len, separator, separator_len);
+  memcpy(localized + prefix_len + separator_len, point + 1, suffix_len + 1);
+  *localized_p = localized;
+  return 0;
 }
 
 
@@ -390,6 +437,27 @@ rasqal_xsd_format_float(float f, size_t *len_p)
 }
 
 
+/* Keep the customary 15 significant digits when they suffice.  Add
+ * digits only when parsing that spelling would produce a different value.
+ * Return the number of digits after the decimal point, or -1 on error. */
+int
+rasqal_xsd_format_double_exponent(char* buffer, size_t size, double d)
+{
+  int precision;
+
+  for(precision = DBL_DIG - 1; ; precision++) {
+    int len = raptor_snprintf(buffer, size, "%.*E", precision, d);
+    if(len < 0 || RASQAL_GOOD_CAST(size_t, len) >= size)
+      return -1;
+    if(precision == DBL_DIG + 1 ||
+       fpclassify(strtod(buffer, NULL) - d) == FP_ZERO)
+      break;
+  }
+  rasqal_xsd_normalize_decimal_point(buffer);
+  return precision;
+}
+
+
 /**
  * rasqal_xsd_format_double:
  * @d: double
@@ -402,10 +470,7 @@ rasqal_xsd_format_float(float f, size_t *len_p)
 unsigned char*
 rasqal_xsd_format_double(double d, size_t *len_p)
 {
-  /* Enough for sign, digit, '.', 14 digits, 'E', sign, exponent digits
-   * and NUL with room to spare
-   */
-  char tmp[40];
+  char tmp[DBL_DIG + MB_LEN_MAX + 12];
   const char* mantissa_end;
   const char* exponent;
   const char* p;
@@ -430,7 +495,8 @@ rasqal_xsd_format_double(double d, size_t *len_p)
     return buf;
   }
 
-  raptor_snprintf(tmp, sizeof(tmp), "%1.14E", d);
+  if(rasqal_xsd_format_double_exponent(tmp, sizeof(tmp), d) < 0)
+    return NULL;
 
   p = strchr(tmp, 'E');
   if(!p)
@@ -1012,25 +1078,24 @@ rasqal_xsd_decimal_subtype_promote_uri(rasqal_world* world,
 
 int main(int argc, char *argv[]);
 
-#define N_VALID_TESTS 27
-const char *double_valid_tests[N_VALID_TESTS+1] = {
+static const char* const double_valid_tests[] = {
   "-INF", "INF", 
   "NaN",
   "-0", "+0", "0",
   "-12", "+12", "12",
   "-12.34", "+12.34", "12.34",
+  "-0.", "+0.", "0.", "-12.", "+12.", "12.",
+  ".5", "+.5", "-.5", ".5e2", "-.5E-2", "12.E-2",
   "-1E4", "+1E4", "1267.43233E12", "-1267.43233E12", "12.78E-2",
   "-1e4", "+1e4", "1267.43233e12", "-1267.43233e12", "12.78e-2",
   "-1e0", "1e0",  "1267.43233e0",  "-1267.43233e0",  "12.78e-0",
   NULL
 };
 
-#define N_INVALID_TESTS 27
-const char *double_invalid_tests[N_INVALID_TESTS+1] = {
+static const char* const double_invalid_tests[] = {
   "-inf", "inf", "+inf", "+INF",
   "NAN", "nan",
-  "-0.", "+0.", "0.",
-  "-12.", "+12.", "12.",
+  "", "+", "-", ".", "+.", "-.", ".e2", ".5e", ".5e+", "1.2.3",
   "-E4", "E4", "+E4",
   "-e4", "e4", "+e4",
   "-1E", "+1E", "1E",
@@ -1062,7 +1127,7 @@ main(int argc, char *argv[])
     goto tidy;
   }
 
-  for(test = 0; test < N_VALID_TESTS; test++) {
+  for(test = 0; double_valid_tests[test]; test++) {
     const unsigned char *str;
     str = RASQAL_GOOD_CAST(const unsigned char*, double_valid_tests[test]);
     
@@ -1078,7 +1143,7 @@ main(int argc, char *argv[])
     }
   }
 
-  for(test = 0; test < N_INVALID_TESTS; test++) {
+  for(test = 0; double_invalid_tests[test]; test++) {
     const unsigned char *str;
     str = RASQAL_GOOD_CAST(const unsigned char*, double_invalid_tests[test]);
     

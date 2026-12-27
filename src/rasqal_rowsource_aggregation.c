@@ -318,15 +318,12 @@ rasqal_builtin_agg_expression_execute_step(void* user_data,
     }
   
     
-    /* Adding the first value to 0 checks it is a number and gives it the
-     * datatype of a sum.  An integer too large for an int is held as a
-     * decimal and adding to it would lose the integer datatype. */
+    /* Adding zero promotes integer subtypes and checks the operand.
+     * Keep a decimal unchanged until there is another addend.  Formatting
+     * a computed decimal can round it or lose a large integer's datatype. */
     if(!b->l &&
        (b->expr->op == RASQAL_EXPR_SUM || b->expr->op == RASQAL_EXPR_AVG) &&
-       !(l->type == RASQAL_LITERAL_DECIMAL &&
-         !raptor_uri_equals(l->datatype,
-                            rasqal_xsd_datatype_type_to_uri(b->world,
-                                                            l->type)))) {
+       l->type != RASQAL_LITERAL_DECIMAL) {
       b->l = rasqal_new_integer_literal(b->world, RASQAL_LITERAL_INTEGER, 0);
       if(!b->l) {
         b->error = 1;

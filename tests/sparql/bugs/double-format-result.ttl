@@ -14,7 +14,7 @@
                                       rs:value      "-1.5E-100"^^<http://www.w3.org/2001/XMLSchema#double>
                                     ] ; 
                       rs:binding    [ rs:variable   "digits" ;
-                                      rs:value      "1.03092783505155E-1"^^<http://www.w3.org/2001/XMLSchema#double>
+                                      rs:value      "1.0309278350515465E-1"^^<http://www.w3.org/2001/XMLSchema#double>
                                     ] ; 
                       rs:binding    [ rs:variable   "inf" ;
                                       rs:value      "INF"^^<http://www.w3.org/2001/XMLSchema#double>

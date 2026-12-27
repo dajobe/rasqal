@@ -71,18 +71,28 @@ create_integer_expression(rasqal_world* world, int value)
 
 /* Helper to create a constant string literal expression */
 static rasqal_expression*
-create_string_expression(rasqal_world* world, const char* str)
+create_string_expression(rasqal_world* world, const char* str,
+                         const char* datatype)
 {
   rasqal_literal* lit;
   rasqal_expression* ex;
   unsigned char* s;
+  raptor_uri* uri = NULL;
 
   size_t len = strlen(str);
   s = RASQAL_MALLOC(unsigned char*, len + 1);
   if(!s)
     return NULL;
   memcpy(s, str, len + 1);
-  lit = rasqal_new_string_literal(world, s, NULL, NULL, NULL);
+  if(datatype) {
+    uri = raptor_new_uri(world->raptor_world_ptr,
+                         (const unsigned char*)datatype);
+    if(!uri) {
+      RASQAL_FREE(unsigned char*, s);
+      return NULL;
+    }
+  }
+  lit = rasqal_new_string_literal(world, s, NULL, uri, NULL);
   if(!lit)
     return NULL;
   ex = rasqal_new_literal_expression(world, lit);
@@ -373,7 +383,7 @@ test_string_comparisons_error_on_unbound(rasqal_world* world, rasqal_query* quer
   int result;
 
   var_expr = create_variable_expression(world, query, "sc", 2);
-  const_expr = create_string_expression(world, "x");
+  const_expr = create_string_expression(world, "x", NULL);
 
   result = test_specific_expressions_unbound(world, query, name, var_expr, const_expr);
 
@@ -381,6 +391,43 @@ test_string_comparisons_error_on_unbound(rasqal_world* world, rasqal_query* quer
   rasqal_free_expression(const_expr);
 
   return result;
+}
+
+static int
+test_string_comparisons_on_custom_datatype(rasqal_world* world,
+                                           rasqal_query* query)
+{
+  static const rasqal_op ops[] = { RASQAL_EXPR_STR_EQ, RASQAL_EXPR_STR_NEQ };
+  rasqal_evaluation_context ctx;
+  int failures = 0;
+  size_t i;
+
+  init_eval_context(&ctx, world, query);
+  ctx.flags = RASQAL_COMPARE_XQUERY;
+  print_result_prefix("Case-insensitive comparison of custom datatypes");
+
+  for(i = 0; i < sizeof(ops) / sizeof(ops[0]); i++) {
+    rasqal_expression* e = rasqal_new_2op_expression(world, ops[i],
+      create_string_expression(world, "A", "urn:d"),
+      create_string_expression(world, "a", "urn:d"));
+    rasqal_literal* result;
+    int error = 0;
+
+    if(!e) {
+      failures++;
+      continue;
+    }
+    result = rasqal_expression_evaluate2(e, &ctx, &error);
+    if(error || !result || result->type != RASQAL_LITERAL_BOOLEAN ||
+       result->value.integer != (ops[i] == RASQAL_EXPR_STR_EQ))
+      failures++;
+    if(result)
+      rasqal_free_literal(result);
+    rasqal_free_expression(e);
+  }
+  if(verbose)
+    printf("%s\n", failures ? "FAIL" : "PASS");
+  return failures;
 }
 
 static int
@@ -393,7 +440,7 @@ test_string_predicates_error_on_unbound(rasqal_world* world, rasqal_query* query
   int result;
 
   var_expr = create_variable_expression(world, query, "sp", 2);
-  const_expr = create_string_expression(world, "x");
+  const_expr = create_string_expression(world, "x", NULL);
 
   result = test_binary_ops_unbound(world, query, name, ops, 
                                    sizeof(ops)/sizeof(ops[0]), 
@@ -415,7 +462,7 @@ test_regex_error_on_unbound(rasqal_world* world, rasqal_query* query)
   int result;
 
   var_expr = create_variable_expression(world, query, "rg", 2);
-  const_expr = create_string_expression(world, "x");
+  const_expr = create_string_expression(world, "x", NULL);
 
   result = test_binary_ops_unbound(world, query, name, ops, 1, 
                                    var_expr, const_expr, 1);
@@ -481,7 +528,7 @@ test_strlen_error_on_invalid_utf8(rasqal_world* world, rasqal_query* query)
   print_result_prefix("STRLEN(invalid UTF-8)");
 
   e = rasqal_new_1op_expression(world, RASQAL_EXPR_STRLEN,
-                                create_string_expression(world, "ab\xff"));
+                                create_string_expression(world, "ab\xff", NULL));
   if(!e)
     return 1;
   init_eval_context(&ctx, world, query);
@@ -531,6 +578,7 @@ main(int argc, char *argv[])
   failures += test_arithmetic_null_on_unbound(world, query);
   failures += test_string_transforms_null_on_unbound(world, query);
   failures += test_string_comparisons_error_on_unbound(world, query);
+  failures += test_string_comparisons_on_custom_datatype(world, query);
   failures += test_string_predicates_error_on_unbound(world, query);
   failures += test_regex_error_on_unbound(world, query);
   failures += test_in_notin_error_on_unbound(world, query);

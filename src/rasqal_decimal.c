@@ -225,6 +225,9 @@ rasqal_xsd_decimal_set_string(rasqal_xsd_decimal* dec, const char* string)
 {
   int rc=0;
   size_t len;
+#ifndef RASQAL_DECIMAL_MPFR
+  char* localized;
+#endif
   
   if(!string)
     return 1;
@@ -238,7 +241,14 @@ rasqal_xsd_decimal_set_string(rasqal_xsd_decimal* dec, const char* string)
 
   memcpy(dec->string, string, len + 1);
   dec->string_len = len;
-  
+
+#ifndef RASQAL_DECIMAL_MPFR
+  if(rasqal_xsd_localize_number(string, &localized))
+    return 1;
+  if(localized)
+    string = localized;
+#endif
+
 #if defined(RASQAL_DECIMAL_C99) || defined(RASQAL_DECIMAL_NONE)
   dec->raw = strtod(string, NULL);
 #endif
@@ -251,6 +261,11 @@ rasqal_xsd_decimal_set_string(rasqal_xsd_decimal* dec, const char* string)
   if(*string == '+')
     string++;
   rc = mpf_set_str(dec->raw, string, 10);
+#endif
+
+#ifndef RASQAL_DECIMAL_MPFR
+  if(localized)
+    RASQAL_FREE(char*, localized);
 #endif
 
   return rc;
@@ -413,6 +428,7 @@ rasqal_xsd_decimal_as_string(rasqal_xsd_decimal* dec)
 #ifdef RASQAL_DECIMAL_C99
 #else
   char fmt[18];
+  int written;
   size_t e_index = 0;
   size_t trailing_zero_start = 0;
 #endif
@@ -435,8 +451,11 @@ rasqal_xsd_decimal_as_string(rasqal_xsd_decimal* dec)
     
   /* Ask the decimal backend for the required buffer length. */
 PRAGMA_IGNORE_WARNING_FORMAT_NONLITERAL_START
-  len = RASQAL_GOOD_CAST(size_t, DECIMAL_SNPRINTF(NULL, 0, fmt, dec->raw));
+  written = DECIMAL_SNPRINTF(NULL, 0, fmt, dec->raw);
 PRAGMA_IGNORE_WARNING_END
+  if(written <= 0)
+    return NULL;
+  len = RASQAL_GOOD_CAST(size_t, written);
 
   s = RASQAL_MALLOC(char*, len + 1);
   if(!s)
@@ -444,9 +463,14 @@ PRAGMA_IGNORE_WARNING_END
   
   /* format into allocated buffer */
 PRAGMA_IGNORE_WARNING_FORMAT_NONLITERAL_START
-  DECIMAL_SNPRINTF(s, len, fmt, dec->raw);
+  written = DECIMAL_SNPRINTF(s, len + 1, fmt, dec->raw);
 PRAGMA_IGNORE_WARNING_END
+  if(written <= 0 || RASQAL_GOOD_CAST(size_t, written) > len) {
+    RASQAL_FREE(char*, s);
+    return NULL;
+  }
 
+  rasqal_xsd_normalize_decimal_point(s);
   len = strlen(s);
 
   /* find trailing zeros */
@@ -633,8 +657,11 @@ rasqal_xsd_decimal_is_zero(rasqal_xsd_decimal* d)
 {
   int rc = 0;
 
-#if defined(RASQAL_DECIMAL_C99) || defined(RASQAL_DECIMAL_NONE)
-  rc = fabs(d->raw) < RASQAL_DOUBLE_EPSILON;
+#ifdef RASQAL_DECIMAL_C99
+  rc = (d->raw == 0DD);
+#endif
+#ifdef RASQAL_DECIMAL_NONE
+  rc = (fpclassify(d->raw) == FP_ZERO);
 #endif
 #ifdef RASQAL_DECIMAL_MPFR
   rc = mpfr_zero_p(d->raw);

@@ -330,6 +330,9 @@ typedef struct {
 /* Compare expression trees before variables have values. */
 #define RASQAL_COMPARE_STRUCTURE (1 << 16)
 
+/* Apply the SPARQL relational operators' datatype restrictions. */
+#define RASQAL_COMPARE_RELATIONAL (1 << 17)
+
 
 /**
  * rasqal_solution_modifier:
@@ -1950,6 +1953,9 @@ int rasqal_xsd_datatype_is_numeric(rasqal_literal_type type);
 unsigned char* rasqal_xsd_format_integer(int i, size_t *len_p);
 unsigned char* rasqal_xsd_format_float(float f, size_t *len_p);
 unsigned char* rasqal_xsd_format_double(double d, size_t *len_p);
+int rasqal_xsd_format_double_exponent(char* buffer, size_t size, double d);
+void rasqal_xsd_normalize_decimal_point(char* string);
+int rasqal_xsd_localize_number(const char* string, char** localized_p);
 rasqal_literal_type rasqal_xsd_datatype_parent_type(rasqal_literal_type type);
 raptor_uri* rasqal_xsd_decimal_subtype_promote_uri(rasqal_world* world,
                                                    rasqal_literal* l1,

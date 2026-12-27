@@ -32,6 +32,8 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <limits.h>
+#include <locale.h>
 #ifdef HAVE_STDLIB_H
 #include <stdlib.h>
 #endif
@@ -727,6 +729,72 @@ test_group_concat(rasqal_world* world)
   "'" string "'^^<http://www.w3.org/2001/XMLSchema#" type ">"
 
 
+static int
+test_expression_value(rasqal_world* world, const char* expression,
+                      const char* expected)
+{
+  const char* value = NULL;
+  char text[512];
+  rasqal_query* query = rasqal_new_query(world, "sparql11", NULL);
+  rasqal_query_results* results = NULL;
+  int failed;
+
+  if(!query)
+    return 1;
+  /* A comment may end at the end of the query */
+  raptor_snprintf(text, sizeof(text), "SELECT (%s AS ?x) {} # comment",
+                  expression);
+  if(!rasqal_query_prepare(query, (const unsigned char*)text, NULL))
+    results = rasqal_query_execute(query);
+  if(results && !rasqal_query_results_finished(results)) {
+    rasqal_literal* l = rasqal_query_results_get_binding_value(results, 0);
+    if(l)
+      value = (const char*)rasqal_literal_as_string(l);
+  }
+  failed = !results || (expected ? (!value || strcmp(value, expected)) :
+                        value != NULL);
+  if(failed)
+    fprintf(stderr, "%s: expected %s but got %s\n", text,
+            expected ? expected : "no value",
+            !results ? "an error" : value ? value : "no value");
+  if(results)
+    rasqal_free_query_results(results);
+  rasqal_free_query(query);
+  return failed;
+}
+
+
+static int
+test_decimal_cast_locale(rasqal_world* world)
+{
+  const char* previous = setlocale(LC_NUMERIC, NULL);
+  char* saved;
+  int failures = 0;
+
+  if(!previous)
+    return 1;
+  saved = RASQAL_MALLOC(char*, strlen(previous) + 1);
+  if(!saved)
+    return 1;
+  strcpy(saved, previous);
+
+  /* Exercise a comma decimal separator when the locale is installed. */
+  if(setlocale(LC_NUMERIC, "de_DE.UTF-8") ||
+     setlocale(LC_NUMERIC, "German_Germany.1252")) {
+    failures += test_expression_value(world,
+      XSD_CAST("decimal", XSD_TYPED("2", "double")), "2.0");
+    failures += test_expression_value(world,
+      XSD_CAST("decimal", XSD_TYPED("2.5", "double")) " = 2.5", "true");
+    failures += test_expression_value(world,
+      XSD_CAST("decimal", XSD_TYPED("2.5", "double")) " = 2.7", "false");
+  }
+  if(!setlocale(LC_NUMERIC, saved))
+    failures++;
+  RASQAL_FREE(char*, saved);
+  return failures;
+}
+
+
 /*
  * Check the values of expressions. Run this with a memory checker to see
  * that expressions which fail free their arguments once.
@@ -960,6 +1028,10 @@ test_expression_values(rasqal_world* world)
     { XSD_CAST("decimal", "1.5e0"), "1.5" },
     { XSD_CAST("decimal", "-1.5e0"), "-1.5" },
     { XSD_CAST("decimal", "0.1e0"), "0.1" },
+    { XSD_CAST("decimal", XSD_TYPED("12345678.0009765625", "double")),
+      "12345678.0009765625" },
+    { XSD_CAST("decimal", XSD_TYPED("12345678.0009765625", "double"))
+      " = 12345678.0009765625", "true" },
     { XSD_CAST("decimal", "1e3"), "1000.0" },
     { XSD_CAST("decimal", "1.25e-7"), "0.000000125" },
     { XSD_CAST("decimal", "0e0"), "0.0" },
@@ -967,6 +1039,7 @@ test_expression_values(rasqal_world* world)
     { XSD_CAST("decimal", "true"), "1.0" },
     { XSD_CAST("decimal", "false"), "0.0" },
     { XSD_CAST("decimal", XSD_CAST("float", "2.5")), "2.5" },
+    { XSD_CAST("decimal", XSD_TYPED("16777217E0", "float")), "16777216.0" },
     { XSD_CAST("decimal", XSD_TYPED("NaN", "double")), NULL },
     { XSD_CAST("decimal", XSD_TYPED("INF", "double")), NULL },
     { XSD_CAST("decimal", XSD_TYPED("-INF", "double")), NULL },
@@ -976,6 +1049,8 @@ test_expression_values(rasqal_world* world)
     { XSD_CAST("boolean", "1.5"), "true" },
     { XSD_CAST("boolean", "0.0"), "false" },
     { XSD_CAST("boolean", "0.1"), "true" },
+    { XSD_CAST("boolean", "0.00000000000000001"), "true" },
+    { XSD_CAST("boolean", "-0.00000000000000001"), "true" },
     { XSD_CAST("boolean", "5"), "true" },
     { XSD_CAST("boolean", "-1"), "true" },
     { XSD_CAST("boolean", "0"), "false" },
@@ -986,6 +1061,8 @@ test_expression_values(rasqal_world* world)
     { XSD_CAST("boolean", "'1'"), "true" },
     { XSD_CAST("boolean", XSD_TYPED("NaN", "double")), "false" },
     { XSD_CAST("boolean", XSD_TYPED("INF", "double")), "true" },
+    { XSD_CAST("boolean", XSD_TYPED("1E-50", "float")), "false" },
+    { XSD_CAST("boolean", XSD_TYPED("1E-40", "float")), "true" },
     { XSD_CAST("integer", "true"), "1" },
     { XSD_CAST("integer", "false"), "0" },
     { XSD_CAST("double", "true"), "1.0E0" },
@@ -1009,6 +1086,11 @@ test_expression_values(rasqal_world* world)
     { "IF(" XSD_TYPED("abc", "integer") ", 'T', 'F')", "F" },
     { "IF(" XSD_TYPED("abc", "decimal") ", 'T', 'F')", "F" },
     { "IF(" XSD_TYPED("abc", "double") ", 'T', 'F')", "F" },
+    { "IF(" XSD_TYPED(".5", "double") ", 'T', 'F')", "T" },
+    { "IF(" XSD_TYPED("-.5E1", "double") ", 'T', 'F')", "T" },
+    { "IF(" XSD_TYPED("1.", "double") ", 'T', 'F')", "T" },
+    { "IF(" XSD_TYPED(".E1", "double") ", 'T', 'F')", "F" },
+    { "IF(" XSD_TYPED(".0", "double") ", 'T', 'F')", "F" },
     { "IF(" XSD_TYPED("abc", "float") ", 'T', 'F')", "F" },
     { "IF(" XSD_TYPED("abc", "byte") ", 'T', 'F')", "F" },
     { "IF(" XSD_TYPED("", "integer") ", 'T', 'F')", "F" },
@@ -1024,8 +1106,6 @@ test_expression_values(rasqal_world* world)
     { "TO_UNIXTIME(" XSD_TYPED("1970-01-01T00:00:00Z", "dateTime") ")", "0" },
     { "TO_UNIXTIME(" XSD_TYPED("1970-01-01T00:00:01Z", "dateTime") ")", "1" },
     { "TO_UNIXTIME(" XSD_TYPED("1969-12-31T23:59:59Z", "dateTime") ")", "-1" },
-    { "TO_UNIXTIME(" XSD_TYPED("1900-01-01T00:00:00Z", "dateTime") ")"
-      " = -2208988800", "true" },
     { "TO_UNIXTIME(FROM_UNIXTIME(0))", "0" },
     { "TO_UNIXTIME('1970-01-01T00:00:00Z')", NULL },
     /* string functions take only string literals (#177) */
@@ -1206,35 +1286,20 @@ test_expression_values(rasqal_world* world)
   int failures = 0;
   int i;
 
-  for(i = 0; tests[i].expression; i++) {
-    const char* expected = tests[i].value;
-    const char* value = NULL;
-    char text[200];
-    rasqal_query* query = rasqal_new_query(world, "sparql11", NULL);
-    rasqal_query_results* results = NULL;
+  for(i = 0; tests[i].expression; i++)
+    failures += test_expression_value(world, tests[i].expression, tests[i].value);
 
-    if(!query)
-      return failures + 1;
-    /* A comment may end at the end of the query */
-    sprintf(text, "SELECT (%s AS ?x) {} # comment", tests[i].expression);
-    if(!rasqal_query_prepare(query, (const unsigned char*)text, NULL))
-      results = rasqal_query_execute(query);
-    if(results && !rasqal_query_results_finished(results)) {
-      rasqal_literal* l = rasqal_query_results_get_binding_value(results, 0);
-      if(l)
-        value = (const char*)rasqal_literal_as_string(l);
-    }
-    if(!results || (expected ? (!value || strcmp(value, expected)) :
-                    value != NULL)) {
-      fprintf(stderr, "%s: expected %s but got %s\n", text,
-              expected ? expected : "no value",
-              !results ? "an error" : value ? value : "no value");
-      failures++;
-    }
-    if(results)
-      rasqal_free_query_results(results);
-    rasqal_free_query(query);
+  /* timegm and the long used to construct the result must support 1900. */
+  if(LONG_MIN <= -2208988800LL) {
+    struct tm date = { 0 };
+    date.tm_mday = 1;
+    if((long long)rasqal_timegm(&date) == -2208988800LL)
+      failures += test_expression_value(world,
+        "TO_UNIXTIME(" XSD_TYPED("1900-01-01T00:00:00Z", "dateTime") ")"
+        " = -2208988800", "true");
   }
+
+  failures += test_decimal_cast_locale(world);
   return failures;
 }
 
@@ -1360,9 +1425,10 @@ test_result_rows(rasqal_world* world)
     { "SELECT (MIN(?a) AS ?n) (MAX(?a) AS ?x) (GROUP_CONCAT(?a) AS ?g) "
       "{ VALUES ?a { } }",
       "-,-, " },
-    { "SELECT (MIN(DISTINCT ?a+1) AS ?n) (GROUP_CONCAT(DISTINCT ?a) AS ?g) "
+    { "SELECT (MIN(DISTINCT ?a+1) AS ?n) "
+      "(GROUP_CONCAT(DISTINCT ?a) IN ('1 x', 'x 1') AS ?g) "
       "{ VALUES ?a { 1 'x' 1 } }",
-      "-,1 x " },
+      "-,true " },
     { "SELECT (GROUP_CONCAT(?a, ?a+1) AS ?g) (GROUP_CONCAT(?a+1, ?a) AS ?h) "
       "{ VALUES ?a { 1 'x' } }",
       "-,- " },
@@ -1384,7 +1450,13 @@ test_result_rows(rasqal_world* world)
       "1.5E0,http://www.w3.org/2001/XMLSchema#double " },
     { "SELECT (SUM(?a) AS ?s) (DATATYPE(SUM(?a)) AS ?d) "
       "{ VALUES ?a { 1.50 } }",
-      "1.5,http://www.w3.org/2001/XMLSchema#decimal " },
+      "1.50,http://www.w3.org/2001/XMLSchema#decimal " },
+    { "SELECT (SUM(?a) AS ?s) { VALUES ?a { 1.0000000000000002e0 } }",
+      "1.0000000000000002E0 " },
+    { "SELECT (SUM(?a) AS ?s) { VALUES ?a { 0.000000000000000001 } }",
+      "0.000000000000000001 " },
+    { "SELECT (SUM(?a) AS ?s) { VALUES ?a { 0.00000000000000000001 } }",
+      "0.00000000000000000001 " },
     { "SELECT (SUM(?a) AS ?s) (DATATYPE(SUM(?a)) AS ?d) "
       "{ VALUES ?a { '1.5'^^<http://www.w3.org/2001/XMLSchema#float> } }",
       "1.5E0,http://www.w3.org/2001/XMLSchema#float " },
@@ -4111,8 +4183,7 @@ test_numeric_round_trips(rasqal_world* world)
     { "1.5", "double", NULL },
     { "1e0", "double", "1e0" },
     { "-1.5E+01", "double", "-1.5E+01" },
-    /* Rasqal does not treat this as a valid double */
-    { ".5e1", "double", NULL },
+    { ".5e1", "double", ".5e1" },
     { "1.e1", "double", "1.e1" },
     { "INF", "double", NULL },
     { "NaN", "double", NULL },
