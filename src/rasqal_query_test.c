@@ -1170,6 +1170,12 @@ test_expression_values(rasqal_world* world)
     { XSD_TYPED("2026-01-02+14:00", "date") " = "
       XSD_TYPED("2026-01-01-10:00", "date"),
       "true" },
+    { XSD_TYPED("-0001-12-31-10:00", "date") " = "
+      XSD_TYPED("0001-01-01+14:00", "date"), "true" },
+    { XSD_TYPED("-0001-12-31-10:00", "date") " < "
+      XSD_TYPED("0001-01-01", "date"), NULL },
+    { XSD_TYPED("0001-01-01", "date") " > "
+      XSD_TYPED("-0001-12-31-10:00", "date"), NULL },
     { XSD_TYPED("2026-01-02+05:00", "date") " < "
       XSD_TYPED("2026-01-02Z", "date"),
       "true" },
@@ -1232,6 +1238,8 @@ test_expression_values(rasqal_world* world)
       "2026-01-02-05:00" },
     { XSD_CAST("date", XSD_TYPED("0033-01-31T24:00:00Z", "dateTime")),
       "0033-02-01Z" },
+    { XSD_CAST("date", XSD_TYPED("2147483646-12-31T24:00:00Z", "dateTime")),
+      NULL },
     { XSD_CAST("dateTime", XSD_TYPED("2026-01-02", "date")),
       "2026-01-02T00:00:00" },
     { XSD_CAST("dateTime", XSD_TYPED("2026-01-02+05:30", "date")),
@@ -1255,6 +1263,7 @@ test_expression_values(rasqal_world* world)
     { "SECONDS(" XSD_TYPED("2026-01-02", "date") ")", NULL },
     { "TZ(" XSD_TYPED("2026-01-02", "date") ")", "" },
     { "TZ(" XSD_TYPED("2026-01-02+00:00", "date") ")", "+00:00" },
+    { "TZ(" XSD_TYPED("2026-01-02-00:00", "date") ")", "-00:00" },
     { "TZ(" XSD_TYPED("2026-01-02-05:30", "date") ")", "-05:30" },
     { "TIMEZONE(" XSD_TYPED("2026-01-02+05:30", "date") ")", "PT5H30M" },
     { "TIMEZONE(" XSD_TYPED("2026-01-02", "date") ")", NULL },
@@ -1266,6 +1275,16 @@ test_expression_values(rasqal_world* world)
       "-PT10H30M" },
     { "TIMEZONE(" XSD_TYPED("2026-01-02-12:45", "date") ")", "-PT12H45M" },
     { "TIMEZONE(" XSD_TYPED("2026-01-02+00:00", "date") ")", "PT0S" },
+    { "TZ(" XSD_TYPED("2026-01-02T00:00:00+00:00", "dateTime") ")",
+      "+00:00" },
+    { "TZ(" XSD_TYPED("2026-01-02T00:00:00-00:00", "dateTime") ")",
+      "-00:00" },
+    { "TZ(" XSD_CAST("dateTime", "'2026-01-02T00:00:00-00:00'") ")",
+      "-00:00" },
+    { "STR(" XSD_TYPED("2026-01-02T00:00:00-00:00", "dateTime") ")",
+      "2026-01-02T00:00:00-00:00" },
+    { "TIMEZONE(" XSD_TYPED("2026-01-02T00:00:00-00:00", "dateTime") ")",
+      "PT0S" },
     /* TO_UNIXTIME uses the timezone (issue 184) */
     { "TO_UNIXTIME(" XSD_TYPED("1970-01-01T01:00:00+01:00", "dateTime") ")",
       "0" },
@@ -1289,14 +1308,18 @@ test_expression_values(rasqal_world* world)
   for(i = 0; tests[i].expression; i++)
     failures += test_expression_value(world, tests[i].expression, tests[i].value);
 
-  /* timegm and the long used to construct the result must support 1900. */
-  if(LONG_MIN <= -2208988800LL) {
-    struct tm date = { 0 };
-    date.tm_mday = 1;
-    if((long long)rasqal_timegm(&date) == -2208988800LL)
-      failures += test_expression_value(world,
-        "TO_UNIXTIME(" XSD_TYPED("1900-01-01T00:00:00Z", "dateTime") ")"
-        " = -2208988800", "true");
+  /* Wide Unix timestamps need a time_t with at least 37 bits. */
+  if(sizeof(time_t) * CHAR_BIT >= 37) {
+    failures += test_expression_value(world,
+      "TO_UNIXTIME(" XSD_TYPED("1900-01-01T00:00:00Z", "dateTime") ")"
+      " = -2208988800", "true");
+    failures += test_expression_value(world,
+      "TO_UNIXTIME(" XSD_TYPED("0001-01-01T00:00:00+00:01", "dateTime") ")"
+      " = TO_UNIXTIME(" XSD_TYPED("-0001-12-31T23:59:00Z", "dateTime") ")",
+      "true");
+    failures += test_expression_value(world,
+      "TO_UNIXTIME(" XSD_TYPED("-0001-12-31T23:59:00Z", "dateTime") ")"
+      " = -62135596860", "true");
   }
 
   failures += test_decimal_cast_locale(world);

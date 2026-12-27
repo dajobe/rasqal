@@ -792,6 +792,9 @@ rasqal_literal_set_typed_value(rasqal_literal* l, rasqal_literal_type type,
   case RASQAL_LITERAL_DATETIME:
     if(1) {
       size_t slen = 0;
+      const size_t offset_len = sizeof("-00:00") - 1;
+      int negative_zero_offset;
+      char* formatted;
 
       if(l->value.datetime)
         rasqal_free_xsd_datetime(l->value.datetime);
@@ -803,8 +806,16 @@ rasqal_literal_set_typed_value(rasqal_literal* l, rasqal_literal_type type,
         l->string = NULL;
         return 1;
       }
+      /* Keep the sign of an explicit zero offset in the RDF term. */
+      negative_zero_offset = l->value.datetime->have_tz == 'Y' &&
+                             !l->value.datetime->timezone_minutes &&
+                             l->string_len >= offset_len &&
+                             l->string[l->string_len - offset_len] == '-';
       RASQAL_FREE(char*, l->string);
-      l->string = RASQAL_GOOD_CAST(unsigned char*, rasqal_xsd_datetime_to_counted_string(l->value.datetime, &slen));
+      formatted = rasqal_xsd_datetime_to_counted_string(l->value.datetime, &slen);
+      if(formatted && slen >= offset_len && negative_zero_offset)
+        formatted[slen - offset_len] = '-';
+      l->string = RASQAL_GOOD_CAST(unsigned char*, formatted);
       l->string_len = RASQAL_BAD_CAST(unsigned int, slen);
       if(!l->string)
         return 1;

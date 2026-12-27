@@ -36,6 +36,7 @@
 #include <stdlib.h>
 #endif
 #include <stdarg.h>
+#include <limits.h>
 
 #include "rasqal.h"
 #include "rasqal_internal.h"
@@ -108,6 +109,14 @@ rasqal_expression_evaluate_to_unixtime(rasqal_expression *e,
 
   unixtime = rasqal_xsd_datetime_get_as_unixtime(l->value.datetime);
   rasqal_free_literal(l);
+
+#if LONG_MAX < LLONG_MAX
+  if((long long)unixtime < LONG_MIN || (long long)unixtime > LONG_MAX) {
+    char string[sizeof(long long) * CHAR_BIT + 2];
+    raptor_snprintf(string, sizeof(string), "%lld", (long long)unixtime);
+    return rasqal_new_decimal_literal(world, (const unsigned char*)string);
+  }
+#endif
 
   return rasqal_new_numeric_literal_from_long(world, RASQAL_LITERAL_INTEGER,
                                               unixtime);
@@ -360,7 +369,8 @@ rasqal_expression_evaluate_datetime_tz(rasqal_expression *e,
   rasqal_world* world = eval_context->world;
   rasqal_literal* l;
   rasqal_xsd_datetime dt;
-  const unsigned char* s = NULL;
+  char* s = NULL;
+  const size_t offset_len = sizeof("-00:00") - 1;
 
   l = rasqal_expression_evaluate2(e->arg1, eval_context, error_p);
   if((error_p && *error_p) || !l)
@@ -369,16 +379,19 @@ rasqal_expression_evaluate_datetime_tz(rasqal_expression *e,
   if(rasqal_literal_get_datetime(l, &dt))
     goto failed;
   
-#define TIMEZONE_STRING_LEN 7
-
-  s = RASQAL_GOOD_CAST(const unsigned char*, rasqal_xsd_datetime_get_tz_as_counted_string(&dt, NULL));
+  s = rasqal_xsd_datetime_get_tz_as_counted_string(&dt, NULL);
   if(!s)
     goto failed;
+
+  /* The signed zero offsets represent UTC but TZ returns their spelling. */
+  if(dt.have_tz == 'Y' && !dt.timezone_minutes && l->string_len >= offset_len)
+    s[0] = RASQAL_GOOD_CAST(char, l->string[l->string_len - offset_len]);
   
   rasqal_free_literal(l);
 
   /* after this s is owned by the result literal */
-  return rasqal_new_string_literal(world, s, NULL, NULL, NULL);
+  return rasqal_new_string_literal(world, (const unsigned char*)s,
+                                   NULL, NULL, NULL);
 
   failed:
   if(error_p)

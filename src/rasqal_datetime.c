@@ -63,6 +63,9 @@ static unsigned int days_per_month(int month, int year);
 
 #define TM_YEAR_ORIGIN 1900
 #define TM_MONTH_ORIGIN 1
+#define SECONDS_PER_DAY (24 * 60 * 60)
+#define SECONDS_IN_LEAP_YEAR (366LL * SECONDS_PER_DAY)
+#define SECONDS_TO_UNIX_EPOCH (719162LL * SECONDS_PER_DAY)
 
 #ifndef ISNUM
 #define ISNUM(c) ((c) >= '0' && (c) <= '9')
@@ -1179,7 +1182,7 @@ rasqal_xsd_datetime_to_date_counted_string(const rasqal_xsd_datetime* dt,
   /* Move 24:00:00 to the next day but do not adjust for the timezone */
   day.have_tz = 'N';
   day.timezone_minutes = RASQAL_XSD_DATETIME_NO_TZ;
-  if(rasqal_xsd_datetime_normalize(&day))
+  if(rasqal_xsd_datetime_normalize(&day) || day.year == INT_MAX)
     return NULL;
 
   memset(&date, '\0', sizeof(date));
@@ -1290,6 +1293,12 @@ rasqal_xsd_datetime_set_from_timeval(rasqal_xsd_datetime *dt,
     return 1;
 
   sec = (time_t)tv->tv_sec;
+  /* The C calendar includes a leap year 0, which XSD 1.0 skips. */
+  if((long long)sec < -SECONDS_TO_UNIX_EPOCH) {
+    if((long long)sec < LLONG_MIN + SECONDS_IN_LEAP_YEAR)
+      return 1;
+    sec -= SECONDS_IN_LEAP_YEAR;
+  }
 #ifdef HAVE_GMTIME_R
   memset(&time_buf, '\0', sizeof(time_buf));
   my_time = gmtime_r(&sec, &time_buf);
@@ -1308,7 +1317,7 @@ rasqal_xsd_datetime_set_from_timeval(rasqal_xsd_datetime *dt,
   dt->microseconds = RASQAL_GOOD_CAST(int, tv->tv_usec);
   dt->timezone_minutes = 0; /* always Zulu time */
   dt->have_tz = 'Z';
-  dt->time_on_timeline = sec;
+  dt->time_on_timeline = (time_t)tv->tv_sec;
 
   return 0;
 }
@@ -1339,6 +1348,16 @@ rasqal_xsd_datetime_set_from_unixtime(rasqal_xsd_datetime* dt,
 }
 
 
+/* Count a Gregorian leap-year cycle through a signed calendar year. */
+static long long
+rasqal_xsd_year_quotient(long long year, int cycle)
+{
+  if(year < 0)
+    year -= cycle - 1;
+  return year / cycle;
+}
+
+
 /**
  * rasqal_xsd_datetime_get_as_unixtime:
  * @dt: datetime
@@ -1347,35 +1366,41 @@ rasqal_xsd_datetime_set_from_unixtime(rasqal_xsd_datetime* dt,
  *
  * A datetime with no timezone is taken to be in UTC.
  *
- * Returns: unix seconds or 0 if @dt is NULL
+ * Returns: Unix seconds, 0 if @dt is NULL, or -1 if out of range for time_t
  **/
 time_t
 rasqal_xsd_datetime_get_as_unixtime(rasqal_xsd_datetime* dt)
 {
-  struct tm time_buf;
-  time_t secs;
+  long long preceding_year;
+  long long days;
+  long long seconds;
+  time_t timestamp;
+  int month;
 
   if(!dt)
     return 0;
-  
-  memset(&time_buf, '\0', sizeof(time_buf));
 
-  time_buf.tm_year = dt->year - TM_YEAR_ORIGIN;
-  time_buf.tm_mon  = dt->month - TM_MONTH_ORIGIN;
-  time_buf.tm_mday = dt->day;
-  time_buf.tm_hour = dt->hour;
-  time_buf.tm_min  = dt->minute;
-  time_buf.tm_sec  = dt->second;
-  time_buf.tm_wday = 0;
-  time_buf.tm_yday = 0;
-  time_buf.tm_isdst = -1;
+  /* Count days relative to 0001-01-01. For BCE dates, remove the 366
+   * days of year 0 from the Gregorian cycle used by the C calendar. */
+  preceding_year = (long long)dt->year - 1;
+  days = preceding_year * 365 + rasqal_xsd_year_quotient(preceding_year, 4)
+         - rasqal_xsd_year_quotient(preceding_year, 100)
+         + rasqal_xsd_year_quotient(preceding_year, 400);
+  if(dt->year < 0)
+    days += 366;
+  for(month = 1; month < dt->month; month++)
+    days += days_per_month(month, dt->year);
+  days += dt->day - 1;
 
-  /* timegm() takes no notice of any timezone offset in time_buf */
-  secs = rasqal_timegm(&time_buf);
+  seconds = days * SECONDS_PER_DAY - SECONDS_TO_UNIX_EPOCH
+            + dt->hour * 3600 + dt->minute * 60 + dt->second;
   if(dt->timezone_minutes != RASQAL_XSD_DATETIME_NO_TZ)
-    secs -= dt->timezone_minutes * 60;
+    seconds -= dt->timezone_minutes * 60;
 
-  return secs;
+  timestamp = (time_t)seconds;
+  if((long long)timestamp != seconds)
+    return (time_t)-1;
+  return timestamp;
 }
 
 
