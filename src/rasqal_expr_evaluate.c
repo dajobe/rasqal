@@ -527,6 +527,7 @@ rasqal_expression_evaluate_in_set(rasqal_expression *e,
   int i;
   rasqal_literal* l1;
   int found = 0;
+  int errors = 0;
 
   l1 = rasqal_expression_evaluate2(e->arg1, eval_context, error_p);
   if((error_p && *error_p) || !l1)
@@ -535,17 +536,23 @@ rasqal_expression_evaluate_in_set(rasqal_expression *e,
   for(i = 0; i < size; i++) {
     rasqal_expression* arg_e;
     rasqal_literal* arg_literal;
-    
+    int error = 0;
+
     arg_e = (rasqal_expression*)raptor_sequence_get_at(e->args, i);
-    arg_literal = rasqal_expression_evaluate2(arg_e, eval_context, error_p);
-    if(!arg_literal)
-      goto failed;
-    
-    found = (rasqal_literal_equals_flags(l1, arg_literal, 
-                                         eval_context->flags, error_p) != 0);
+    arg_literal = rasqal_expression_evaluate2(arg_e, eval_context, &error);
+    if(error || !arg_literal) {
+      /* the result is an error unless a later value is equal */
+      if(arg_literal)
+        rasqal_free_literal(arg_literal);
+      errors++;
+      continue;
+    }
+
+    found = (rasqal_literal_equals_flags(l1, arg_literal,
+                                         eval_context->flags, &error) != 0);
 #ifdef RASQAL_DEBUG
   if(rasqal_get_debug_level() >= 3) {
-    if(error_p && *error_p)
+    if(error)
       RASQAL_DEBUG1("rasqal_literal_equals_flags() returned: FAILURE\n");
     else
       RASQAL_DEBUG2("rasqal_literal_equals_flags() returned: %d\n", found);
@@ -553,13 +560,19 @@ rasqal_expression_evaluate_in_set(rasqal_expression *e,
 #endif
     rasqal_free_literal(arg_literal);
 
-    if(error_p && *error_p)
-      goto failed;
+    if(error) {
+      found = 0;
+      errors++;
+    }
 
     if(found)
       /* found - terminate search */
       break;
   }
+
+  if(!found && errors)
+    goto failed;
+
   rasqal_free_literal(l1);
 
   if(e->op == RASQAL_EXPR_NOT_IN)

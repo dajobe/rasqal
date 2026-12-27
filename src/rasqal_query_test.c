@@ -811,6 +811,19 @@ test_expression_values(rasqal_world* world)
     { "<http://www.w3.org/2001/XMLSchema#integer>(<http://www.w3.org/2001/XMLSchema#double>('INF'))",
       NULL },
     { "<http://www.w3.org/2001/XMLSchema#integer>('1.5')", NULL },
+    { "'x'^^<urn:d> = 'x'^^<urn:d>", "true" },
+    { "'x'^^<urn:d> = 'y'^^<urn:d>", NULL },
+    { "'x'^^<urn:d> = 'yy'^^<urn:d>", NULL },
+    { "'x'^^<urn:d> != 'yy'^^<urn:d>", NULL },
+    { "sameTerm('x'^^<urn:d>, 'y'^^<urn:d>)", "false" },
+    { "sameTerm('x'^^<urn:d>, 'yy'^^<urn:d>)", "false" },
+    { "'x'^^<urn:d> IN ('yy'^^<urn:d>, 'x'^^<urn:d>)", "true" },
+    { "'x'^^<urn:d> NOT IN ('yy'^^<urn:d>, 'x'^^<urn:d>)", "false" },
+    { "'x'^^<urn:d> IN ('yy'^^<urn:d>)", NULL },
+    { "1 IN (1/0, 1)", "true" },
+    { "1 IN (1/0, 2)", NULL },
+    { "1 NOT IN (1/0, 1)", "false" },
+    { "1 NOT IN (2, ?u)", NULL },
     /* end of tests */
     { NULL, NULL }
   };
@@ -888,6 +901,9 @@ test_result_rows(rasqal_world* world)
     { "SELECT ?a ?s { VALUES (?a ?s) "
       "{ (1 1) (UNDEF 2) (2 3) (UNDEF 1) } } ORDER BY DESC(?a) ?s",
       "2,3 1,1 -,1 -,2 " },
+    { "SELECT DISTINCT ?a { VALUES ?a { 'x'^^<urn:d> 'y'^^<urn:d> "
+      "'yy'^^<urn:d> 'x'^^<urn:d> } } ORDER BY ?a",
+      "x y yy " },
     /* end of row tests */
     { NULL, NULL }
   };

@@ -1,5 +1,13 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* src/rasqal_literal.c (rasqal_literal_string_equals_flags): Made
+	comparing different strings with the same unknown datatype always an
+	error, not only when they have the same length.  Fixes #155
+
+	* src/rasqal_expr_evaluate.c (rasqal_expression_evaluate_in_set):
+	Fixed IN and NOT IN to look for an equal value after one that is an
+	error
+
 	* src/rasqal_literal.c (rasqal_literal_cast,
 	rasqal_literal_as_integer_string): Fixed casting a decimal, double or
 	float to xsd:integer to remove the fraction.  Fixes #154

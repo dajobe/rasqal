@@ -2822,19 +2822,15 @@ rasqal_literal_string_equals_flags(rasqal_literal* l1, rasqal_literal* l2,
                                                l2->value.floating);
   }
 
-  /* Finally check the lexical forms */
+  /* Finally check the lexical forms; cheaper to try the lengths first */
+  result = (l1->string_len == l2->string_len &&
+            !strcmp(RASQAL_GOOD_CAST(const char*, l1->string),
+                    RASQAL_GOOD_CAST(const char*, l2->string)));
 
-  /* not-equal if lengths are different - cheaper to try this first */
-  if(l1->string_len != l2->string_len)
-    return 0;
-
-  result = !strcmp(RASQAL_GOOD_CAST(const char*, l1->string),
-                   RASQAL_GOOD_CAST(const char*, l2->string));
-
-  /* If result is equality but literals were both typed literals with
-   * user-defined types then cause a type error; equality is unknown.
+  /* Different strings may be the same value of a datatype that is not
+   * known, so that is a type error except when comparing RDF terms.
    */
-  if(!result &&
+  if(!result && !(flags & RASQAL_COMPARE_RDF) &&
      (l1->type == RASQAL_LITERAL_UDT && l2->type == RASQAL_LITERAL_UDT)) {
     if(error_p)
       *error_p = 1;
