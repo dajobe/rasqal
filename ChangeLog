@@ -1,3 +1,16 @@
+2026-12-27  Dave Beckett <dave@dajobe.org>
+
+	* .github/workflows/ci.yml, configure.ac, tests/Makefile.am,
+	tests/fuzz/Makefile.am, tests/fuzz/README.md,
+	tests/fuzz/fuzz_query.c, tests/fuzz/fuzz_results.c,
+	tests/fuzz/stage-seeds.sh, tests/fuzz/dict: Added libFuzzer targets
+	for the SPARQL parser and the query results readers, built with
+	configure --enable-fuzzing, and a CI job that runs each for a
+	minute.
+
+	* NEWS.html, RELEASE.html: Added the fixes for issues 147 to 172 to
+	the 0.9.34 release notes.
+
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
 	* src/rasqal_general.c (rasqal_log_error_varargs),
