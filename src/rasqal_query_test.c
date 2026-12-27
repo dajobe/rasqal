@@ -744,6 +744,21 @@ test_expression_values(rasqal_world* world)
     { "!1.5", "false" },
     { "1.5 && true", "true" },
     { "0.0 || false", "false" },
+    { "SUBSTR('12345', 2)", "2345" },
+    { "SUBSTR('12345', 2, 3)", "234" },
+    { "SUBSTR('12345', 4, 9)", "45" },
+    { "SUBSTR('12345', 5)", "5" },
+    { "SUBSTR('12345', 6)", "" },
+    { "SUBSTR('12345', 9, 2)", "" },
+    { "SUBSTR('', 1)", "" },
+    { "SUBSTR('12345', 2, 0)", "" },
+    { "SUBSTR('12345', 2, -1)", "" },
+    { "SUBSTR('12345', 0)", "12345" },
+    { "SUBSTR('12345', 0, 3)", "12" },
+    { "SUBSTR('12345', 0, 1)", "" },
+    { "SUBSTR('12345', -2, 5)", "12" },
+    { "SUBSTR('12345', -2147483647, 5)", "" },
+    { "LANG(SUBSTR('abc'@en, 9))", "en" },
     /* end of tests */
     { NULL, NULL }
   };

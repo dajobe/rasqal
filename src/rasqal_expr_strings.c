@@ -123,7 +123,8 @@ rasqal_expression_evaluate_substr(rasqal_expression *e,
   size_t len = 0;
   int startingLoc = 0;
   int length = -1;
-  
+  int is_empty = 0;
+
   /* haystack string */
   l1 = rasqal_expression_evaluate2(e->arg1, eval_context, error_p);
   if((error_p && *error_p) || !l1)
@@ -152,16 +153,29 @@ rasqal_expression_evaluate_substr(rasqal_expression *e,
     if(error_p && *error_p)
       goto failed;
 
+    if(length <= 0)
+      is_empty = 1;
+    else if(startingLoc < 1) {
+      /* positions before the first character count towards the length */
+      if(startingLoc <= 1 - length)
+        is_empty = 1;
+      else
+        length += startingLoc - 1;
+    }
   }
-  
+  if(startingLoc < 1)
+    startingLoc = 1;
+
   new_s = RASQAL_MALLOC(unsigned char*, len + 1);
   if(!new_s)
     goto failed;
 
-  /* adjust starting index to xsd fn:substring initial offset 1 */
-  if(!raptor_unicode_utf8_substr(new_s, /* dest_length_p */ NULL,
-                                 s, len, startingLoc - 1, length))
-    goto failed;
+  /* The result is empty if there are no characters at those positions */
+  *new_s = '\0';
+  if(!is_empty)
+    /* adjust starting index to xsd fn:substring initial offset 1 */
+    raptor_unicode_utf8_substr(new_s, /* dest_length_p */ NULL,
+                               s, len, startingLoc - 1, length);
 
   if(l1->language) {
     len = strlen(RASQAL_GOOD_CAST(const char*, l1->language));
@@ -197,6 +211,8 @@ rasqal_expression_evaluate_substr(rasqal_expression *e,
     rasqal_free_literal(l2);
   if(l3)
     rasqal_free_literal(l3);
+  if(new_s)
+    RASQAL_FREE(char*, new_s);
 
   return NULL;
 }
