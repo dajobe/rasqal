@@ -68,7 +68,7 @@
     <title>Rasqal Overview</title>
     <para>
 <ulink url="http://librdf.org/rasqal/">Rasqal</ulink> is an RDF query
-library providing APIs to parse query syntaxes (SPARQL and RDQL),
+library providing APIs to parse the SPARQL query syntax,
 build and manipulate the query structures, form query algebras and
 execution plans and execute the queries into query result sets.
     </para>

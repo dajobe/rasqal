@@ -70,7 +70,7 @@
  * The operators are:
  * @RASQAL_EXPR_VARSTAR
  *
- * The only operator here is the '*' in COUNT(*) as used by LAQRS.
+ * The only operator here is the '*' in COUNT(*).
  * 
  * Return value: a new #rasqal_expression object or NULL on failure
  **/
@@ -109,7 +109,7 @@ rasqal_new_0op_expression(rasqal_world* world, rasqal_op op)
  * @RASQAL_EXPR_ORDER_COND_DESC @RASQAL_EXPR_COUNT @RASQAL_EXPR_SUM
  * @RASQAL_EXPR_AVG @RASQAL_EXPR_MIN @RASQAL_EXPR_MAX
  *
- * The operator @RASQAL_EXPR_TILDE is not used by SPARQL (formerly RDQL).
+ * The operator @RASQAL_EXPR_TILDE is not used by SPARQL.
  * 
  * Return value: a new #rasqal_expression object or NULL on failure
  **/
@@ -161,7 +161,7 @@ rasqal_new_1op_expression(rasqal_world* world, rasqal_op op,
  * @RASQAL_EXPR_STR_EQ @RASQAL_EXPR_STR_NEQ
  *
  * @RASQAL_EXPR_REM @RASQAL_EXPR_STR_EQ, @RASQAL_EXPR_STR_NEQ and
- * @RASQAL_EXPR_REM are unused (formerly RDQL).
+ * @RASQAL_EXPR_REM are unused.
  * 
  * Return value: a new #rasqal_expression object or NULL on failure
  **/
@@ -312,7 +312,7 @@ rasqal_new_4op_expression(rasqal_world* world,
  *
  * The operators are:
  * @RASQAL_EXPR_STR_MATCH and
- * @RASQAL_EXPR_STR_NMATCH (unused: formerly for RDQL)
+ * @RASQAL_EXPR_STR_NMATCH (unused)
  *
  * Return value: a new #rasqal_expression object or NULL on failure
  **/

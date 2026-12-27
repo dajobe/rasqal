@@ -1,5 +1,9 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* docs/librasqal.3, docs/rasqal-docs.xml, utils/roqet.1, INSTALL.html,
+	src/rasqal.h.in, src/rasqal_expr.c: Removed the LAQRS and RDQL query
+	languages, which are no longer supported, from the documentation
+
 	* src/rasqal_expr_strings.c (rasqal_expression_evaluate_replace):
 	Stopped REPLACE() removing the language and datatype of its
 	argument.  Fixes #168

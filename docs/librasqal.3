@@ -22,9 +22,9 @@ librasqal \- Rasqal RDF query library
 .br
 .BI "raptor_uri *" base_uri =raptor_new_uri( "\(dqhttp://example.org/foo\(dq" );
 .br
-.BI "rasqal_query *" rq =rasqal_new_query(world, "\(dqrdql\(dq" , NULL );
+.BI "rasqal_query *" rq =rasqal_new_query(world, "\(dqsparql\(dq" , NULL );
 .br
-.BI "const char *" query_string "=\(dqselect * from <http://example.org/data.rdf>\(dq;"
+.BI "const char *" query_string "=\(dqselect * from <http://example.org/data.rdf> where { ?s ?p ?o }\(dq;"
 .br
 \ 
 .br
@@ -66,8 +66,7 @@ parsing, query construction, query execution over an RDF graph and
 query results manipulation and formatting.  The library provides APIs
 to each of the steps in the process and provides support for handling
 multiple query language syntaxes.  At present Rasqal supports most of the 
-W3C SPARQL 1.0 Query language, some of SPARQL 1.1 draft and
-fully supports RDQL. 
+W3C SPARQL 1.0 Query language and some of SPARQL 1.1.
 .LP
 Rasqal uses the libraptor(3) library for providing URI handling,
 WWW content retrieval and other support functions.
@@ -94,12 +93,6 @@ http://www.w3.org/TR/2008/REC-rdf-sparql-query-20080115/
 Jeen Broekstra and Dave Beckett (eds), W3C Recommendation, 15 January 2008.
 .UR http://www.w3.org/TR/2008/REC-rdf-sparql-XMLres-20080115/
 http://www.w3.org/TR/2008/REC-rdf-sparql-XMLres-20080115/
-.UE
-.LP
-\fIRDQL - A Query Language for RDF\fR, Andy Seaborne,
-W3C Member Submission 9 January 2004
-.UR http://www.w3.org/Submission/2004/SUBM-RDQL-20040109/
-http://www.w3.org/Submission/2004/SUBM-RDQL-20040109/
 .UE
 .SH SEE ALSO
 .BR roqet (1), libraptor(3)
