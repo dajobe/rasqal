@@ -1,5 +1,18 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* src/sparql_lexer.l: Accepted a comment at the end of a query with
+	no newline after it.  Fixes #152
+
+	* src/rasqal_expr_strings.c (rasqal_expression_evaluate_substr):
+	Fixed SUBSTR() for positions outside the string.  Fixes #151
+
+	* src/rasqal_literal.c (rasqal_literal_as_boolean): Fixed the
+	effective boolean value of decimals.  Fixes #150
+
+	* src/rasqal_expr_strings.c
+	(rasqal_expression_evaluate_str_prefix_suffix): Fixed freeing a value
+	twice in STRSTARTS(), STRENDS() and CONTAINS().  Fixes #149
+
 	* utils/rasqal-mcp-server.c, utils/test-mcp-server.py,
 	utils/README-mcp-server.md: Fixed replies that were invalid JSON, had
 	the wrong type of id or were missing for long messages, and crashes
