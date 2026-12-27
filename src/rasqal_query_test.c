@@ -2869,7 +2869,7 @@ test_query_language_check(rasqal_world* world)
 #define NOT_UPDATE "can only be used with a SPARQL query"
 #define GROUP_VAR "Expression in GROUP BY ( expression ) AS x contains"
 #define FROM_G "FROM <http://example.org/g> "
-#define NO_NAME "missing variable name after ?"
+#define NO_NAME "missing variable name after prefix"
 #define NO_VAR "missing variable after AS"
 #define NOT_UTF8 "UTF-8 encoding error"
   static const struct {

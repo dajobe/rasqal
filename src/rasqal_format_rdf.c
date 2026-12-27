@@ -266,15 +266,13 @@ rasqal_query_results_rdf_write(rasqal_query_results_formatter* formatter,
   }
   
 
-  raptor_statement_init(&statement, raptor_world_ptr);
-
   /* Start serializing */
   ser = raptor_new_serializer(raptor_world_ptr,
                               formatter_context->write_format_name);
-  if(!ser) {
-    rc = 1;
-    goto tidy;
-  }
+  if(!ser)
+    return 1;
+
+  raptor_statement_init(&statement, raptor_world_ptr);
   
   raptor_serializer_start_to_iostream(ser, base_uri, iostr);
   

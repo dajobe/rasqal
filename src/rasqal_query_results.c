@@ -3164,7 +3164,7 @@ test_write_error(rasqal_world* world, const char* format)
   int rc = 0;
 
   if(!strcmp(format, "rdfxml") &&
-     !raptor_world_is_serializer_name(world->raptor_world_ptr, format))
+     !raptor_world_is_serializer_name(world->raptor_world_ptr, "rdfxml-abbrev"))
     return 0;
 
   base = raptor_new_uri(world->raptor_world_ptr,

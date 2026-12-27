@@ -94,6 +94,7 @@
 #include <string.h>
 #include <stdarg.h>
 #include <ctype.h>
+#include <limits.h>
 
 #include <rasqal.h>
 #include <rasqal_internal.h>
@@ -659,7 +660,7 @@ EXPONENT [eE][+-]?[0-9]+
                           return IDENTIFIER; }
 <ID>(.|\n)	|
 <ID><<EOF>>	{	BEGIN(INITIAL);
-		sparql_syntax_error(rq, "SPARQL syntax error - missing variable name after ?");
+		sparql_syntax_error(rq, "SPARQL syntax error - missing variable name after prefix");
                 yyterminate();
 }
 
@@ -1272,7 +1273,8 @@ sparql_check_utf8(rasqal_query* rq)
     }
 
     /* \r\n is one line break */
-    if(*s == '\n' || (*s == '\r' && (len == 1 || s[1] != '\n')))
+    if(lineno < INT_MAX &&
+       (*s == '\n' || (*s == '\r' && (len == 1 || s[1] != '\n'))))
       lineno++;
 
     s += size;

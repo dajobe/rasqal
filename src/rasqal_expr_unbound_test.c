@@ -79,10 +79,12 @@ create_string_expression(rasqal_world* world, const char* str)
 
   size_t len = strlen(str);
   s = RASQAL_MALLOC(unsigned char*, len + 1);
-  if(s) {
-    memcpy(s, str, len + 1);
-  }
+  if(!s)
+    return NULL;
+  memcpy(s, str, len + 1);
   lit = rasqal_new_string_literal(world, s, NULL, NULL, NULL);
+  if(!lit)
+    return NULL;
   ex = rasqal_new_literal_expression(world, lit);
   return ex;
 }
@@ -480,6 +482,8 @@ test_strlen_error_on_invalid_utf8(rasqal_world* world, rasqal_query* query)
 
   e = rasqal_new_1op_expression(world, RASQAL_EXPR_STRLEN,
                                 create_string_expression(world, "ab\xff"));
+  if(!e)
+    return 1;
   init_eval_context(&ctx, world, query);
   r = rasqal_expression_evaluate2(e, &ctx, &err);
   failed = expect_error(r, err);
