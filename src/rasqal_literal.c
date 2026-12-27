@@ -144,6 +144,26 @@ rasqal_new_integer_literal(rasqal_world* world, rasqal_literal_type type,
 }
 
 
+/* Use decimal storage for wide integers while keeping their RDF datatype. */
+rasqal_literal*
+rasqal_new_integer_literal_from_long_long(rasqal_world* world, long long value)
+{
+  char string[sizeof(value) * CHAR_BIT + 2];
+  int len;
+
+  if(value >= INT_MIN && value <= INT_MAX)
+    return rasqal_new_integer_literal(world, RASQAL_LITERAL_INTEGER,
+                                      RASQAL_GOOD_CAST(int, value));
+
+  len = raptor_snprintf(string, sizeof(string), "%lld", value);
+  if(len < 0 || RASQAL_GOOD_CAST(size_t, len) >= sizeof(string))
+    return NULL;
+
+  return rasqal_new_typed_literal(world, RASQAL_LITERAL_INTEGER,
+                                  RASQAL_GOOD_CAST(const unsigned char*, string));
+}
+
+
 /**
  * rasqal_new_numeric_literal_from_long:
  * @world: rasqal world object
@@ -152,8 +172,7 @@ rasqal_new_integer_literal(rasqal_world* world, rasqal_literal_type type,
  *
  * Constructor - Create a new Rasqal numeric literal from a long.
  * 
- * The value is turned into a rasqal integer or decimal literal and
- * given a datatype of xsd:integer
+ * Integer values retain their xsd:integer datatype when using decimal storage.
  * 
  * Return value: New #rasqal_literal or NULL on failure
  **/
@@ -165,6 +184,9 @@ rasqal_new_numeric_literal_from_long(rasqal_world* world,
   rasqal_xsd_decimal* d;
 
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(world, rasqal_world, NULL);
+
+  if(type == RASQAL_LITERAL_INTEGER)
+    return rasqal_new_integer_literal_from_long_long(world, value);
 
   /* boolean values should always be in range */
   if(type == RASQAL_LITERAL_BOOLEAN) {
@@ -253,6 +275,9 @@ rasqal_new_floating_literal(rasqal_world *world,
 
   if(type != RASQAL_LITERAL_FLOAT && type != RASQAL_LITERAL_DOUBLE)
     return NULL;
+
+  if(type == RASQAL_LITERAL_FLOAT)
+    d = RASQAL_GOOD_CAST(double, RASQAL_GOOD_CAST(float, d));
 
   l = RASQAL_CALLOC(rasqal_literal*, 1, sizeof(*l));
   if(l) {
@@ -612,17 +637,20 @@ rasqal_literal_set_typed_value(rasqal_literal* l, rasqal_literal_type type,
 {  
   char *eptr;
   raptor_uri* dt_uri;
+  const unsigned char* lexical;
   int i;
   double d;
   rasqal_literal_type original_type = l->type;
 
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(l, rasqal_literal, 1);
 
-  /* Integer subtypes share the xsd:integer lexical form */
-  l->valid = rasqal_xsd_datatype_check((type == RASQAL_LITERAL_INTEGER_SUBTYPE) ?
-                                       RASQAL_LITERAL_INTEGER : type,
-                                       string ? string : l->string,
-                                       0 /* no flags set */);
+  lexical = string ? string : l->string;
+  if(type == RASQAL_LITERAL_INTEGER_SUBTYPE) {
+    if(!l->datatype)
+      return 1;
+    l->valid = rasqal_xsd_integer_subtype_check(l->world, l->datatype, lexical);
+  } else
+    l->valid = rasqal_xsd_datatype_check(type, lexical, 0);
   if(!l->valid) {
     RASQAL_DEBUG3("Invalid type %s string '%s' - setting to type UDT\n",
                   rasqal_xsd_datatype_label(type), string ? string : l->string);
@@ -648,8 +676,6 @@ rasqal_literal_set_typed_value(rasqal_literal* l, rasqal_literal_type type,
 
   if(l->type == RASQAL_LITERAL_INTEGER_SUBTYPE) {
     /* For integer subtypes, preserve the existing datatype URI */
-    if(!l->datatype)
-      return 1;
     l->parent_type = rasqal_xsd_datatype_parent_type(type);
   } else if(l->type <= RASQAL_LITERAL_LAST_XSD ||
             l->type == RASQAL_LITERAL_DATE) {
@@ -688,18 +714,18 @@ rasqal_literal_set_typed_value(rasqal_literal* l, rasqal_literal_type type,
     case RASQAL_LITERAL_DOUBLE:
     case RASQAL_LITERAL_FLOAT:
       if(1) {
-        const char* lexical = RASQAL_GOOD_CAST(const char*, l->string);
+        const char* number = RASQAL_GOOD_CAST(const char*, l->string);
         char* localized;
         size_t slen = 0;
 
-        if(rasqal_xsd_localize_number(lexical, &localized))
+        if(rasqal_xsd_localize_number(number, &localized))
           return 1;
         if(localized)
-          lexical = localized;
+          number = localized;
         if(type == RASQAL_LITERAL_FLOAT)
-          d = RASQAL_GOOD_CAST(double, strtof(lexical, NULL));
+          d = RASQAL_GOOD_CAST(double, strtof(number, NULL));
         else
-          d = strtod(lexical, NULL);
+          d = strtod(number, NULL);
         if(localized)
           RASQAL_FREE(char*, localized);
         l->value.floating = d;
@@ -3573,8 +3599,7 @@ rasqal_literal_cast(rasqal_literal* l, raptor_uri* to_datatype, int flags,
 
   to_native_type = rasqal_xsd_datatype_uri_to_type(l->world, to_datatype);
 
-  /* Boolean casts must canonicalize even an existing "0" or "1" term.
-   * An existing integer subtype literal may be out of range. */
+  /* Boolean casts must canonicalize even an existing "0" or "1" term. */
   if(from_native_type == to_native_type &&
      l->datatype && raptor_uri_equals(l->datatype, to_datatype) &&
      to_native_type != RASQAL_LITERAL_BOOLEAN &&
@@ -3679,6 +3704,15 @@ rasqal_literal_cast(rasqal_literal* l, raptor_uri* to_datatype, int flags,
                 string, 
                 from_datatype ? RASQAL_GOOD_CAST(const char*, raptor_uri_as_string(from_datatype)) : "(NONE)",
                 raptor_uri_as_string(to_datatype));
+
+  /* Widen the stored float value, which has already been rounded to float. */
+  if(to_native_type == RASQAL_LITERAL_DOUBLE &&
+     from_native_type == RASQAL_LITERAL_FLOAT) {
+    result = rasqal_new_double_literal(l->world, l->value.floating);
+    if(!result && error_p)
+      *error_p = 1;
+    return result;
+  }
   
   /* Casting a number to a boolean is false for 0 and NaN */
   if(to_native_type == RASQAL_LITERAL_BOOLEAN &&
@@ -3899,11 +3933,39 @@ rasqal_literal_arithmetic_type(rasqal_literal* l1, rasqal_literal* l2,
 }
 
 
+static int
+rasqal_literal_has_integer_datatype(rasqal_literal* l)
+{
+  rasqal_literal_type type = l->type;
+
+  if(type == RASQAL_LITERAL_DECIMAL)
+    type = rasqal_xsd_datatype_uri_to_type(l->world, l->datatype);
+  return type == RASQAL_LITERAL_INTEGER || type == RASQAL_LITERAL_INTEGER_SUBTYPE;
+}
+
+
+/* Read a wide integer from its lexical form.  The decimal backend can be
+ * less precise than a long long even when the lexical form fits. */
+static int
+rasqal_literal_integer_as_long_long(rasqal_literal* l, long long* value)
+{
+  if(l->type == RASQAL_LITERAL_DECIMAL) {
+    const char* string = RASQAL_GOOD_CAST(const char*, l->string);
+    char* end;
+
+    errno = 0;
+    *value = strtoll(string, &end, 10);
+    return errno != ERANGE && end != string && !*end;
+  }
+
+  *value = l->value.integer;
+  return 1;
+}
+
+
 rasqal_literal*
 rasqal_literal_add(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
 {
-  int i;
-  long long ll;
   double d;
   rasqal_xsd_decimal* dec;
   int error = 0;
@@ -3920,22 +3982,20 @@ rasqal_literal_add(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
   switch(type) {
     case RASQAL_LITERAL_INTEGER:
     case RASQAL_LITERAL_INTEGER_SUBTYPE:
-      i = rasqal_literal_as_integer(l1, &error);
-      if(error)
-        break;
-      ll = RASQAL_GOOD_CAST(long long, i) + rasqal_literal_as_integer(l2, &error);
-      if(error)
-        break;
+    case RASQAL_LITERAL_DECIMAL: {
+      int integer_result = rasqal_literal_has_integer_datatype(l1) &&
+                           rasqal_literal_has_integer_datatype(l2);
+      long long left;
+      long long right;
 
-      if(ll >= INT_MIN && ll <= INT_MAX) {
-        result = rasqal_new_integer_literal(l1->world, RASQAL_LITERAL_INTEGER,
-                                            RASQAL_GOOD_CAST(int, ll));
+      if(integer_result &&
+         rasqal_literal_integer_as_long_long(l1, &left) &&
+         rasqal_literal_integer_as_long_long(l2, &right) &&
+         (right < 0 ? left >= LLONG_MIN - right : left <= LLONG_MAX - right)) {
+        result = rasqal_new_integer_literal_from_long_long(l1->world, left + right);
         break;
       }
-      /* Result does not fit in an int so calculate it as a decimal */
-      FALLTHROUGH_IS_OK
 
-    case RASQAL_LITERAL_DECIMAL:
       l1_p = rasqal_new_literal_from_promotion(l1, RASQAL_LITERAL_DECIMAL, flags);
       if(l1_p)
         l2_p = rasqal_new_literal_from_promotion(l2, RASQAL_LITERAL_DECIMAL, flags);
@@ -3949,7 +4009,20 @@ rasqal_literal_add(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
             result = rasqal_new_decimal_literal_from_decimal(l1->world, NULL, dec);
         }
       }
+
+      if(result && integer_result) {
+        rasqal_literal* decimal_result = result;
+        raptor_uri* datatype = rasqal_xsd_datatype_type_to_uri(l1->world,
+                                                              RASQAL_LITERAL_INTEGER);
+
+        result = NULL;
+        if(datatype && rasqal_xsd_datatype_check(RASQAL_LITERAL_DECIMAL,
+                                                decimal_result->string, 0))
+          result = rasqal_literal_cast(decimal_result, datatype, flags, &error);
+        rasqal_free_literal(decimal_result);
+      }
       break;
+    }
       
     case RASQAL_LITERAL_FLOAT:
     case RASQAL_LITERAL_DOUBLE:
@@ -4227,11 +4300,12 @@ rasqal_literal_divide(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
         l2_p = rasqal_new_literal_from_promotion(l2, type, flags);
       if(l1_p && l2_p) {
         dec = rasqal_new_xsd_decimal(l1->world);
+        if(!dec)
+          break;
         if(rasqal_xsd_decimal_divide(dec, l1_p->value.decimal,
-                                     l2_p->value.decimal)) {
-          error = 1;
+                                     l2_p->value.decimal))
           rasqal_free_xsd_decimal(dec);
-        } else
+        else
           result = rasqal_new_decimal_literal_from_decimal(l1->world, NULL, dec);
       }
       break;
@@ -4249,15 +4323,12 @@ rasqal_literal_divide(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
     case RASQAL_LITERAL_VARIABLE:
     case RASQAL_LITERAL_UDT:
     default:
-      error = 1;
       break;
   }
 
-  if(error) {
-    if(error_p)
-      *error_p = 1;
-  }
-  
+  if(!result && error_p)
+    *error_p = 1;
+
   if(l1_p)
     rasqal_free_literal(l1_p);
   if(l2_p)

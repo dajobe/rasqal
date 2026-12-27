@@ -1793,6 +1793,7 @@ extern const unsigned char* rasqal_xsd_boolean_false;
 
 rasqal_literal* rasqal_literal_cast(rasqal_literal* l, raptor_uri* datatype, int flags,  int* error_p);
 rasqal_literal* rasqal_new_numeric_literal(rasqal_world*, rasqal_literal_type type, double d);
+rasqal_literal* rasqal_new_integer_literal_from_long_long(rasqal_world* world, long long value);
 int rasqal_literal_is_numeric(rasqal_literal* literal);
 rasqal_literal* rasqal_literal_bound_value(rasqal_literal* literal);
 rasqal_literal* rasqal_literal_add(rasqal_literal* l1, rasqal_literal* l2, int *error);

@@ -36,7 +36,6 @@
 #include <stdlib.h>
 #endif
 #include <stdarg.h>
-#include <limits.h>
 
 #include "rasqal.h"
 #include "rasqal_internal.h"
@@ -110,16 +109,10 @@ rasqal_expression_evaluate_to_unixtime(rasqal_expression *e,
   unixtime = rasqal_xsd_datetime_get_as_unixtime(l->value.datetime);
   rasqal_free_literal(l);
 
-#if LONG_MAX < LLONG_MAX
-  if((long long)unixtime < LONG_MIN || (long long)unixtime > LONG_MAX) {
-    char string[sizeof(long long) * CHAR_BIT + 2];
-    raptor_snprintf(string, sizeof(string), "%lld", (long long)unixtime);
-    return rasqal_new_decimal_literal(world, (const unsigned char*)string);
-  }
-#endif
-
-  return rasqal_new_numeric_literal_from_long(world, RASQAL_LITERAL_INTEGER,
-                                              unixtime);
+  l = rasqal_new_integer_literal_from_long_long(world, unixtime);
+  if(!l && error_p)
+    *error_p = 1;
+  return l;
 
   failed:
   if(error_p)

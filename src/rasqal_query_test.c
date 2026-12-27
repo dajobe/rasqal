@@ -1040,6 +1040,10 @@ test_expression_values(rasqal_world* world)
     { XSD_CAST("decimal", "false"), "0.0" },
     { XSD_CAST("decimal", XSD_CAST("float", "2.5")), "2.5" },
     { XSD_CAST("decimal", XSD_TYPED("16777217E0", "float")), "16777216.0" },
+    { XSD_CAST("double", XSD_TYPED("16777217", "float")) " = 16777216e0",
+      "true" },
+    { XSD_CAST("decimal", XSD_TYPED("16777216", "float") " + "
+                             XSD_TYPED("1", "float")), "16777216.0" },
     { XSD_CAST("decimal", XSD_TYPED("NaN", "double")), NULL },
     { XSD_CAST("decimal", XSD_TYPED("INF", "double")), NULL },
     { XSD_CAST("decimal", XSD_TYPED("-INF", "double")), NULL },
@@ -1093,6 +1097,15 @@ test_expression_values(rasqal_world* world)
     { "IF(" XSD_TYPED(".0", "double") ", 'T', 'F')", "F" },
     { "IF(" XSD_TYPED("abc", "float") ", 'T', 'F')", "F" },
     { "IF(" XSD_TYPED("abc", "byte") ", 'T', 'F')", "F" },
+    { "IF(" XSD_TYPED("128", "byte") ", 'T', 'F')", "F" },
+    { "IF(" XSD_TYPED("127", "byte") ", 'T', 'F')", "T" },
+    { "isNumeric(" XSD_TYPED("-129", "byte") ")", "false" },
+    { "isNumeric(" XSD_TYPED("-128", "byte") ")", "true" },
+    { "isNumeric(" XSD_TYPED("18446744073709551616", "unsignedLong") ")",
+      "false" },
+    { "isNumeric(" XSD_TYPED("18446744073709551615", "unsignedLong") ")",
+      "true" },
+    { "STR(" XSD_TYPED("128", "byte") ")", "128" },
     { "IF(" XSD_TYPED("", "integer") ", 'T', 'F')", "F" },
     { "!" XSD_TYPED("abc", "integer"), "true" },
     { "!" XSD_TYPED("TRUE", "boolean"), "true" },
@@ -1108,6 +1121,10 @@ test_expression_values(rasqal_world* world)
     { "TO_UNIXTIME(" XSD_TYPED("1969-12-31T23:59:59Z", "dateTime") ")", "-1" },
     { "TO_UNIXTIME(FROM_UNIXTIME(0))", "0" },
     { "TO_UNIXTIME('1970-01-01T00:00:00Z')", NULL },
+    /* Integer addition must preserve its datatype when crossing INT_MAX. */
+    { "DATATYPE(2147483647 + 1)", "http://www.w3.org/2001/XMLSchema#integer" },
+    { "DATATYPE(2147483647 + 1.0)", "http://www.w3.org/2001/XMLSchema#decimal" },
+    { "9007199254740992 + 1", "9007199254740993" },
     /* string functions take only string literals (#177) */
     { "UCASE(12345)", NULL },
     { "UCASE('a1'@en)", "A1" },
@@ -1314,6 +1331,9 @@ test_expression_values(rasqal_world* world)
     failures += test_expression_value(world,
       "TO_UNIXTIME(" XSD_TYPED("1900-01-01T00:00:00Z", "dateTime") ")"
       " = -2208988800", "true");
+    failures += test_expression_value(world,
+      "sameTerm(TO_UNIXTIME(" XSD_TYPED("2040-01-01T00:00:00Z", "dateTime") "),"
+      "2208988800)", "true");
     failures += test_expression_value(world,
       "TO_UNIXTIME(" XSD_TYPED("0001-01-01T00:00:00+00:01", "dateTime") ")"
       " = TO_UNIXTIME(" XSD_TYPED("-0001-12-31T23:59:00Z", "dateTime") ")",
@@ -1529,6 +1549,12 @@ test_result_rows(rasqal_world* world)
       "0 " },
     { "SELECT (SUM(?a) AS ?s) { VALUES ?a { 5 } }",
       "5 " },
+    { "SELECT ?s (DATATYPE(?s) AS ?type) { "
+      "{ SELECT (SUM(?a) AS ?s) { VALUES ?a { 2147483647 1 } } } }",
+      "2147483648,http://www.w3.org/2001/XMLSchema#integer " },
+    { "SELECT ?s (DATATYPE(?s) AS ?type) { "
+      "{ SELECT (SUM(?a) AS ?s) { VALUES ?a { 2147483647 1 1 } } } }",
+      "2147483649,http://www.w3.org/2001/XMLSchema#integer " },
     { "SELECT ?g (SUM(?a) AS ?s) { VALUES (?g ?a) "
       "{ (1 'x') (1 1) (2 3) (2 5) } } GROUP BY ?g",
       "1,- 2,8 " },
@@ -1592,6 +1618,14 @@ test_result_rows(rasqal_world* world)
       "0.000000000000000001 " },
     { "SELECT (SUM(?a) AS ?s) { VALUES ?a { 0.00000000000000000001 } }",
       "0.00000000000000000001 " },
+    { "SELECT (SUM(?a) AS ?s) { VALUES ?a "
+      "{ 0.00000000000000000001 0.00000000000000000001 } }",
+      "0.00000000000000000002 " },
+    { "SELECT (AVG(?a) AS ?v) { VALUES ?a { 0.00000000000000000001 } }",
+      "0.00000000000000000001 " },
+    { "SELECT (SUM(?a) AS ?s) (AVG(?a) AS ?v) { VALUES ?a "
+      "{ -0.0000000000000000000123 -0.0000000000000000000245 } }",
+      "-0.0000000000000000000368,-0.0000000000000000000184 " },
     { "SELECT (SUM(?a) AS ?s) (DATATYPE(SUM(?a)) AS ?d) "
       "{ VALUES ?a { '1.5'^^<http://www.w3.org/2001/XMLSchema#float> } }",
       "1.5E0,http://www.w3.org/2001/XMLSchema#float " },

@@ -12,6 +12,6 @@
                  [ rs:variable "decimal" ; rs:value xsd:decimal ],
                  [ rs:variable "float" ; rs:value xsd:float ],
                  [ rs:variable "double" ; rs:value xsd:double ],
-                 [ rs:variable "overflow" ; rs:value 2147483648.0 ],
+                 [ rs:variable "overflow" ; rs:value 2147483648 ],
                  [ rs:variable "large" ; rs:value 4294967295.0 ]
    ] .

@@ -34,6 +34,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <limits.h>
 #ifdef HAVE_STDLIB_H
 #include <stdlib.h>
 #endif
@@ -397,15 +398,55 @@ rasqal_xsd_decimal_get_long(rasqal_xsd_decimal* dec, int* error_p)
 #endif
 #ifdef RASQAL_DECIMAL_MPFR
 #define DECIMAL_SNPRINTF mpfr_snprintf
-#define DECIMAL_FMT "%%.%uRf"
+#define DECIMAL_FMT "%.*Rf"
+#define DECIMAL_EXPONENT_FMT "%.*Re"
 #endif
 #ifdef RASQAL_DECIMAL_GMP
 #define DECIMAL_SNPRINTF gmp_snprintf
-#define DECIMAL_FMT "%%.%uFf"
+#define DECIMAL_FMT "%.*Ff"
+#define DECIMAL_EXPONENT_FMT "%.*Fe"
 #endif
 #ifdef RASQAL_DECIMAL_NONE
 #define DECIMAL_SNPRINTF raptor_snprintf
-#define DECIMAL_FMT "%%.%uf"
+#define DECIMAL_FMT "%.*f"
+#define DECIMAL_EXPONENT_FMT "%.*e"
+#endif
+
+
+#ifndef RASQAL_DECIMAL_C99
+/* Keep the leading zeros of small fractions outside the precision budget. */
+static int
+rasqal_xsd_decimal_fractional_digits(rasqal_xsd_decimal* dec)
+{
+  char scientific[128];
+  char* exponent_text;
+  long exponent;
+  long leading_zeroes;
+  int digits = RASQAL_GOOD_CAST(int, dec->precision_digits);
+  int written;
+
+  if(!(fabs(rasqal_xsd_decimal_get_double(dec)) < 0.1) ||
+     rasqal_xsd_decimal_is_zero(dec))
+    return digits;
+
+  /* Determine the decimal exponent with the native backend so values below
+   * the double range can still be rendered as nonzero decimal fractions. */
+  written = DECIMAL_SNPRINTF(scientific, sizeof(scientific), DECIMAL_EXPONENT_FMT,
+                              digits - 1, dec->raw);
+  if(written <= 0 || RASQAL_GOOD_CAST(size_t, written) >= sizeof(scientific))
+    return -1;
+  exponent_text = strrchr(scientific, 'e');
+  if(!exponent_text)
+    return -1;
+  exponent = strtol(exponent_text + 1, NULL, 10);
+  if(exponent >= -1)
+    return digits;
+
+  leading_zeroes = -(exponent + 1);
+  if(leading_zeroes > INT_MAX - digits)
+    return -1;
+  return digits + RASQAL_GOOD_CAST(int, leading_zeroes);
+}
 #endif
 
 
@@ -425,9 +466,8 @@ rasqal_xsd_decimal_as_string(rasqal_xsd_decimal* dec)
 {
   char *s=NULL;
   size_t len=0;
-#ifdef RASQAL_DECIMAL_C99
-#else
-  char fmt[18];
+#ifndef RASQAL_DECIMAL_C99
+  int fractional_digits;
   int written;
   size_t e_index = 0;
   size_t trailing_zero_start = 0;
@@ -446,13 +486,12 @@ rasqal_xsd_decimal_as_string(rasqal_xsd_decimal* dec)
   raptor_snprintf(s, len, "%DDf", dec->raw);
   len = strlen(s);
 #else
-  /* construct a format string */
-  raptor_snprintf(fmt, sizeof(fmt), DECIMAL_FMT, dec->precision_digits);
-    
+  fractional_digits = rasqal_xsd_decimal_fractional_digits(dec);
+  if(fractional_digits < 0)
+    return NULL;
+
   /* Ask the decimal backend for the required buffer length. */
-PRAGMA_IGNORE_WARNING_FORMAT_NONLITERAL_START
-  written = DECIMAL_SNPRINTF(NULL, 0, fmt, dec->raw);
-PRAGMA_IGNORE_WARNING_END
+  written = DECIMAL_SNPRINTF(NULL, 0, DECIMAL_FMT, fractional_digits, dec->raw);
   if(written <= 0)
     return NULL;
   len = RASQAL_GOOD_CAST(size_t, written);
@@ -461,10 +500,7 @@ PRAGMA_IGNORE_WARNING_END
   if(!s)
     return NULL;
   
-  /* format into allocated buffer */
-PRAGMA_IGNORE_WARNING_FORMAT_NONLITERAL_START
-  written = DECIMAL_SNPRINTF(s, len + 1, fmt, dec->raw);
-PRAGMA_IGNORE_WARNING_END
+  written = DECIMAL_SNPRINTF(s, len + 1, DECIMAL_FMT, fractional_digits, dec->raw);
   if(written <= 0 || RASQAL_GOOD_CAST(size_t, written) > len) {
     RASQAL_FREE(char*, s);
     return NULL;
