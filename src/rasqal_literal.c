@@ -163,7 +163,6 @@ rasqal_new_numeric_literal_from_long(rasqal_world* world,
                                      long value)
 {
   rasqal_xsd_decimal* d;
-  unsigned char *string;
 
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(world, rasqal_world, NULL);
 
@@ -180,10 +179,12 @@ rasqal_new_numeric_literal_from_long(rasqal_world* world,
 
   /* Otherwise turn it into a decimal */
   d = rasqal_new_xsd_decimal(world);
+  if(!d)
+    return NULL;
   rasqal_xsd_decimal_set_long(d, value);
-  string = RASQAL_GOOD_CAST(unsigned char*, rasqal_xsd_decimal_as_counted_string(d, NULL));
 
-  return rasqal_new_decimal_literal_from_decimal(world, string, d);
+  /* the literal takes ownership of the decimal */
+  return rasqal_new_decimal_literal_from_decimal(world, NULL, d);
 }
 
 

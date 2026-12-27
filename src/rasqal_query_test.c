@@ -1021,6 +1021,14 @@ test_expression_values(rasqal_world* world)
     { "IF(" XSD_TYPED("abc", "dateTime") ", 'T', 'F')", NULL },
     { "IF(" XSD_TYPED("abc", "date") ", 'T', 'F')", NULL },
     { "IF('abc'^^<urn:d>, 'T', 'F')", NULL },
+    /* The epoch is 0 seconds, not a failure (issue 180) */
+    { "TO_UNIXTIME(" XSD_TYPED("1970-01-01T00:00:00Z", "dateTime") ")", "0" },
+    { "TO_UNIXTIME(" XSD_TYPED("1970-01-01T00:00:01Z", "dateTime") ")", "1" },
+    { "TO_UNIXTIME(" XSD_TYPED("1969-12-31T23:59:59Z", "dateTime") ")", "-1" },
+    { "TO_UNIXTIME(" XSD_TYPED("1900-01-01T00:00:00Z", "dateTime") ")"
+      " = -2208988800", "true" },
+    { "TO_UNIXTIME(FROM_UNIXTIME(0))", "0" },
+    { "TO_UNIXTIME('1970-01-01T00:00:00Z')", NULL },
     /* end of tests */
     { NULL, NULL }
   };

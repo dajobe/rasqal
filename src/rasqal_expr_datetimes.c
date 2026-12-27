@@ -107,9 +107,7 @@ rasqal_expression_evaluate_to_unixtime(rasqal_expression *e,
     goto failed;
 
   unixtime = rasqal_xsd_datetime_get_as_unixtime(l->value.datetime);
-  rasqal_free_literal(l); l = NULL;
-  if(!unixtime)
-    goto failed;
+  rasqal_free_literal(l);
 
   return rasqal_new_numeric_literal_from_long(world, RASQAL_LITERAL_INTEGER,
                                               unixtime);
