@@ -41,6 +41,7 @@
 <li><a href="https://github.com/dajobe/rasqal/issues/66">66</a>: JOIN and MINUS treat different decimal spellings as compatible bindings</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/70">70</a>: GRAPH ?g loses rows from other named graphs when a subquery uses ORDER BY or GROUP BY</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/74">74</a>: GROUP BY without an aggregate returns one row per input instead of one per group</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/77">77</a>: Add CMake support for Rasqal following Raptor&#8217;s build layout</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/78">78</a>: Header-only CSV and TSV binding results fail to load</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/86">86</a>: DISTINCT and triple matching distinguish plain strings from explicit xsd:string literals</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/87">87</a>: GROUP BY merges decimal terms with different lexical forms</li>
@@ -101,6 +102,17 @@
 <li><a href="https://github.com/dajobe/rasqal/issues/170">170</a>: AVG(DISTINCT) depends on the order of the rows when some are errors</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/171">171</a>: SUM gives a wrong result for errors, unbound values and empty groups</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/172">172</a>: Unchecked allocation and log message faults</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/174">174</a>: MIN, MAX and GROUP_CONCAT ignore rows that are errors, and SUM of one value keeps its datatype</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/175">175</a>: Booleans are treated as numbers in arithmetic, isNumeric and AVG</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/176">176</a>: Casts to integer subtypes have no range check, and casts from doubles and booleans to numbers fail</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/177">177</a>: UCASE, LCASE, STRLEN and REGEX accept numbers and booleans</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/178">178</a>: ORDER BY of mixed term types is not a consistent order, and an aggregate key needs parentheses</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/179">179</a>: SPARQL lexer accepts '?' apart from its variable name and invalid UTF-8 in strings and IRIs</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/180">180</a>: Ordering comparisons of unknown datatypes give a value, ill-typed numbers are errors as conditions, and TO_UNIXTIME fails at the epoch</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/181">181</a>: RDF results writer leaks its terms and serializer when a literal cannot be written</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/182">182</a>: rasqal_service_alloc_test fails in a sanitizer build without the static library</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/183">183</a>: xsd:date literals are not recognised, so comparing two dates is an error</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/184">184</a>: TO_UNIXTIME ignores the timezone, AVG of only errors is 0, and the Turtle results writer hides a failure</li>
 </ul>
 
 <h3>Changes that may affect existing queries and programs</h3>
@@ -108,6 +120,9 @@
 <p>Rasqal now rejects some input that 0.9.33 accepted, usually by
 ignoring or altering part of it:</p>
 <ul>
+<li>Invalid UTF-8 anywhere in a SPARQL query, including in a comment.
+The variable name after <code>AS</code> must immediately follow its
+<code>?</code> or <code>$</code> prefix.  Fixes <a href="https://github.com/dajobe/rasqal/issues/179">Issue #179</a></li>
 <li>Malformed <code>\u</code> and <code>\U</code> escapes in SPARQL
 literals and IRIs.  0.9.33 dropped the rest of the text or changed it,
 for example by using only the digits before the mistake.  Fixes <a href="https://github.com/dajobe/rasqal/issues/137">Issue #137</a></li>
@@ -133,6 +148,15 @@ gives a warning.  Fixes <a href="https://github.com/dajobe/rasqal/issues/128">Is
 The query engine changes below describe them.  Those most likely to be
 noticed are:</p>
 <ul>
+<li><code>UCASE()</code>, <code>LCASE()</code>, <code>STRLEN()</code>
+and <code>REGEX()</code> now require strings.  To match the spelling of
+a number, use <code>REGEX(STR(?n), "1")</code>.  Fixes <a href="https://github.com/dajobe/rasqal/issues/177">Issue #177</a></li>
+<li>Booleans are no longer numbers in arithmetic, <code>SUM()</code>
+or <code>AVG()</code>.
+<code>isNumeric(true)</code> is false.  To add a boolean as 1 or 0,
+cast it to <code>xsd:integer</code> first.  Fixes <a href="https://github.com/dajobe/rasqal/issues/175">Issue #175</a></li>
+<li>Casts to integer subtypes now check the range.  For example,
+<code>xsd:byte(300)</code> is an error.  Fixes <a href="https://github.com/dajobe/rasqal/issues/176">Issue #176</a></li>
 <li><code>SUBSTR()</code> of a number, boolean or date is now an error.
 0.9.33 returned part of its text with the same datatype.  Use
 <code>STR()</code> on the value first.  Fixes <a href="https://github.com/dajobe/rasqal/issues/159">Issue #159</a></li>
@@ -147,6 +171,9 @@ them as terms.  Fixes <a href="https://github.com/dajobe/rasqal/issues/155">Issu
 <li><code>REGEX()</code> and <code>REPLACE()</code> with a pattern or flags
 that are not strings, such as an IRI or a number, are errors.
 Fixes <a href="https://github.com/dajobe/rasqal/issues/162">Issue #162</a></li>
+<li><code>MIN()</code>, <code>MAX()</code> and <code>GROUP_CONCAT()</code>
+leave the result unbound when any row in a group has an error
+or a missing value.  Fixes <a href="https://github.com/dajobe/rasqal/issues/174">Issue #174</a></li>
 <li><code>AVG()</code> and <code>SUM()</code> have no value when their
 expression is an error or unbound for any row of the group.  0.9.33 left
 those rows out of the total, and <code>AVG()</code> still divided by their
@@ -318,8 +345,28 @@ Fixes <a href="https://github.com/dajobe/rasqal/issues/40">Issue #40</a>, <a hre
 both rows, and <code>DESC()</code> puts unbound values last.
 Fixes <a href="https://github.com/dajobe/rasqal/issues/166">Issue #166</a> and <a href="https://github.com/dajobe/rasqal/issues/167">Issue #167</a></p>
 
+<p><code>ORDER BY</code>, <code>MIN()</code> and <code>MAX()</code>
+order mixed types consistently.  An aggregate can be used directly in
+<code>ORDER BY</code> or <code>HAVING</code>, for example
+<code>ORDER BY SUM(?price)</code>.  Fixes <a href="https://github.com/dajobe/rasqal/issues/178">Issue #178</a></p>
+
+<p><code>SUM()</code> of a single <code>xsd:byte</code> now gives an
+<code>xsd:integer</code>.  An integer sum that exceeds the range of an
+<code>int</code> keeps its integer datatype.  Fixed rounding of numeric
+results when written as text.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/174">Issue #174</a></p>
+
 <p>Fixed expressions and functions:</p>
 <ul>
+<li>Fixed comparisons of <code>xsd:date</code> values, casts between
+dates and dateTimes, and <code>TIMEZONE()</code> for offsets of ten
+hours or more.  <code>TO_UNIXTIME()</code> now uses the timezone and
+returns 0 at the Unix epoch.  Fixes <a href="https://github.com/dajobe/rasqal/issues/180">Issue #180</a>, <a href="https://github.com/dajobe/rasqal/issues/183">Issue #183</a> and <a href="https://github.com/dajobe/rasqal/issues/184">Issue #184</a></li>
+<li>Ordering comparisons such as <code>&lt;</code> on literals of an
+unknown datatype are errors.  Ill-typed numbers and booleans used as
+conditions are false.  Fixes <a href="https://github.com/dajobe/rasqal/issues/180">Issue #180</a></li>
+<li>Fixed casts between numbers and booleans and from floating point
+values to <code>xsd:decimal</code>.  Fixes <a href="https://github.com/dajobe/rasqal/issues/176">Issue #176</a></li>
 <li><code>&amp;&amp;</code> with an error on its left side is false when
 the right side is false and otherwise an error.  It was the other way
 round.  Fixes <a href="https://github.com/dajobe/rasqal/issues/156">Issue #156</a></li>
@@ -417,6 +464,9 @@ Fixes <a href="https://github.com/dajobe/rasqal/issues/112">Issue #112</a>, <a h
 
 <h3>Query result format changes</h3>
 
+<p>Fixed a leak in the RDF results writer and made writers report
+failure when a binding cannot be written.  Fixes <a href="https://github.com/dajobe/rasqal/issues/181">Issue #181</a> and <a href="https://github.com/dajobe/rasqal/issues/184">Issue #184</a></p>
+
 <p>Added a reader and writer for the SPARQL Results JSON format with the
 name <code>srj</code>.  It needs the YAJL library when building.  The
 reader also accepts the older <code>typed-literal</code> terms and ignores
@@ -494,6 +544,14 @@ and no longer built.</p>
 
 
 <h3>Configuration and build changes</h3>
+
+<p>Added <a href="INSTALL.html#sec-cmake">CMake builds</a> of the
+library, utilities and tests.  A release archive includes the generated
+parser and lexer, so CMake can build it without Bison or Flex.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/77">Issue #77</a></p>
+
+<p>Fixed the <code>SERVICE</code> allocation test with AddressSanitizer
+and <code>--disable-static</code>.  Fixes <a href="https://github.com/dajobe/rasqal/issues/182">Issue #182</a></p>
 
 <p>Added support for PCRE2, which is used in preference to PCRE.
 Fixes <a href="https://github.com/dajobe/rasqal/issues/12">Issue #12</a></p>

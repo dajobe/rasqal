@@ -1,5 +1,54 @@
 2026-12-27  Dave Beckett <dave@dajobe.org>
 
+	* CMakeLists.txt, cmake/, src/CMakeLists.txt, utils/CMakeLists.txt,
+	tests/CMakeLists.txt, tests/algebra/CMakeLists.txt,
+	tests/engine/CMakeLists.txt, src/*config_cmake.h.in, Makefile.am,
+	configure.ac, rasqal.pc.in, INSTALL.html, .github/: Added CMake
+	builds from Git and release archives, installation and CTest tests.
+	Kept Autotools for making distributions.  Fixes #77
+
+	* src/rasqal_datetime.c, src/rasqal_expr_datetimes.c,
+	src/rasqal_literal.c, src/rasqal_xsd_datatypes.c: Fixed recognition,
+	comparison and casting of xsd:date.  Fixed TIMEZONE() for offsets of
+	ten hours or more and TO_UNIXTIME() at the epoch and for values
+	with timezone offsets.  Fixes #180, #183 and #184
+
+	* src/rasqal_general.c, src/Makefile.am: Fixed the SERVICE allocation
+	test in shared-only builds with AddressSanitizer.  Fixes #182
+
+	* src/rasqal_format_rdf.c (rasqal_query_results_rdf_write),
+	src/rasqal_format_*.c, src/rasqal_query_results.c: Freed incomplete
+	RDF results and reported failures writing unsupported values.
+	Fixes #181 and #184
+
+	* src/sparql_lexer.l (sparql_check_utf8, sparql_lexer_start):
+	Rejected invalid UTF-8 and a variable name separated from its
+	prefix.  Fixed the diagnostic for a query ending after AS.  Fixes #179
+
+	* src/sparql_parser.y (OrderCondition, HavingCondition): Accepted
+	an aggregate without extra parentheses.  Fixes #178
+
+	* src/rasqal_engine_sort.c, src/rasqal_literal.c,
+	src/rasqal_query_results.c, src/rasqal_row.c,
+	src/rasqal_rowsource_sort.c: Prepared ORDER BY keys before sorting
+	and ordered mixed types consistently.  Fixes #178
+
+	* src/rasqal_expr_strings.c (rasqal_literal_is_string_literal):
+	Checked that string functions receive string literals.  Fixes #177
+
+	* src/rasqal_decimal.c, src/rasqal_literal.c, src/rasqal_expr_evaluate.c,
+	src/rasqal_xsd_datatypes.c: Checked integer subtype ranges, fixed
+	numeric and boolean casts and stopped treating booleans as numbers.
+	Fixed conditions on ill-typed literals and ordering comparisons of
+	unknown datatypes.  Fixes #175, #176 and #180
+
+	* src/rasqal_rowsource_aggregation.c
+	(rasqal_builtin_agg_expression_execute_step,
+	rasqal_builtin_agg_expression_execute_result): Fixed MIN(), MAX(),
+	GROUP_CONCAT() and AVG() with missing values, and SUM() of a single
+	integer subtype.  Used the ORDER BY comparison for MIN() and MAX().
+	Fixes #174 and #184
+
 	* .github/workflows/ci.yml, configure.ac, tests/Makefile.am,
 	tests/fuzz/Makefile.am, tests/fuzz/README.md,
 	tests/fuzz/fuzz_query.c, tests/fuzz/fuzz_results.c,
