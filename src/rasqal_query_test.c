@@ -845,6 +845,14 @@ test_expression_values(rasqal_world* world)
     { "SUBSTR('12345', 1, <http://www.w3.org/2001/XMLSchema#double>('NaN'))",
       "" },
     { "SUBSTR('12345', 'x')", NULL },
+    { "SUBSTR(12345, 2)", NULL },
+    { "SUBSTR(true, 9)", NULL },
+    { "SUBSTR(NOW(), 99)", NULL },
+    { "SUBSTR(<urn:x>, 2)", NULL },
+    { "SUBSTR('abc'^^<urn:d>, 2)", NULL },
+    { "SUBSTR('x'^^<http://www.w3.org/2001/XMLSchema#integer>, 1)", NULL },
+    { "SUBSTR(STR(12345), 2)", "2345" },
+    { "SUBSTR('abc'^^<http://www.w3.org/2001/XMLSchema#string>, 2)", "bc" },
     /* end of tests */
     { NULL, NULL }
   };

@@ -129,10 +129,18 @@ rasqal_expression_evaluate_substr(rasqal_expression *e,
   size_t len = 0;
   double start;
   double end = HUGE_VAL;
+  raptor_uri* xsd_string_uri;
 
   /* haystack string */
   l1 = rasqal_expression_evaluate2(e->arg1, eval_context, error_p);
   if((error_p && *error_p) || !l1)
+    goto failed;
+
+  xsd_string_uri = rasqal_xsd_datatype_type_to_uri(world,
+                                                   RASQAL_LITERAL_XSD_STRING);
+  if(!rasqal_literal_is_string(l1) ||
+     (l1->datatype && !raptor_uri_equals(l1->datatype, xsd_string_uri)))
+    /* Not a string so cannot do string operations */
     goto failed;
   
   s = rasqal_literal_as_counted_string(l1, &len, eval_context->flags, error_p);
