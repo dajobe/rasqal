@@ -521,6 +521,8 @@ rasqal_rowsource_sv_data_callback(sv *t, void *user_data,
   row = rasqal_new_row(con->rowsource);
   if(!row)
     goto fail;
+  /* The rowsource holds the row until it is read */
+  rasqal_row_weaken_rowsource(row);
 
   RASQAL_DEBUG2("Made new row %d\n", con->offset);
   con->offset++;
@@ -730,6 +732,7 @@ rasqal_rowsource_sv_read_row(rasqal_rowsource* rowsource,
   if(!con->failed && raptor_sequence_size(con->results_sequence) > 0) {
     RASQAL_DEBUG1("getting row from stored sequence\n");
     row=(rasqal_row*)raptor_sequence_unshift(con->results_sequence);
+    rasqal_row_set_rowsource(row, rowsource);
   }
 
   return row;

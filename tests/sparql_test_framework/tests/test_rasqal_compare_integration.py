@@ -253,6 +253,23 @@ class TestRoqetResults(CommandLineTest):
                     self.assertNotIn("Sanitizer", result.stderr)
                     self.assertIn(literal, result.stdout)
 
+    def test_sv_bad_row_after_good_rows(self):
+        for format_name, sep, prefix in (("csv", ",", ""), ("tsv", "\t", "?")):
+            header = f"{prefix}x{sep}{prefix}y\n"
+            good = f"1{sep}2\n"
+            for rows in (1, 5, 2000):
+                for ending in ("3", "3\n", f"3\n{good}"):
+                    with self.subTest(format=format_name, rows=rows, ending=ending):
+                        result = self.read_results(format_name, header + good * rows + ending)
+                        self.assertEqual(result.returncode, 1, result.stderr)
+                        self.assertNotIn("Sanitizer", result.stderr)
+                        self.assertEqual(result.stdout, "")
+                with self.subTest(format=format_name, rows=rows):
+                    result = self.read_results(format_name, header + good * rows, "csv")
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertNotIn("Sanitizer", result.stderr)
+                    self.assertEqual(result.stdout.splitlines(), ["x,y"] + ["1,2"] * rows)
+
     def test_csv_fields_remain_strings(self):
         result = self.read_results("csv", 'uri,number,quoted,missing\r\n<urn:x>,7,"chat, ""hi""",\r\n')
         self.assertEqual(result.returncode, 0, result.stderr)
