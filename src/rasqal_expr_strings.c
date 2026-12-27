@@ -1177,6 +1177,8 @@ rasqal_expression_evaluate_replace(rasqal_expression *e,
   rasqal_literal* l3 = NULL;
   rasqal_literal* l4 = NULL;
   char* result_s = NULL;
+  char* new_lang = NULL;
+  raptor_uri* dt_uri = NULL;
   size_t result_len = 0;
   rasqal_literal* result = NULL;
 
@@ -1230,11 +1232,23 @@ rasqal_expression_evaluate_replace(rasqal_expression *e,
   if(!result_s)
     goto failed;
 
-  result = rasqal_new_string_literal(world, 
+  /* l1 may be shared so copy from it */
+  if(l1->language) {
+    size_t len = strlen(RASQAL_GOOD_CAST(const char*, l1->language));
+    new_lang = RASQAL_MALLOC(char*, len + 1);
+    if(!new_lang)
+      goto failed;
+
+    memcpy(new_lang, l1->language, len + 1);
+  }
+
+  if(l1->datatype)
+    dt_uri = raptor_uri_copy(l1->datatype);
+
+  /* after this result_s, new_lang and dt_uri become owned by result */
+  result = rasqal_new_string_literal(world,
                                      RASQAL_GOOD_CAST(const unsigned char*, result_s),
-                                     l1->language, l1->datatype, NULL);
-  l1->language = NULL;
-  l1->datatype = NULL;
+                                     new_lang, dt_uri, NULL);
 
   rasqal_free_literal(l1);
   rasqal_free_literal(l2);
@@ -1246,6 +1260,9 @@ rasqal_expression_evaluate_replace(rasqal_expression *e,
 
 
   failed:
+  if(result_s)
+    RASQAL_FREE(char*, result_s);
+
   if(l1)
     rasqal_free_literal(l1);
 

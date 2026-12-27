@@ -943,6 +943,14 @@ test_result_rows(rasqal_world* world)
     { "SELECT DISTINCT ?a { VALUES ?a { 'x'^^<urn:d> 'y'^^<urn:d> "
       "'yy'^^<urn:d> 'x'^^<urn:d> } } ORDER BY ?a",
       "x y yy " },
+    /* REPLACE must not change its argument */
+    { "SELECT (LANG(REPLACE(?a, 'a', 'z')) AS ?r) (LANG(?a) AS ?l) "
+      "{ VALUES ?a { 'abc'@en } }",
+      "en,en " },
+    { "SELECT (DATATYPE(REPLACE(?a, 'a', 'z')) AS ?r) (DATATYPE(?a) AS ?d) "
+      "{ VALUES ?a { 'abc'^^<http://www.w3.org/2001/XMLSchema#string> } }",
+      "http://www.w3.org/2001/XMLSchema#string,"
+      "http://www.w3.org/2001/XMLSchema#string " },
     /* end of row tests */
     { NULL, NULL }
   };

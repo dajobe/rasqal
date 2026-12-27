@@ -1,5 +1,9 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* src/rasqal_expr_strings.c (rasqal_expression_evaluate_replace):
+	Stopped REPLACE() removing the language and datatype of its
+	argument.  Fixes #168
+
 	* docs/librasqal.3: Fixed the backquotes in the compile command, which
 	were shown as curly quotes
 
