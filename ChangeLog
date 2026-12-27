@@ -1,5 +1,29 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* src/rasqal_xsd_datatypes.c (rasqal_xsd_check_decimal_format),
+	src/rasqal_literal.c (rasqal_literal_set_typed_value): Made
+	xsd:decimal literals with no digits ill-typed rather than an error
+
+	* src/rasqal_expr_datetimes.c
+	(rasqal_expression_evaluate_datetime_part): Fixed a memory leak when
+	the argument is not a dateTime
+
+	* src/sparql_parser.y: Fixed memory leaks when a query is rejected
+
+	* src/rasqal_format_sv.c (rasqal_rowsource_sv_data_callback,
+	rasqal_rowsource_sv_read_row): Fixed a memory leak when a bad CSV or
+	TSV row follows good ones
+
+	* src/rasqal_literal.c (rasqal_new_term_from_string_literal,
+	rasqal_new_literal_from_term,
+	rasqal_new_literal_from_ntriples_counted_string),
+	src/rasqal_format_rdf.c, src/rasqal_query_results.c,
+	src/rasqal_query_results_compare.c: Rejected literal languages longer
+	than 255 bytes where they are converted to or from Raptor terms,
+	which could read or write outside the language string
+
+	* libsv: Updated to 888143d to fix memory leaks when a callback fails
+
 	* src/sparql_lexer.l: Accepted a comment at the end of a query with
 	no newline after it.  Fixes #152
 
