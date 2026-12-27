@@ -1300,7 +1300,8 @@ rasqal_xsd_datetime_set_from_timeval(rasqal_xsd_datetime *dt,
   dt->microseconds = RASQAL_GOOD_CAST(int, tv->tv_usec);
   dt->timezone_minutes = 0; /* always Zulu time */
   dt->have_tz = 'Z';
-  
+  dt->time_on_timeline = sec;
+
   return 0;
 }
 
@@ -1336,12 +1337,15 @@ rasqal_xsd_datetime_set_from_unixtime(rasqal_xsd_datetime* dt,
  * 
  * Get a datetime as unix seconds
  *
+ * A datetime with no timezone is taken to be in UTC.
+ *
  * Returns: unix seconds or 0 if @dt is NULL
  **/
 time_t
 rasqal_xsd_datetime_get_as_unixtime(rasqal_xsd_datetime* dt)
 {
   struct tm time_buf;
+  time_t secs;
 
   if(!dt)
     return 0;
@@ -1358,20 +1362,12 @@ rasqal_xsd_datetime_get_as_unixtime(rasqal_xsd_datetime* dt)
   time_buf.tm_yday = 0;
   time_buf.tm_isdst = -1;
 
-#ifdef HAVE_TM_GMTOFF
-  if(dt->timezone_minutes == RASQAL_XSD_DATETIME_NO_TZ)
-    time_buf.tm_gmtoff = 0;
-  else
-    time_buf.tm_gmtoff = dt->timezone_minutes * 60;
-#endif
-#ifdef HAVE_TM___GMTOFF
-  if(dt->timezone_minutes == RASQAL_XSD_DATETIME_NO_TZ)
-    time_buf.__tm_gmtoff = 0;
-  else
-    time_buf.__tm_gmtoff = dt->timezone_minutes * 60;
-#endif
+  /* timegm() takes no notice of any timezone offset in time_buf */
+  secs = rasqal_timegm(&time_buf);
+  if(dt->timezone_minutes != RASQAL_XSD_DATETIME_NO_TZ)
+    secs -= dt->timezone_minutes * 60;
 
-  return rasqal_timegm(&time_buf);
+  return secs;
 }
 
 

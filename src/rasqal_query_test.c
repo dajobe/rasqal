@@ -1183,6 +1183,20 @@ test_expression_values(rasqal_world* world)
       "-PT10H30M" },
     { "TIMEZONE(" XSD_TYPED("2026-01-02-12:45", "date") ")", "-PT12H45M" },
     { "TIMEZONE(" XSD_TYPED("2026-01-02+00:00", "date") ")", "PT0S" },
+    /* TO_UNIXTIME uses the timezone (issue 184) */
+    { "TO_UNIXTIME(" XSD_TYPED("1970-01-01T01:00:00+01:00", "dateTime") ")",
+      "0" },
+    { "TO_UNIXTIME(" XSD_TYPED("1969-12-31T18:30:00-05:30", "dateTime") ")",
+      "0" },
+    { "TO_UNIXTIME(" XSD_TYPED("1970-01-01T00:00:00+14:00", "dateTime") ")",
+      "-50400" },
+    { "TO_UNIXTIME(" XSD_TYPED("1970-01-01T01:00:00", "dateTime") ")",
+      "3600" },
+    { "FROM_UNIXTIME(0) = " XSD_TYPED("1970-01-01T00:00:00Z", "dateTime"),
+      "true" },
+    { "FROM_UNIXTIME(1) > " XSD_TYPED("1970-01-01T01:00:00+01:00", "dateTime"),
+      "true" },
+    { "NOW() > " XSD_TYPED("2020-01-01T00:00:00Z", "dateTime"), "true" },
     /* end of tests */
     { NULL, NULL }
   };
