@@ -863,6 +863,26 @@ test_expression_values(rasqal_world* world)
     { "REPLACE('abc', <urn:x>, 'z')", NULL },
     { "REPLACE('abc', 'B', 'z', <urn:x>)", NULL },
     { "REPLACE('abc', 'B', 'z', 'i')", "azc" },
+    /* #175: a boolean is not a number */
+    { "true+0", NULL },
+    { "0+true", NULL },
+    { "true+true", NULL },
+    { "true-1", NULL },
+    { "1.5-false", NULL },
+    { "true*2", NULL },
+    { "2e0*true", NULL },
+    { "true/1", NULL },
+    { "1/true", NULL },
+    { "-true", NULL },
+    { "ABS(true)", NULL },
+    { "isNumeric(true)", "false" },
+    { "isNumeric(1)", "true" },
+    { "isNumeric(1.5)", "true" },
+    { "isNumeric(1e0)", "true" },
+    { "isNumeric('5'^^<http://www.w3.org/2001/XMLSchema#byte>)", "true" },
+    { "true = true", "true" },
+    { "false < true", "true" },
+    { "IF(true, 'yes', 'no')", "yes" },
     /* end of tests */
     { NULL, NULL }
   };
@@ -997,6 +1017,13 @@ test_result_rows(rasqal_world* world)
       "1,- 2,8 " },
     { "SELECT (SUM(DISTINCT ?a) AS ?s) { VALUES ?a { 1 2 1 3 } }",
       "6 " },
+    /* #175: a boolean is not a number */
+    { "SELECT (AVG(?a) AS ?v) { VALUES ?a { true } }",
+      "- " },
+    { "SELECT (AVG(?a) AS ?v) { VALUES ?a { 1 true } }",
+      "- " },
+    { "SELECT (AVG(?a) AS ?v) { VALUES ?a { true 1 } }",
+      "- " },
     /* end of row tests */
     { NULL, NULL }
   };

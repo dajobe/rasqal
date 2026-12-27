@@ -3691,10 +3691,26 @@ rasqal_literal_is_numeric(rasqal_literal* literal)
 
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(literal, rasqal_literal, 0);
   
+  /* A boolean can be promoted for comparison but is not a number */
+  if(literal->type == RASQAL_LITERAL_BOOLEAN)
+    return 0;
+
   parent_type = rasqal_xsd_datatype_parent_type(literal->type);
 
   return (rasqal_xsd_datatype_is_numeric(literal->type) ||
           rasqal_xsd_datatype_is_numeric(parent_type));
+}
+
+
+/* Get the type to use for arithmetic or UNKNOWN if an operand is not a number */
+static rasqal_literal_type
+rasqal_literal_arithmetic_type(rasqal_literal* l1, rasqal_literal* l2,
+                               int flags)
+{
+  if(!rasqal_literal_is_numeric(l1) || !rasqal_literal_is_numeric(l2))
+    return RASQAL_LITERAL_UNKNOWN;
+
+  return rasqal_literal_promote_numerics(l1, l2, flags);
 }
 
 
@@ -3715,7 +3731,7 @@ rasqal_literal_add(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(l1, rasqal_literal, NULL);
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(l2, rasqal_literal, NULL);
 
-  type = rasqal_literal_promote_numerics(l1, l2, flags);
+  type = rasqal_literal_arithmetic_type(l1, l2, flags);
   switch(type) {
     case RASQAL_LITERAL_INTEGER:
     case RASQAL_LITERAL_INTEGER_SUBTYPE:
@@ -3809,7 +3825,7 @@ rasqal_literal_subtract(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(l1, rasqal_literal, NULL);
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(l2, rasqal_literal, NULL);
 
-  type = rasqal_literal_promote_numerics(l1, l2, flags);
+  type = rasqal_literal_arithmetic_type(l1, l2, flags);
   switch(type) {
     case RASQAL_LITERAL_INTEGER:
     case RASQAL_LITERAL_INTEGER_SUBTYPE:
@@ -3902,7 +3918,7 @@ rasqal_literal_multiply(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(l1, rasqal_literal, NULL);
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(l2, rasqal_literal, NULL);
 
-  type = rasqal_literal_promote_numerics(l1, l2, flags);
+  type = rasqal_literal_arithmetic_type(l1, l2, flags);
   switch(type) {
     case RASQAL_LITERAL_INTEGER:
     case RASQAL_LITERAL_INTEGER_SUBTYPE:
@@ -3993,7 +4009,7 @@ rasqal_literal_divide(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(l1, rasqal_literal, NULL);
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(l2, rasqal_literal, NULL);
 
-  type = rasqal_literal_promote_numerics(l1, l2, flags);
+  type = rasqal_literal_arithmetic_type(l1, l2, flags);
   switch(type) {
     case RASQAL_LITERAL_FLOAT:
     case RASQAL_LITERAL_DOUBLE:
