@@ -1458,6 +1458,7 @@ rasqal_xsd_datetime_get_timezone_as_counted_string(rasqal_xsd_datetime *dt,
   *p++ = 'T';
     
   hours = RASQAL_GOOD_CAST(unsigned int, (minutes / 60));
+  minutes %= 60;
   if(hours) {
 #if 1
     if(hours > 9) {
@@ -1469,7 +1470,6 @@ rasqal_xsd_datetime_get_timezone_as_counted_string(rasqal_xsd_datetime *dt,
 #else
     p += sprintf(p, "%dH", hours);
 #endif
-    minutes -= RASQAL_GOOD_CAST(int, hours * 60);
   }
   
   if(minutes) {

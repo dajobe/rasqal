@@ -1176,6 +1176,13 @@ test_expression_values(rasqal_world* world)
     { "TIMEZONE(" XSD_TYPED("2026-01-02+05:30", "date") ")", "PT5H30M" },
     { "TIMEZONE(" XSD_TYPED("2026-01-02", "date") ")", NULL },
     { "TO_UNIXTIME(" XSD_TYPED("2026-01-02", "date") ")", NULL },
+    /* TIMEZONE of ten hours or more (issue 183) */
+    { "TIMEZONE(" XSD_TYPED("2026-01-02T00:00:00+13:00", "dateTime") ")",
+      "PT13H" },
+    { "TIMEZONE(" XSD_TYPED("2026-01-02T00:00:00-10:30", "dateTime") ")",
+      "-PT10H30M" },
+    { "TIMEZONE(" XSD_TYPED("2026-01-02-12:45", "date") ")", "-PT12H45M" },
+    { "TIMEZONE(" XSD_TYPED("2026-01-02+00:00", "date") ")", "PT0S" },
     /* end of tests */
     { NULL, NULL }
   };
