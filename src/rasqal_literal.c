@@ -961,6 +961,13 @@ rasqal_new_string_literal_common(rasqal_world* world,
       unsigned int i;
 
       l->language = RASQAL_MALLOC(char*, lang_len + 1);
+      if(!l->language) {
+        RASQAL_FREE(char*, language);
+        l->flags = datatype_qname;
+        rasqal_free_literal(l);
+        return NULL;
+      }
+
       for(i = 0; i < lang_len; i++) {
         char c = language[i];
         if(isupper(RASQAL_GOOD_CAST(int, c)))

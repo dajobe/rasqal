@@ -660,6 +660,7 @@ rasqal_log_error_varargs(rasqal_world* world, raptor_log_level level,
   raptor_log_message logmsg;
   raptor_log_handler handler = world->log_handler;
   void* handler_data = world->log_handler_user_data;
+  va_list arguments_copy;
   
   if(level == RAPTOR_LOG_LEVEL_NONE)
     return;
@@ -669,6 +670,8 @@ rasqal_log_error_varargs(rasqal_world* world, raptor_log_level level,
   if(level == RAPTOR_LOG_LEVEL_TRACE && !handler)
     return;
 
+  /* arguments cannot be used again after raptor_vasprintf() */
+  va_copy(arguments_copy, arguments);
   buffer = NULL;
   if(raptor_vasprintf(&buffer, message, arguments) < 0)
     buffer = NULL;
@@ -681,13 +684,15 @@ rasqal_log_error_varargs(rasqal_world* world, raptor_log_level level,
     fputs("rasqal ", stderr);
     fputs(rasqal_log_level_labels[level], stderr);
     fputs(" - ", stderr);
-    vfprintf(stderr, message, arguments);
+    vfprintf(stderr, message, arguments_copy);
     fputc('\n', stderr);
+    va_end(arguments_copy);
     return;
   }
+  va_end(arguments_copy);
 
   length=strlen(buffer);
-  if(buffer[length-1]=='\n')
+  if(length && buffer[length-1]=='\n')
     buffer[length-1]='\0';
   
   if(handler) {

@@ -1,5 +1,9 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* src/rasqal_general.c (rasqal_log_error_varargs),
+	src/rasqal_literal.c (rasqal_new_string_literal_common): Fixed
+	handling running out of memory and empty log messages.  Fixes #172
+
 	* src/rasqal_rowsource_aggregation.c
 	(rasqal_builtin_agg_expression_execute_step,
 	rasqal_builtin_agg_expression_execute_result): Fixed SUM() to have
