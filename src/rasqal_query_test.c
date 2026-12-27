@@ -1271,6 +1271,49 @@ test_result_rows(rasqal_world* world)
     { "SELECT ?a { VALUES ?a { 1 " XSD_TYPED("abc", "integer") " 0 "
       "'x'^^<urn:d> } FILTER(!?a) }",
       "abc 0 " },
+    /* ORDER BY is a total order of any values (#178) */
+    { "SELECT ?a { VALUES ?a { 'q'^^<urn:d> 2 <urn:x> 1.5 UNDEF 'x' "
+      "'2020-01-01T00:00:00Z'^^<http://www.w3.org/2001/XMLSchema#dateTime> "
+      "true 1e1 'bad'^^<http://www.w3.org/2001/XMLSchema#integer> } } "
+      "ORDER BY ?a",
+      "- urn:x true 1.5 2 1e1 x 2020-01-01T00:00:00Z bad q " },
+    { "SELECT ?a { VALUES ?a { true 'x' <urn:x> 1e1 'q'^^<urn:d> UNDEF "
+      "'bad'^^<http://www.w3.org/2001/XMLSchema#integer> 1.5 "
+      "'2020-01-01T00:00:00Z'^^<http://www.w3.org/2001/XMLSchema#dateTime> "
+      "2 } } ORDER BY ?a",
+      "- urn:x true 1.5 2 1e1 x 2020-01-01T00:00:00Z bad q " },
+    { "SELECT ?a { VALUES ?a { 'q'^^<urn:d> 2 <urn:x> 1.5 UNDEF 'x' "
+      "'2020-01-01T00:00:00Z'^^<http://www.w3.org/2001/XMLSchema#dateTime> "
+      "true 1e1 'bad'^^<http://www.w3.org/2001/XMLSchema#integer> } } "
+      "ORDER BY DESC(?a)",
+      "q bad 2020-01-01T00:00:00Z x 1e1 2 1.5 true urn:x - " },
+    { "SELECT ?i { VALUES (?i ?a) { (1 'x'@en) (2 'x'^^<urn:d>) (3 'x') "
+      "(4 'x'^^<urn:c>) } } ORDER BY ?a",
+      "3 1 4 2 " },
+    { "SELECT ?i { VALUES (?i ?a) { (1 'x'@en) (2 'x'^^<urn:d>) (3 'x') "
+      "(4 'x'^^<urn:c>) } } ORDER BY DESC(?a)",
+      "2 4 1 3 " },
+    { "SELECT (isBlank(?b) AS ?r) { { BIND(<urn:x> AS ?b) } UNION "
+      "{ BIND(BNODE() AS ?b) } UNION { BIND(1 AS ?b) } } ORDER BY ?b",
+      "true false false " },
+    { "SELECT ?a { VALUES ?a { 1 'NaN'^^<http://www.w3.org/2001/XMLSchema#"
+      "double> 3 -2e0 'INF'^^<http://www.w3.org/2001/XMLSchema#float> 2 } } "
+      "ORDER BY ?a",
+      "-2e0 1 2 3 INF NaN " },
+#if defined(RASQAL_DECIMAL_MPFR) || defined(RASQAL_DECIMAL_GMP)
+    /* two decimals that differ may be the same double */
+    { "SELECT ?a { VALUES ?a { 1.00000000000000000002 1e0 "
+      "1.00000000000000000001 } } ORDER BY ?a",
+      "1e0 1.00000000000000000001 1.00000000000000000002 " },
+#endif
+    /* one dateTime has no timezone so < cannot compare them */
+    { "SELECT ?i { VALUES (?i ?a) { "
+      "(1 '2020-01-01T05:00:00'^^<http://www.w3.org/2001/XMLSchema#dateTime>) "
+      "(2 '2020-01-01T04:00:00Z'^^<http://www.w3.org/2001/XMLSchema#dateTime>)"
+      "(3 '2020-01-01T06:00:00Z'^^<http://www.w3.org/2001/XMLSchema#dateTime>)"
+      "(4 '2020-01-01T03:00:00'^^<http://www.w3.org/2001/XMLSchema#dateTime>)"
+      "} } ORDER BY ?a",
+      "4 2 1 3 " },
     /* end of row tests */
     { NULL, NULL }
   };

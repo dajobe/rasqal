@@ -4781,12 +4781,252 @@ rasqal_literal_write_turtle(rasqal_literal* l, raptor_iostream* iostr)
 
 
 /*
+ * rasqal_literal_order_rank:
+ * @l: literal
+ *
+ * INTERNAL - Get the position of the kind of a value in the ORDER BY order
+ *
+ * SPARQL puts blank nodes before IRIs before literals.  The order of the
+ * kinds of literal is fixed here since SPARQL does not define it.
+ *
+ * Return value: rank
+ */
+static int
+rasqal_literal_order_rank(rasqal_literal* l)
+{
+  switch(l->type) {
+    case RASQAL_LITERAL_BLANK:
+      return 0;
+
+    case RASQAL_LITERAL_URI:
+      return 1;
+
+    case RASQAL_LITERAL_BOOLEAN:
+      return 2;
+
+    case RASQAL_LITERAL_INTEGER:
+    case RASQAL_LITERAL_INTEGER_SUBTYPE:
+    case RASQAL_LITERAL_FLOAT:
+    case RASQAL_LITERAL_DOUBLE:
+    case RASQAL_LITERAL_DECIMAL:
+      return 3;
+
+    case RASQAL_LITERAL_STRING:
+    case RASQAL_LITERAL_XSD_STRING:
+      return 4;
+
+    case RASQAL_LITERAL_DATETIME:
+      return 5;
+
+    case RASQAL_LITERAL_DATE:
+      return 6;
+
+    case RASQAL_LITERAL_UDT:
+    case RASQAL_LITERAL_PATTERN:
+    case RASQAL_LITERAL_QNAME:
+    case RASQAL_LITERAL_VARIABLE:
+    case RASQAL_LITERAL_UNKNOWN:
+    default:
+      return 7;
+  }
+}
+
+
+/*
+ * rasqal_new_decimal_from_double_digits:
+ * @world: world
+ * @d: finite double
+ *
+ * INTERNAL - Make a decimal from the fewest digits that identify a double
+ *
+ * Return value: new decimal or NULL on failure
+ */
+static rasqal_xsd_decimal*
+rasqal_new_decimal_from_double_digits(rasqal_world* world, double d)
+{
+  rasqal_xsd_decimal* dec;
+  char buffer[32];
+  int digits;
+
+  for(digits = DBL_DIG; digits <= DBL_DIG + 2; digits++) {
+    double difference;
+
+    raptor_snprintf(buffer, sizeof(buffer), "%.*g", digits, d);
+    difference = strtod(buffer, NULL) - d;
+    if(!(difference < 0.0 || difference > 0.0))
+      break;
+  }
+
+  dec = rasqal_new_xsd_decimal(world);
+  if(dec && rasqal_xsd_decimal_set_string(dec, buffer)) {
+    rasqal_free_xsd_decimal(dec);
+    dec = NULL;
+  }
+
+  return dec;
+}
+
+
+/*
+ * rasqal_literal_order_compare_numerics:
+ * @l1: first numeric literal
+ * @l2: second numeric literal
+ *
+ * INTERNAL - Compare two numeric literals by value for ORDER BY
+ *
+ * NaN is after all other numbers.  A decimal is compared to another type as
+ * a decimal, since decimals that differ may be the same double and then the
+ * order of three values would not be consistent.
+ *
+ * Return value: <0, 0 or >0 comparison
+ */
+static int
+rasqal_literal_order_compare_numerics(rasqal_literal* l1, rasqal_literal* l2)
+{
+  int is_decimal1 = (l1->type == RASQAL_LITERAL_DECIMAL);
+  int is_decimal2 = (l2->type == RASQAL_LITERAL_DECIMAL);
+  double d1 = rasqal_literal_as_double(l1, NULL);
+  double d2 = rasqal_literal_as_double(l2, NULL);
+  int result;
+
+  if(isnan(d1) || isnan(d2))
+    return (isnan(d1) ? 1 : 0) - (isnan(d2) ? 1 : 0);
+
+  result = (d1 > d2) - (d1 < d2);
+
+  if((is_decimal1 || is_decimal2) &&
+     (is_decimal1 || !isinf(d1)) && (is_decimal2 || !isinf(d2))) {
+    rasqal_xsd_decimal* dec1 = NULL;
+    rasqal_xsd_decimal* dec2 = NULL;
+
+    dec1 = is_decimal1 ? l1->value.decimal :
+           rasqal_new_decimal_from_double_digits(l1->world, d1);
+    dec2 = is_decimal2 ? l2->value.decimal :
+           rasqal_new_decimal_from_double_digits(l2->world, d2);
+    if(dec1 && dec2)
+      result = rasqal_xsd_decimal_compare(dec1, dec2);
+
+    if(!is_decimal1 && dec1)
+      rasqal_free_xsd_decimal(dec1);
+    if(!is_decimal2 && dec2)
+      rasqal_free_xsd_decimal(dec2);
+  }
+
+  return result;
+}
+
+
+/*
+ * rasqal_literal_order_compare_times:
+ * @secs1: seconds of first time
+ * @microseconds1: microseconds of first time
+ * @tz1: timezone minutes of first time or #RASQAL_XSD_DATETIME_NO_TZ
+ * @secs2: seconds of second time
+ * @microseconds2: microseconds of second time
+ * @tz2: timezone minutes of second time or #RASQAL_XSD_DATETIME_NO_TZ
+ *
+ * INTERNAL - Compare the times of two dates or two dateTimes for ORDER BY
+ *
+ * A value with no timezone is compared as if it was in UTC, and is before
+ * a value with a timezone at the same time.
+ *
+ * Return value: <0, 0 or >0 comparison
+ */
+static int
+rasqal_literal_order_compare_times(time_t secs1, int microseconds1, int tz1,
+                                   time_t secs2, int microseconds2, int tz2)
+{
+  if(secs1 != secs2)
+    return (secs1 < secs2) ? -1 : 1;
+  if(microseconds1 != microseconds2)
+    return (microseconds1 < microseconds2) ? -1 : 1;
+
+  return (tz1 != RASQAL_XSD_DATETIME_NO_TZ) -
+         (tz2 != RASQAL_XSD_DATETIME_NO_TZ);
+}
+
+
+/*
+ * rasqal_literal_order_compare:
+ * @l1: first literal (or NULL)
+ * @l2: second literal (or NULL)
+ * @flags: #RASQAL_COMPARE_NOCASE to ignore the case of strings or 0
+ *
+ * INTERNAL - Compare two literals for ORDER BY
+ *
+ * Unlike rasqal_literal_compare() this never fails and is a total order of
+ * all values, so the result of sorting does not depend on the input order.
+ * The order is unbound, blank nodes, IRIs, booleans, numbers, strings,
+ * dateTimes, dates, and then literals with any other datatype or that are
+ * not valid for their datatype, by text and then datatype.
+ *
+ * Return value: <0, 0 if the same term or an equal value, or >0
+ */
+static int
+rasqal_literal_order_compare(rasqal_literal* l1, rasqal_literal* l2,
+                             int flags)
+{
+  int rank;
+  int rank2;
+
+  l1 = rasqal_literal_value(l1);
+  l2 = rasqal_literal_value(l2);
+  if(!l1 || !l2)
+    return (l1 ? 1 : 0) - (l2 ? 1 : 0);
+
+  /* Literals read from query results may not have native values yet */
+  rasqal_literal_string_to_native(l1, 0);
+  rasqal_literal_string_to_native(l2, 0);
+
+  rank = rasqal_literal_order_rank(l1);
+  rank2 = rasqal_literal_order_rank(l2);
+  if(rank != rank2)
+    return rank - rank2;
+
+  switch(rank) {
+    case 0:
+      return strcmp(RASQAL_GOOD_CAST(const char*, l1->string),
+                    RASQAL_GOOD_CAST(const char*, l2->string));
+
+    case 1:
+      return raptor_uri_compare(l1->value.uri, l2->value.uri);
+
+    case 2:
+      return (l1->value.integer > l2->value.integer) -
+             (l1->value.integer < l2->value.integer);
+
+    case 3:
+      return rasqal_literal_order_compare_numerics(l1, l2);
+
+    case 5:
+      return rasqal_literal_order_compare_times(l1->value.datetime->time_on_timeline,
+                                                l1->value.datetime->microseconds,
+                                                l1->value.datetime->timezone_minutes,
+                                                l2->value.datetime->time_on_timeline,
+                                                l2->value.datetime->microseconds,
+                                                l2->value.datetime->timezone_minutes);
+
+    case 6:
+      return rasqal_literal_order_compare_times(l1->value.date->time_on_timeline,
+                                                0,
+                                                l1->value.date->timezone_minutes,
+                                                l2->value.date->time_on_timeline,
+                                                0,
+                                                l2->value.date->timezone_minutes);
+
+    default:
+      return rasqal_literal_string_compare(l1, l2, flags);
+  }
+}
+
+
+/*
  * rasqal_literal_array_compare:
  * @values_a: first array of literals
  * @values_b: second array of literals
  * @exprs_seq: array of expressions (or NULL)
  * @size: size of arrays
- * @compare_flags: comparison flags for rasqal_literal_compare()
+ * @compare_flags: comparison flags for rasqal_literal_order_compare()
  *
  * INTERNAL - compare two arrays of literals evaluated in an optional array of expressions
  *
@@ -4804,7 +5044,6 @@ rasqal_literal_array_compare(rasqal_literal** values_a,
 
   for(i = 0; i < size; i++) {
     rasqal_expression* e = NULL;
-    int error = 0;
     rasqal_literal* literal_a = values_a[i];
     rasqal_literal* literal_b = values_b[i];
     
@@ -4820,34 +5059,8 @@ rasqal_literal_array_compare(rasqal_literal** values_a,
       fputs("\n", RASQAL_DEBUG_FH);
     }
 #endif
-    if(!literal_a && !literal_b)
-      continue;
     /* NULLs order first, or last if descending */
-    if(!literal_a || !literal_b) {
-      result = (!literal_a) ? -1 : 1;
-      if(e && e->op == RASQAL_EXPR_ORDER_COND_DESC)
-        result = -result;
-#ifdef RASQAL_DEBUG
-      if(rasqal_get_debug_level() >= 2) {
-        RASQAL_DEBUG2("Got one NULL literal comparison, returning %d\n", result);
-      }
-#endif
-      break;
-    }
-    
-    result = rasqal_literal_compare(literal_a, literal_b,
-                                    compare_flags | RASQAL_COMPARE_URI,
-                                    &error);
-    if(error) {
-#ifdef RASQAL_DEBUG
-      if(rasqal_get_debug_level() >= 2) {
-        RASQAL_DEBUG2("Got literal comparison error at expression %d, returning 0\n", i);
-      }
-#endif
-      result = 0;
-      break;
-    }
-        
+    result = rasqal_literal_order_compare(literal_a, literal_b, compare_flags);
     if(!result)
       continue;
 
@@ -4873,7 +5086,7 @@ rasqal_literal_array_compare(rasqal_literal** values_a,
  * @values_b: second array of literals
  * @order: array of order offsets
  * @size: size of arrays
- * @compare_flags: comparison flags for rasqal_literal_compare()
+ * @compare_flags: comparison flags for rasqal_literal_order_compare()
  *
  * INTERNAL - compare two arrays of literals evaluated in a given order
  *
@@ -4890,30 +5103,13 @@ rasqal_literal_array_compare_by_order(rasqal_literal** values_a,
   int i;
 
   for(i = 0; i < size; i++) {
-    int error = 0;
     int order_i = order[i];
-    rasqal_literal* literal_a = values_a[order_i];
-    rasqal_literal* literal_b = values_b[order_i];
 
-    if(!literal_a && !literal_b)
-      continue;
     /* NULLs order first */
-    if(!literal_a || !literal_b) {
-      result = (!literal_a) ? -1 : 1;
+    result = rasqal_literal_order_compare(values_a[order_i],
+                                          values_b[order_i], compare_flags);
+    if(result)
       break;
-    }
-
-    result = rasqal_literal_compare(literal_a, literal_b,
-                                    compare_flags | RASQAL_COMPARE_URI,
-                                    &error);
-    if(error) {
-      result = 0;
-      break;
-    }
-
-    if(!result)
-      continue;
-    break;
   }
 
   return result;
