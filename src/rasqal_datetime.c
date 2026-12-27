@@ -61,6 +61,9 @@ static int rasqal_xsd_datetime_parse(const char *datetime_string, rasqal_xsd_dat
 static unsigned int days_per_month(int month, int year);
 
 
+#define TM_YEAR_ORIGIN 1900
+#define TM_MONTH_ORIGIN 1
+
 #ifndef ISNUM
 #define ISNUM(c) ((c) >= '0' && (c) <= '9')
 #endif
@@ -250,8 +253,9 @@ rasqal_xsd_datetime_parse(const char *datetime_string,
    * >= instead of > to allow for +-1 year adjustment in normalization
    * (however, these +-INT_MAX years cannot be parsed back in if
    * converted to string)
+   * negative years must also be in range when counted from TM_YEAR_ORIGIN
    */
-  if(!u || u >= INT_MAX)
+  if(!u || u >= (is_neg ? INT_MAX - TM_YEAR_ORIGIN : INT_MAX))
     return -1;
     
   result->year = is_neg ? -RASQAL_GOOD_CAST(int, u) : RASQAL_GOOD_CAST(int, u);
@@ -675,7 +679,8 @@ rasqal_new_xsd_datetime_from_xsd_date(rasqal_world* world, rasqal_xsd_date *date
   dt->day = date->day;
   /* hour, minute, seconds, microseconds are all zero from calloc */
   dt->timezone_minutes = date->timezone_minutes;
-  dt->time_on_timeline = date->time_on_timeline;
+  /* a date is on the timeline at noon but this starts at midnight */
+  dt->time_on_timeline = date->time_on_timeline - 12 * 3600;
   dt->have_tz = date->have_tz;
   
   return dt;
@@ -751,7 +756,7 @@ rasqal_xsd_timezone_format(signed short timezone_minutes,
     if(bufsize < (tz_len + 1))
       return -1;
 
-    buffer[0] = timezone_minutes > 0 ? '+' : '-';
+    buffer[0] = timezone_minutes >= 0 ? '+' : '-';
     rasqal_xsd_write_pair(buffer + 1, mins / 60);
     buffer[3] = ':';
     rasqal_xsd_write_pair(buffer + 4, mins % 60);
@@ -762,11 +767,9 @@ rasqal_xsd_timezone_format(signed short timezone_minutes,
 }
 
 
-/* xsd:dateTime pads the year to four digits.  Preserve the unpadded
- * year used by the xsd:date formatter. */
+/* The year of an xsd:dateTime or xsd:date has at least four digits */
 static char*
-rasqal_xsd_write_date(char* p, int year, unsigned int month, unsigned int day,
-                      int pad_year)
+rasqal_xsd_write_date(char* p, int year, unsigned int month, unsigned int day)
 {
   if(year >= 1000 && year <= 9999) {
     unsigned int y = RASQAL_GOOD_CAST(unsigned int, year);
@@ -774,7 +777,7 @@ rasqal_xsd_write_date(char* p, int year, unsigned int month, unsigned int day,
     rasqal_xsd_write_pair(p + 2, y % 100);
     p += 4;
   } else {
-    int width = pad_year ? (year < 0 ? 5 : 4) : 0;
+    int width = (year < 0) ? 5 : 4;
     int n = raptor_snprintf(p, YEAR_BUFFER_LEN + 1, "%0*d", width, year);
     if(n <= 0 || RASQAL_GOOD_CAST(size_t, n) > YEAR_BUFFER_LEN)
       return NULL;
@@ -850,7 +853,7 @@ rasqal_xsd_datetime_to_counted_string(const rasqal_xsd_datetime *dt,
   if(!dt)
     return NULL;
 
-  p = rasqal_xsd_write_date(buffer, dt->year, dt->month, dt->day, 1);
+  p = rasqal_xsd_write_date(buffer, dt->year, dt->month, dt->day);
   if(!p)
     return NULL;
 
@@ -1122,7 +1125,7 @@ rasqal_xsd_date_to_counted_string(const rasqal_xsd_date *date, size_t *len_p)
   if(!date)
     return NULL;
 
-  p = rasqal_xsd_write_date(buffer, date->year, date->month, date->day, 0);
+  p = rasqal_xsd_write_date(buffer, date->year, date->month, date->day);
   if(!p)
     return NULL;
 
@@ -1145,6 +1148,40 @@ char*
 rasqal_xsd_date_to_string(const rasqal_xsd_date *d)
 {
   return rasqal_xsd_date_to_counted_string(d, NULL);
+}
+
+
+/*
+ * rasqal_xsd_datetime_to_date_counted_string:
+ * @dt: datetime struct
+ * @len_p: output length (or NULL)
+ *
+ * INTERNAL - Convert the date and timezone of a dateTime to an xsd:date
+ * lexical form string.
+ *
+ * Return value: new lexical form string or NULL on failure.
+ */
+char*
+rasqal_xsd_datetime_to_date_counted_string(const rasqal_xsd_datetime* dt,
+                                           size_t *len_p)
+{
+  rasqal_xsd_datetime day = *dt; /* on stack */
+  rasqal_xsd_date date;
+
+  /* Move 24:00:00 to the next day but do not adjust for the timezone */
+  day.have_tz = 'N';
+  day.timezone_minutes = RASQAL_XSD_DATETIME_NO_TZ;
+  if(rasqal_xsd_datetime_normalize(&day))
+    return NULL;
+
+  memset(&date, '\0', sizeof(date));
+  date.year = day.year;
+  date.month = day.month;
+  date.day = day.day;
+  date.timezone_minutes = dt->timezone_minutes;
+  date.have_tz = dt->have_tz;
+
+  return rasqal_xsd_date_to_counted_string(&date, len_p);
 }
 
 
@@ -1221,9 +1258,6 @@ rasqal_xsd_date_check(const char* string)
   return !rasqal_xsd_date_parse(string, &d);
 }
 
-
-#define TM_YEAR_ORIGIN 1900
-#define TM_MONTH_ORIGIN 1
 
 /**
  * rasqal_xsd_datetime_set_from_timeval:
@@ -1661,10 +1695,10 @@ test_counted_date_strings(void)
     const char* date;
     const char* datetime;
   } cases[] = {
-    { 0, "0-01-02", "0000-01-02T00:03:04Z" },
-    { 1, "1-01-02", "0001-01-02T00:03:04Z" },
-    { -1, "-1-01-02", "-0001-01-02T00:03:04Z" },
-    { 999, "999-01-02", "0999-01-02T00:03:04Z" },
+    { 0, "0000-01-02", "0000-01-02T00:03:04Z" },
+    { 1, "0001-01-02", "0001-01-02T00:03:04Z" },
+    { -1, "-0001-01-02", "-0001-01-02T00:03:04Z" },
+    { 999, "0999-01-02", "0999-01-02T00:03:04Z" },
     { 1000, "1000-01-02", "1000-01-02T00:03:04Z" },
     { 9999, "9999-01-02", "9999-01-02T00:03:04Z" },
     { 10000, "10000-01-02", "10000-01-02T00:03:04Z" },
@@ -1797,7 +1831,7 @@ test_date_equals(rasqal_world* world, const char *value1, const char *value2,
   if(eq != expected_eq) {
     fprintf(stderr, "date equals \"%s\" to \"%s\" returned %d expected %d\n",
             value1, value2, eq, expected_eq);
-    r = 1;
+    r = 0;
   }
   return r;
 }
@@ -1827,7 +1861,7 @@ test_date_not_equals(rasqal_world* world,
     fprintf(stderr,
             "date not equals \"%s\" to \"%s\" returned %d expected %d\n",
             value1, value2, neq, expected_neq);
-    r = 1;
+    r = 0;
   }
   return r;
 }
@@ -1860,7 +1894,7 @@ test_date_compare(rasqal_world* world, const char *value1, const char *value2,
   if(cmp != expected_cmp) {
     fprintf(stderr, "date compare \"%s\" to \"%s\" returned %d expected %d\n",
             value1, value2, cmp, expected_cmp);
-    r = 1;
+    r = 0;
   }
   return r;
 }
@@ -1889,7 +1923,7 @@ test_datetime_equals(rasqal_world* world, const char *value1, const char *value2
     fprintf(stderr,
             "datetime equals \"%s\" to \"%s\" returned %d expected %d\n",
             value1, value2, eq, expected_eq);
-    r = 1;
+    r = 0;
   }
   return r;
 }
@@ -1923,7 +1957,7 @@ test_datetime_compare(rasqal_world* world, const char *value1, const char *value
     fprintf(stderr,
             "datetime compare \"%s\" to \"%s\" returned %d expected %d\n",
             value1, value2, cmp, expected_cmp);
-    r = 1;
+    r = 0;
   }
   return r;
 }

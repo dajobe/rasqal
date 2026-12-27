@@ -1470,6 +1470,7 @@ typedef struct {
 /* rasqal_datetime.c */
 int rasqal_xsd_datetime_check(const char* string);
 int rasqal_xsd_date_check(const char* string);
+char* rasqal_xsd_datetime_to_date_counted_string(const rasqal_xsd_datetime* dt, size_t *len_p);
 
 
 /* rasqal_dataset.c */

@@ -506,7 +506,7 @@ typedef struct {
 #define XSD_SUBTYPE_UNSIGNEDSHORT (XSD_INTEGER_DERIVED_FIRST + 10)
 #define XSD_SUBTYPE_UNSIGNEDBYTE (XSD_INTEGER_DERIVED_FIRST + 11)
 
-#define XSD_DATE_OFFSET (XSD_INTEGER_DERIVED_LAST + 2)
+#define XSD_DATE_OFFSET (XSD_INTEGER_DERIVED_LAST + 1)
 
 /* atomic XSD literals + 12 types derived from xsd:integer plus DATE plus a NULL */
 #define SPARQL_XSD_NAMES_COUNT (RASQAL_LITERAL_LAST_XSD + 1 + XSD_INTEGER_DERIVED_COUNT + 1)
@@ -635,11 +635,14 @@ rasqal_xsd_datatype_uri_to_type(rasqal_world* world, raptor_uri* uri)
 raptor_uri*
 rasqal_xsd_datatype_type_to_uri(rasqal_world* world, rasqal_literal_type type)
 {
-  if(world->xsd_datatype_uris &&
-     ((type >= RASQAL_LITERAL_FIRST_XSD &&
-       type <= RASQAL_LITERAL_LAST_XSD) ||
-      type == RASQAL_LITERAL_DATE))
+  if(!world->xsd_datatype_uris)
+    return NULL;
+
+  if(type >= RASQAL_LITERAL_FIRST_XSD && type <= RASQAL_LITERAL_LAST_XSD)
     return world->xsd_datatype_uris[RASQAL_GOOD_CAST(int, type)];
+
+  if(type == RASQAL_LITERAL_DATE)
+    return world->xsd_datatype_uris[XSD_DATE_OFFSET];
 
   return NULL;
 }
@@ -679,6 +682,9 @@ rasqal_xsd_datatype_check(rasqal_literal_type native_type,
 const char*
 rasqal_xsd_datatype_label(rasqal_literal_type native_type)
 {
+  if(native_type == RASQAL_LITERAL_DATE)
+    return sparql_xsd_names[XSD_DATE_OFFSET];
+
   return sparql_xsd_names[native_type];
 }
 

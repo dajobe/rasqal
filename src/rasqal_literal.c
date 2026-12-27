@@ -647,7 +647,8 @@ rasqal_literal_set_typed_value(rasqal_literal* l, rasqal_literal_type type,
     if(!l->datatype)
       return 1;
     l->parent_type = rasqal_xsd_datatype_parent_type(type);
-  } else if(l->type <= RASQAL_LITERAL_LAST_XSD) {
+  } else if(l->type <= RASQAL_LITERAL_LAST_XSD ||
+            l->type == RASQAL_LITERAL_DATE) {
     dt_uri = rasqal_xsd_datatype_type_to_uri(l->world, l->type);
     if(!dt_uri)
       return 1;
@@ -761,23 +762,15 @@ rasqal_literal_set_typed_value(rasqal_literal* l, rasqal_literal_type type,
     break;
 
   case RASQAL_LITERAL_DATE:
-    if(1) {
-      size_t slen = 0;
+    if(l->value.date)
+      rasqal_free_xsd_date(l->value.date);
 
-      if(l->value.date)
-        rasqal_free_xsd_date(l->value.date);
-
-      l->value.date = rasqal_new_xsd_date(l->world, RASQAL_GOOD_CAST(const char*, l->string));
-      if(!l->value.date) {
-        RASQAL_FREE(char*, l->string);
-        l->string = NULL;
-        return 1;
-      }
+    /* The lexical form is kept for RDF term matching and STR(). */
+    l->value.date = rasqal_new_xsd_date(l->world, RASQAL_GOOD_CAST(const char*, l->string));
+    if(!l->value.date) {
       RASQAL_FREE(char*, l->string);
-      l->string = RASQAL_GOOD_CAST(unsigned char*, rasqal_xsd_date_to_counted_string(l->value.date, &slen));
-      l->string_len = RASQAL_BAD_CAST(unsigned int, slen);
-      if(!l->string)
-        return 1;
+      l->string = NULL;
+      return 1;
     }
     break;
 
@@ -2156,29 +2149,6 @@ rasqal_new_literal_from_promotion(rasqal_literal* lit,
                 rasqal_literal_type_label(lit->type),
                 rasqal_literal_type_label(type));
 
-  if(lit->type == RASQAL_LITERAL_DATE && type == RASQAL_LITERAL_DATETIME) {
-    rasqal_xsd_datetime* dt;
-
-    dt = rasqal_new_xsd_datetime_from_xsd_date(lit->world, lit->value.date);
-
-    /* Promotion for comparison ensures a timezone is present.
-     *
-     * " If either operand to a comparison function on date or time
-     * values does not have an (explicit) timezone then, for the
-     * purpose of the operation, an implicit timezone, provided by the
-     * dynamic context Section C.2 Dynamic Context ComponentsXP, is
-     * assumed to be present as part of the value."
-     * -- XQuery & XPath F&O
-     *    Section 10.4 Comparison Operators on Duration, Date and Time Values
-     * http://www.w3.org/TR/xpath-functions/#comp.duration.datetime
-     */
-    if(dt->have_tz == 'N') {
-      dt->have_tz = 'Z';
-      dt->timezone_minutes = 0;
-    }
-    return rasqal_new_datetime_literal_from_datetime(lit->world, dt);
-  }
-
   /* May not promote to non-numerics */
   if(!rasqal_xsd_datatype_is_numeric(type)) {
     RASQAL_DEBUG2("NOT promoting to non-numeric type %s\n", 
@@ -3001,8 +2971,9 @@ rasqal_literal_equals_flags(rasqal_literal* l1, rasqal_literal* l2,
         l2->type == RASQAL_LITERAL_DATETIME) ||
        (l1->type == RASQAL_LITERAL_DATETIME &&
         l2->type == RASQAL_LITERAL_DATE)) {
-      type = RASQAL_LITERAL_DATETIME;
-      promotion = 1;
+      /* A date is never the same value as a dateTime.  This is not a type
+       * error: see W3C test data-r2/open-world/date-2 */
+      goto tidy;
     } else if(l1->type != l2->type) {
       type = rasqal_literal_promote_numerics(l1, l2, flags);
       if(type == RASQAL_LITERAL_UNKNOWN) {
@@ -3637,10 +3608,12 @@ rasqal_literal_cast(rasqal_literal* l, raptor_uri* to_datatype, int flags,
 
     if(to_native_type == RASQAL_LITERAL_DATE ||
        to_native_type == RASQAL_LITERAL_DATETIME) {
-      /* XSD date and dateTime may ONLY be cast from string (cast
-       * from dateTime is checked above)
-       */
-      if(from_native_type != RASQAL_LITERAL_STRING) {
+      /* XSD date and dateTime may ONLY be cast from a string or from
+       * each other */
+      if(from_native_type != RASQAL_LITERAL_STRING &&
+         from_native_type != RASQAL_LITERAL_XSD_STRING &&
+         from_native_type != RASQAL_LITERAL_DATE &&
+         from_native_type != RASQAL_LITERAL_DATETIME) {
         failed = 1;
         if(error_p)
           *error_p = 1;
@@ -3690,6 +3663,31 @@ rasqal_literal_cast(rasqal_literal* l, raptor_uri* to_datatype, int flags,
       string = RASQAL_GOOD_CAST(const unsigned char*, number);
       len = strlen(number);
     }
+  }
+
+  /* Casting a date to a dateTime gives the start of that day */
+  if(from_native_type == RASQAL_LITERAL_DATE &&
+     to_native_type == RASQAL_LITERAL_DATETIME) {
+    rasqal_xsd_datetime* dt;
+
+    dt = rasqal_new_xsd_datetime_from_xsd_date(l->world, l->value.date);
+    if(dt)
+      result = rasqal_new_datetime_literal_from_datetime(l->world, dt);
+    if(!result && error_p)
+      *error_p = 1;
+    return result;
+  }
+
+  /* Casting a dateTime to a date removes the time but not the timezone */
+  if(from_native_type == RASQAL_LITERAL_DATETIME &&
+     to_native_type == RASQAL_LITERAL_DATE) {
+    new_string = RASQAL_GOOD_CAST(unsigned char*, rasqal_xsd_datetime_to_date_counted_string(l->value.datetime, &len));
+    if(!new_string) {
+      if(error_p)
+        *error_p = 1;
+      return NULL;
+    }
+    goto new_literal;
   }
 
   if(to_native_type == RASQAL_LITERAL_DECIMAL &&
@@ -5785,8 +5783,30 @@ test_term_language(rasqal_world* world, const char* program)
 }
 
 
+/* A date is outside the range of the other XSD literal types */
+static int
+test_typed_date(rasqal_world* world, const char* program)
+{
+  rasqal_literal* l;
+  int failures = 0;
+
+  l = rasqal_new_typed_literal(world, RASQAL_LITERAL_DATE,
+                               RASQAL_GOOD_CAST(const unsigned char*, "2026-01-02"));
+  if(!l || l->type != RASQAL_LITERAL_DATE || !l->datatype ||
+     strcmp(RASQAL_GOOD_CAST(const char*, raptor_uri_as_string(l->datatype)),
+            "http://www.w3.org/2001/XMLSchema#date")) {
+    fprintf(stderr, "%s: failed to make a typed date\n", program);
+    failures++;
+  }
+  if(l)
+    rasqal_free_literal(l);
+
+  return failures;
+}
+
+
 int
-main(int argc, char *argv[]) 
+main(int argc, char *argv[])
 {
   const char *program = rasqal_basename(argv[0]);
   int failures = 0;
@@ -5874,6 +5894,7 @@ main(int argc, char *argv[])
   }
 
   failures += test_term_language(world, program);
+  failures += test_typed_date(world, program);
 
   tidy:
   rasqal_free_world(world);

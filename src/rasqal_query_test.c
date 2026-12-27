@@ -1065,6 +1065,117 @@ test_expression_values(rasqal_world* world)
     { "STRLANG(BNODE(), 'en')", NULL },
     { "STRDT('a', <urn:d>)", "a" },
     { "STRLANG('a', 'en')", "a" },
+    /* Values of xsd:date (issue 183) */
+    { XSD_TYPED("2026-01-02", "date") " = " XSD_TYPED("2026-01-02", "date"),
+      "true" },
+    { XSD_TYPED("2026-01-02", "date") " = " XSD_TYPED("2026-01-03", "date"),
+      "false" },
+    { XSD_TYPED("2026-01-02", "date") " != " XSD_TYPED("2026-01-03", "date"),
+      "true" },
+    { XSD_TYPED("2026-01-02", "date") " < " XSD_TYPED("2026-01-03", "date"),
+      "true" },
+    { XSD_TYPED("2026-01-02", "date") " > " XSD_TYPED("2026-01-03", "date"),
+      "false" },
+    { XSD_TYPED("2026-01-02", "date") " <= " XSD_TYPED("2026-01-02", "date"),
+      "true" },
+    { XSD_TYPED("2026-01-02", "date") " >= " XSD_TYPED("2026-01-03", "date"),
+      "false" },
+    /* text order is not date order */
+    { XSD_TYPED("9999-01-02", "date") " < " XSD_TYPED("10000-01-02", "date"),
+      "true" },
+    { XSD_TYPED("-0044-01-02", "date") " < " XSD_TYPED("-0043-01-02", "date"),
+      "true" },
+    { XSD_TYPED("-0001-12-31", "date") " < " XSD_TYPED("0001-01-01", "date"),
+      "true" },
+    { XSD_TYPED("2026-01-02+14:00", "date") " = "
+      XSD_TYPED("2026-01-01-10:00", "date"),
+      "true" },
+    { XSD_TYPED("2026-01-02+05:00", "date") " < "
+      XSD_TYPED("2026-01-02Z", "date"),
+      "true" },
+    { XSD_TYPED("2026-01-02", "date") " = " XSD_TYPED("2026-01-02Z", "date"),
+      NULL },
+    { XSD_TYPED("2026-01-02", "date") " < " XSD_TYPED("2026-01-02Z", "date"),
+      NULL },
+    { XSD_TYPED("2026-01-02", "date") " < " XSD_TYPED("2026-01-03Z", "date"),
+      "true" },
+    { XSD_TYPED("2026-01-02", "date") " IN (" XSD_TYPED("2026-01-03", "date")
+      ", " XSD_TYPED("2026-01-02", "date") ")",
+      "true" },
+    /* a date is never equal to a dateTime and they have no order */
+    { XSD_TYPED("2026-01-02", "date") " = "
+      XSD_TYPED("2026-01-02T00:00:00Z", "dateTime"),
+      "false" },
+    { XSD_TYPED("2026-01-02", "date") " != "
+      XSD_TYPED("2026-01-02T00:00:00Z", "dateTime"),
+      "true" },
+    { XSD_TYPED("2026-01-02", "date") " < "
+      XSD_TYPED("2027-01-02T00:00:00Z", "dateTime"),
+      NULL },
+    { XSD_TYPED("2026-01-02", "date") " = '2026-01-02'", NULL },
+    { XSD_TYPED("2026-01-02", "date") " = 2026", NULL },
+    /* terms are not values */
+    { "sameTerm(" XSD_TYPED("2026-01-02Z", "date") ", "
+      XSD_TYPED("2026-01-02Z", "date") ")",
+      "true" },
+    { "sameTerm(" XSD_TYPED("2026-01-02Z", "date") ", "
+      XSD_TYPED("2026-01-02+00:00", "date") ")",
+      "false" },
+    /* ill-typed dates */
+    { XSD_TYPED("2026-02-30", "date"), "2026-02-30" },
+    { XSD_TYPED("2026-02-30", "date") " = " XSD_TYPED("2026-02-30", "date"),
+      "true" },
+    { XSD_TYPED("2026-02-30", "date") " != " XSD_TYPED("2026-02-28", "date"),
+      NULL },
+    { XSD_TYPED("2026-02-30", "date") " < " XSD_TYPED("2026-02-28", "date"),
+      NULL },
+    { "YEAR(" XSD_TYPED("2026-02-30", "date") ")", NULL },
+    /* a year too early to count is ill-typed */
+    { XSD_TYPED("-2147483646-01-01", "date") " < "
+      XSD_TYPED("2026-01-02", "date"),
+      NULL },
+    { "STR(" XSD_TYPED("0033-04-03", "date") ")", "0033-04-03" },
+    { "STR(" XSD_TYPED("-0044-03-15+00:00", "date") ")", "-0044-03-15+00:00" },
+    { "DATATYPE(" XSD_TYPED("2026-01-02", "date") ")",
+      "http://www.w3.org/2001/XMLSchema#date" },
+    { "IF(" XSD_TYPED("2026-01-02", "date") ", 1, 2)", NULL },
+    { "!" XSD_TYPED("2026-01-02", "date"), NULL },
+    /* casts */
+    { XSD_CAST("date", "'2026-01-02'"), "2026-01-02" },
+    { XSD_CAST("date",
+      "'2026-01-02'^^<http://www.w3.org/2001/XMLSchema#string>"),
+      "2026-01-02" },
+    { XSD_CAST("date", "'2026-02-30'"), NULL },
+    { XSD_CAST("date", "20260102"), NULL },
+    { XSD_CAST("date", XSD_TYPED("2026-02-30", "date")), NULL },
+    { XSD_CAST("date", XSD_TYPED("2026-01-02T23:30:00-05:00", "dateTime")),
+      "2026-01-02-05:00" },
+    { XSD_CAST("date", XSD_TYPED("0033-01-31T24:00:00Z", "dateTime")),
+      "0033-02-01Z" },
+    { XSD_CAST("dateTime", XSD_TYPED("2026-01-02", "date")),
+      "2026-01-02T00:00:00" },
+    { XSD_CAST("dateTime", XSD_TYPED("2026-01-02+05:30", "date")),
+      "2026-01-02T00:00:00+05:30" },
+    { XSD_CAST("dateTime", XSD_TYPED("2026-01-02Z", "date")) " = "
+      XSD_TYPED("2026-01-02T00:00:00Z", "dateTime"),
+      "true" },
+    { XSD_CAST("string", XSD_TYPED("2026-01-02Z", "date")), "2026-01-02Z" },
+    { XSD_CAST("integer", XSD_TYPED("2026-01-02", "date")), NULL },
+    { XSD_CAST("dateTime",
+      "'2026-01-02T00:00:00Z'^^<http://www.w3.org/2001/XMLSchema#string>"),
+      "2026-01-02T00:00:00Z" },
+    /* the parts of a date */
+    { "YEAR(" XSD_TYPED("-0044-03-15", "date") ")", "-44" },
+    { "MONTH(" XSD_TYPED("2026-01-02", "date") ")", "1" },
+    { "DAY(" XSD_TYPED("2026-01-02+14:00", "date") ")", "2" },
+    { "HOURS(" XSD_TYPED("2026-01-02", "date") ")", NULL },
+    { "SECONDS(" XSD_TYPED("2026-01-02", "date") ")", NULL },
+    { "TZ(" XSD_TYPED("2026-01-02", "date") ")", "" },
+    { "TZ(" XSD_TYPED("2026-01-02+00:00", "date") ")", "+00:00" },
+    { "TZ(" XSD_TYPED("2026-01-02-05:30", "date") ")", "-05:30" },
+    { "TIMEZONE(" XSD_TYPED("2026-01-02+05:30", "date") ")", "PT5H30M" },
+    { "TIMEZONE(" XSD_TYPED("2026-01-02", "date") ")", NULL },
+    { "TO_UNIXTIME(" XSD_TYPED("2026-01-02", "date") ")", NULL },
     /* end of tests */
     { NULL, NULL }
   };
@@ -1368,6 +1479,43 @@ test_result_rows(rasqal_world* world)
       "('\\u00e9\\U0001F600' AS ?c) {}",
       "http://example.org/\xe2\x82\xac/\xc3\xa0,urn:\xc3\xa9,"
       "\xc3\xa9\xf0\x9f\x98\x80 " },
+    /* Values of xsd:date (issue 183) */
+#define DATE_SET(a, b, c) XSD_TYPED(a, "date") " " XSD_TYPED(b, "date") " " \
+  XSD_TYPED(c, "date")
+    { "SELECT ?a { VALUES ?a { "
+      DATE_SET("10000-01-01", "2026-01-02", "-0044-03-15") " "
+      DATE_SET("2026-01-02+05:00", "2026-01-02Z", "2026-02-30") " "
+      XSD_TYPED("2030-01-01T00:00:00Z", "dateTime") " 'x' } } ORDER BY ?a",
+      "x 2030-01-01T00:00:00Z -0044-03-15 2026-01-02+05:00 2026-01-02 "
+      "2026-01-02Z 10000-01-01 2026-02-30 " },
+    { "SELECT ?a { VALUES ?a { "
+      DATE_SET("9999-01-01", "10000-01-01", "2026-01-02") " } } "
+      "ORDER BY DESC(?a)",
+      "10000-01-01 9999-01-01 2026-01-02 " },
+    { "SELECT (MIN(?a) AS ?min) (MAX(?a) AS ?max) { VALUES ?a { "
+      DATE_SET("9999-01-01", "10000-01-01", "2026-01-02") " } }",
+      "2026-01-02,10000-01-01 " },
+    { "SELECT ?a { VALUES ?a { "
+      DATE_SET("2025-12-31", "2026-01-01", "2026-01-02") " } "
+      "FILTER(?a > " XSD_TYPED("2026-01-01", "date") ") }",
+      "2026-01-02 " },
+    /* These compare terms, so equal values in other timezones differ */
+    { "SELECT DISTINCT ?a { VALUES ?a { "
+      DATE_SET("2026-01-02Z", "2026-01-02+00:00", "2026-01-02Z") " } }",
+      "2026-01-02Z 2026-01-02+00:00 " },
+    { "SELECT ?a (COUNT(*) AS ?n) { VALUES ?a { "
+      DATE_SET("2026-01-02Z", "2026-01-02+00:00", "2026-01-02Z") " } } "
+      "GROUP BY ?a ORDER BY ?n",
+      "2026-01-02+00:00,1 2026-01-02Z,2 " },
+    { "SELECT ?a { { VALUES ?a { "
+      DATE_SET("2026-01-02Z", "2026-01-02+00:00", "2026-01-03Z") " } } "
+      "{ VALUES ?a { " XSD_TYPED("2026-01-02Z", "date") " } } }",
+      "2026-01-02Z " },
+    { "SELECT ?a { VALUES ?a { "
+      DATE_SET("2026-01-02Z", "2026-01-02+00:00", "2026-01-03Z") " } "
+      "MINUS { VALUES ?a { " XSD_TYPED("2026-01-02Z", "date") " } } }",
+      "2026-01-02+00:00 2026-01-03Z " },
+#undef DATE_SET
     /* end of row tests */
     { NULL, NULL }
   };
@@ -1412,6 +1560,56 @@ test_result_rows(rasqal_world* world)
               tests[i].rows, results ? rows : "an error");
       failures++;
     }
+    if(results)
+      rasqal_free_query_results(results);
+    rasqal_free_query(query);
+  }
+  return failures;
+}
+
+
+/* Every results format must keep the lexical form of a date, and its
+ * datatype if the format has datatypes (issue 183) */
+static int
+test_date_result_formats(rasqal_world* world)
+{
+  static const char* const formats[] = {
+    "xml", "json", "srj", "csv", "tsv", "html", "rdfxml", "turtle", NULL
+  };
+  int failures = 0;
+  int i;
+
+  for(i = 0; formats[i]; i++) {
+    rasqal_query* query = rasqal_new_query(world, "sparql11", NULL);
+    rasqal_query_results* results = NULL;
+    raptor_iostream* iostr;
+    void* output = NULL;
+    int rc = 1;
+
+    if(!query)
+      return failures + 1;
+    if(!rasqal_query_prepare(query, (const unsigned char*)
+                             "SELECT (" XSD_TYPED("0033-04-03+00:00", "date")
+                             " AS ?a) {}", NULL))
+      results = rasqal_query_execute(query);
+    iostr = raptor_new_iostream_to_string(world->raptor_world_ptr, &output,
+                                          NULL, NULL);
+    if(results && iostr)
+      rc = rasqal_query_results_write(iostr, results, formats[i], NULL, NULL,
+                                      NULL);
+    if(iostr)
+      raptor_free_iostream(iostr);
+    if(rc || !output ||
+       !strstr((const char*)output, "0033-04-03+00:00") ||
+       (strcmp(formats[i], "csv") &&
+        !strstr((const char*)output, "http://www.w3.org/2001/XMLSchema#date"))) {
+      fprintf(stderr, "Writing a date as %s returned %d with output:\n%s\n",
+              formats[i], rc, output ? (const char*)output : "(none)");
+      failures++;
+    }
+
+    if(output)
+      raptor_free_memory(output);
     if(results)
       rasqal_free_query_results(results);
     rasqal_free_query(query);
@@ -3878,7 +4076,9 @@ test_numeric_round_trips(rasqal_world* world)
     { "NaN", "double", NULL },
     { "1", "float", NULL },
     { "1.5", "float", NULL },
-    { "1.5e1", "float", NULL }
+    { "1.5e1", "float", NULL },
+    { "2026-01-02", "date", NULL },
+    { "-0044-03-15+00:00", "date", NULL }
   };
 #define TEST_XSD "http://www.w3.org/2001/XMLSchema#"
   size_t i;
@@ -4869,6 +5069,12 @@ main(int argc, char **argv) {
 
   if(test_result_rows(world)) {
     fprintf(stderr, "%s: Result rows test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_date_result_formats(world)) {
+    fprintf(stderr, "%s: Date result formats test failed\n", program);
     rc = 1;
     goto tidy;
   }

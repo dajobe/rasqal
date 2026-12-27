@@ -168,7 +168,41 @@ rasqal_expression_evaluate_from_unixtime(rasqal_expression *e,
 }
 
 
-/* 
+/*
+ * rasqal_literal_get_datetime:
+ * @l: literal
+ * @dt: datetime to fill in
+ *
+ * INTERNAL - Get the date, time and timezone of a dateTime or date literal
+ *
+ * SPARQL defines YEAR(), TZ() etc. only for xsd:dateTime.  This allows
+ * xsd:date for the parts it has, like Apache Jena.
+ *
+ * Return value: non-0 if the literal is another type
+ */
+static int
+rasqal_literal_get_datetime(const rasqal_literal* l, rasqal_xsd_datetime* dt)
+{
+  if(l->type == RASQAL_LITERAL_DATETIME) {
+    *dt = *l->value.datetime;
+    return 0;
+  }
+
+  if(l->type == RASQAL_LITERAL_DATE) {
+    memset(dt, '\0', sizeof(*dt));
+    dt->year = l->value.date->year;
+    dt->month = l->value.date->month;
+    dt->day = l->value.date->day;
+    dt->timezone_minutes = l->value.date->timezone_minutes;
+    dt->have_tz = l->value.date->have_tz;
+    return 0;
+  }
+
+  return 1;
+}
+
+
+/*
  * rasqal_expression_evaluate_datetime_part:
  * @e: The expression to evaluate.
  * @eval_context: Evaluation context
@@ -186,22 +220,28 @@ rasqal_expression_evaluate_datetime_part(rasqal_expression *e,
 {
   rasqal_world* world = eval_context->world;
   rasqal_literal* l;
+  rasqal_xsd_datetime dt;
   int i;
 
   l = rasqal_expression_evaluate2(e->arg1, eval_context, error_p);
   if((error_p && *error_p) || !l)
     goto failed;
   
-  if(l->type != RASQAL_LITERAL_DATETIME)
+  if(rasqal_literal_get_datetime(l, &dt))
     goto failed;
-  
+
+  /* A date has no time */
+  if(l->type == RASQAL_LITERAL_DATE &&
+     e->op != RASQAL_EXPR_YEAR && e->op != RASQAL_EXPR_MONTH &&
+     e->op != RASQAL_EXPR_DAY)
+    goto failed;
+
   /* SECONDS accessor has decimal results and includes microseconds */
   if(e->op == RASQAL_EXPR_SECONDS) {
     rasqal_xsd_decimal* dec;
     rasqal_literal* result = NULL;
 
-    dec = rasqal_xsd_datetime_get_seconds_as_decimal(world,
-                                                     l->value.datetime);
+    dec = rasqal_xsd_datetime_get_seconds_as_decimal(world, &dt);
     rasqal_free_literal(l); l = NULL;
     if(dec) {
       result = rasqal_new_decimal_literal_from_decimal(world, NULL, dec);
@@ -217,17 +257,17 @@ rasqal_expression_evaluate_datetime_part(rasqal_expression *e,
   
   /* The remaining accessors have xsd:integer results */
   if(e->op == RASQAL_EXPR_YEAR)
-    i = l->value.datetime->year;
+    i = dt.year;
   else if(e->op == RASQAL_EXPR_MONTH)
-    i = l->value.datetime->month;
+    i = dt.month;
   else if(e->op == RASQAL_EXPR_DAY)
-    i = l->value.datetime->day;
+    i = dt.day;
   else if(e->op == RASQAL_EXPR_HOURS)
-    i = l->value.datetime->hour;
+    i = dt.hour;
   else if(e->op == RASQAL_EXPR_MINUTES)
-    i = l->value.datetime->minute;
+    i = dt.minute;
   else if(e->op == RASQAL_EXPR_SECONDS)
-    i = l->value.datetime->second;
+    i = dt.second;
   else
     i = 0;
   
@@ -263,6 +303,7 @@ rasqal_expression_evaluate_datetime_timezone(rasqal_expression *e,
 {
   rasqal_world* world = eval_context->world;
   rasqal_literal* l;
+  rasqal_xsd_datetime dt;
   const unsigned char* s = NULL;
   raptor_uri* dt_uri;
   
@@ -270,10 +311,10 @@ rasqal_expression_evaluate_datetime_timezone(rasqal_expression *e,
   if((error_p && *error_p) || !l)
     goto failed;
   
-  if(l->type != RASQAL_LITERAL_DATETIME)
+  if(rasqal_literal_get_datetime(l, &dt))
     goto failed;
-  
-  s = RASQAL_GOOD_CAST(const unsigned char*, rasqal_xsd_datetime_get_timezone_as_counted_string(l->value.datetime, NULL));
+
+  s = RASQAL_GOOD_CAST(const unsigned char*, rasqal_xsd_datetime_get_timezone_as_counted_string(&dt, NULL));
   if(!s)
     goto failed;
 
@@ -318,18 +359,19 @@ rasqal_expression_evaluate_datetime_tz(rasqal_expression *e,
 {
   rasqal_world* world = eval_context->world;
   rasqal_literal* l;
+  rasqal_xsd_datetime dt;
   const unsigned char* s = NULL;
-  
+
   l = rasqal_expression_evaluate2(e->arg1, eval_context, error_p);
   if((error_p && *error_p) || !l)
     goto failed;
-  
-  if(l->type != RASQAL_LITERAL_DATETIME)
+
+  if(rasqal_literal_get_datetime(l, &dt))
     goto failed;
   
 #define TIMEZONE_STRING_LEN 7
 
-  s = RASQAL_GOOD_CAST(const unsigned char*, rasqal_xsd_datetime_get_tz_as_counted_string(l->value.datetime, NULL));
+  s = RASQAL_GOOD_CAST(const unsigned char*, rasqal_xsd_datetime_get_tz_as_counted_string(&dt, NULL));
   if(!s)
     goto failed;
   
