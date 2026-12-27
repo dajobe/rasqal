@@ -4578,18 +4578,18 @@ rasqal_literal_array_compare(rasqal_literal** values_a,
       fputs("\n", RASQAL_DEBUG_FH);
     }
 #endif
-    /* NULLs order first */
+    if(!literal_a && !literal_b)
+      continue;
+    /* NULLs order first, or last if descending */
     if(!literal_a || !literal_b) {
-      if(!literal_a && !literal_b) {
-        result = 0;
-      } else {
-        result = (!literal_a) ? -1 : 1;
+      result = (!literal_a) ? -1 : 1;
+      if(e && e->op == RASQAL_EXPR_ORDER_COND_DESC)
+        result = -result;
 #ifdef RASQAL_DEBUG
-        if(rasqal_get_debug_level() >= 2) {
-          RASQAL_DEBUG2("Got one NULL literal comparison, returning %d\n", result);
-        }
-#endif
+      if(rasqal_get_debug_level() >= 2) {
+        RASQAL_DEBUG2("Got one NULL literal comparison, returning %d\n", result);
       }
+#endif
       break;
     }
     
@@ -4653,13 +4653,11 @@ rasqal_literal_array_compare_by_order(rasqal_literal** values_a,
     rasqal_literal* literal_a = values_a[order_i];
     rasqal_literal* literal_b = values_b[order_i];
 
+    if(!literal_a && !literal_b)
+      continue;
     /* NULLs order first */
     if(!literal_a || !literal_b) {
-      if(!literal_a && !literal_b) {
-        result = 0;
-      } else {
-        result = (!literal_a) ? -1 : 1;
-      }
+      result = (!literal_a) ? -1 : 1;
       break;
     }
 

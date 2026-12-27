@@ -1,5 +1,12 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* src/rasqal_literal.c (rasqal_literal_array_compare,
+	rasqal_literal_array_compare_by_order): Fixed ORDER BY ignoring the
+	keys after an unbound one.  Fixes #166
+
+	(rasqal_literal_array_compare): Fixed ORDER BY DESC() to put unbound
+	values last.  Fixes #167
+
 	* src/rasqal_rowsource_groupby.c (rasqal_groupby_rowsource_process):
 	Fixed GROUP BY losing rows when a key is an error.  Fixes #165
 

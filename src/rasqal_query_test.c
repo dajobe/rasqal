@@ -861,6 +861,16 @@ test_result_rows(rasqal_world* world)
     { "SELECT (COUNT(*) AS ?n) { VALUES ?s { 2 1 0 0 } } "
       "GROUP BY (1/?s)",
       "2 1 1 " },
+    { "SELECT ?s { VALUES ?s { 2 1 } } ORDER BY ?none ?s",
+      "1 2 " },
+    { "SELECT ?s { VALUES ?s { 2 1 } } ORDER BY (?s/0) DESC(?s)",
+      "2 1 " },
+    { "SELECT ?a ?s { VALUES (?a ?s) "
+      "{ (1 1) (UNDEF 2) (2 3) (UNDEF 1) } } ORDER BY ?a ?s",
+      "-,1 -,2 1,1 2,3 " },
+    { "SELECT ?a ?s { VALUES (?a ?s) "
+      "{ (1 1) (UNDEF 2) (2 3) (UNDEF 1) } } ORDER BY DESC(?a) ?s",
+      "2,3 1,1 -,1 -,2 " },
     /* end of row tests */
     { NULL, NULL }
   };
