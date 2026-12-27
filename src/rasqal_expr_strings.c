@@ -1215,11 +1215,12 @@ rasqal_expression_evaluate_replace(rasqal_expression *e,
   if((error_p && *error_p) || !l3)
     goto failed;
 
-  if(!rasqal_literal_is_string_literal(l1))
-    /* Not a string so cannot do string operations */
+  if(!rasqal_literal_is_string_literal(l1) ||
+     l3->language || !rasqal_literal_is_string_literal(l3))
+    /* Not a string, or the replacement has a language */
     goto failed;
 
-  tmp_str = rasqal_literal_as_counted_string(l3, &replace_len, 
+  tmp_str = rasqal_literal_as_counted_string(l3, &replace_len,
                                              eval_context->flags,
                                              error_p);
   replace = RASQAL_GOOD_CAST(const char*, tmp_str);

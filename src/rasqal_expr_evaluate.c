@@ -195,25 +195,17 @@ rasqal_expression_evaluate_strdt(rasqal_expression *e,
     goto failed;
   
   dt_uri = rasqal_literal_as_uri(l2);
-  if(dt_uri) {
-    dt_uri = raptor_uri_copy(dt_uri);
-  } else {
-    const unsigned char *uri_string;
-    
-    uri_string = rasqal_literal_as_string_flags(l2, eval_context->flags,
-                                                error_p);
-    if(error_p && *error_p)
-      goto failed;
+  if(!dt_uri)
+    /* the datatype must be an IRI */
+    goto failed;
 
-    dt_uri = raptor_new_uri(world->raptor_world_ptr, uri_string);
-    if(!dt_uri)
-      goto failed;
-  }
-  
   new_s =RASQAL_MALLOC(unsigned char*, len + 1);
   if(!new_s)
     goto failed;
   memcpy(new_s, s, len + 1);
+
+  /* l2 may hold the only reference so copy before freeing it */
+  dt_uri = raptor_uri_copy(dt_uri);
 
   rasqal_free_literal(l1);
   rasqal_free_literal(l2);
@@ -282,6 +274,10 @@ rasqal_expression_evaluate_strlang(rasqal_expression *e,
   if((error_p && *error_p) || !l2)
     goto failed;
   
+  if(l2->language || !rasqal_literal_is_string_literal(l2))
+    /* the language tag must be a string without a language */
+    goto failed;
+
   lang = rasqal_literal_as_counted_string(l2, &lang_len, eval_context->flags,
                                           error_p);
   if(error_p && *error_p)
