@@ -665,11 +665,13 @@ EXPONENT [eE][+-]?[0-9]+
 	;
 }
 
-<SPID>\? {
+<SPID>\? { /* the name must follow at once */
+	BEGIN(ID);
 	return '?';
 }
 
 <SPID>\$ {
+	BEGIN(ID);
 	return '$';
 }
 

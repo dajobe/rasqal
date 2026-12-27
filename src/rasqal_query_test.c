@@ -1355,6 +1355,9 @@ test_result_rows(rasqal_world* world)
     { "SELECT ?p { VALUES (?p ?a) { (1 5) (2 1) (2 2) (3 3) (2 1) } } "
       "GROUP BY ?p HAVING MIN(?a - 1) ORDER BY SAMPLE(?p)",
       "1 3 " },
+    /* Issue #179: white space and comments around a variable after AS */
+    { "SELECT (1 AS # c\n ?x # d\n) (2 AS\n$y) {}",
+      "1,2 " },
     /* end of row tests */
     { NULL, NULL }
   };
@@ -2627,6 +2630,7 @@ test_query_language_check(rasqal_world* world)
 #define NOT_UPDATE "can only be used with a SPARQL query"
 #define GROUP_VAR "Expression in GROUP BY ( expression ) AS x contains"
 #define FROM_G "FROM <http://example.org/g> "
+#define NO_NAME "missing variable name after ?"
   static const struct {
     const char* language;
     const char* query;
@@ -2676,6 +2680,15 @@ test_query_language_check(rasqal_world* world)
       "syntax error" },
     { "sparql11", "SELECT ?p { ?s ?p ?o } GROUP BY ?p HAVING COUNT(?o) > 1",
       "syntax error" },
+    /* Issue #179: nothing can separate ? or $ from the variable name */
+    { NULL, "SELECT (1 AS ? x) { ?s ?p ?o }", NO_NAME },
+    { NULL, "SELECT (1 AS $\tx) { ?s ?p ?o }", NO_NAME },
+    { NULL, "SELECT (1 AS ?\nx) { ?s ?p ?o }", NO_NAME },
+    { NULL, "SELECT (1 AS ? # c\n x) { ?s ?p ?o }", NO_NAME },
+    { NULL, "SELECT (1 AS $# c\nx) { ?s ?p ?o }", NO_NAME },
+    { NULL, "SELECT * { ?s ?p ?o BIND(1 AS ? x) }", NO_NAME },
+    { NULL, "SELECT ? s { ?s ?p ?o }", NO_NAME },
+    /* end of issue #179 */
     { NULL, NULL, NULL }
   };
   int failures = 0;
@@ -2689,6 +2702,7 @@ test_query_language_check(rasqal_world* world)
 #undef NOT_UPDATE
 #undef GROUP_VAR
 #undef FROM_G
+#undef NO_NAME
 }
 
 
