@@ -40,6 +40,10 @@ pkgconfig_DATA = rasqal.pc
 
 
 EXTRA_DIST=\
+CMakeLists.txt \
+cmake/FindRaptor2.cmake \
+cmake/FindYAJL.cmake \
+cmake/RasqalDependencies.cmake \
 libfsp/scripts/postprocess-flex.py \
 libfsp/scripts/postprocess-bison.py \
 README                LICENSE.txt \

@@ -105,6 +105,7 @@ srxwrite_DEPENDENCIES = $(top_builddir)/src/librasqal.la
 srxwrite_LDFLAGS = @RAPTOR2_LIBS@
 
 EXTRA_DIST= \
+CMakeLists.txt \
 $(man_MANS) \
 roqet.html \
 rasqal-compare.html \

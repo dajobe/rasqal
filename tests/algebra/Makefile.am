@@ -22,7 +22,7 @@ ALGEBRA_MANIFEST_FILE= manifest.ttl
 
 local_tests=convert_graph_pattern$(EXEEXT)
 
-EXTRA_DIST= $(ALGEBRA_MANIFEST_FILE)
+EXTRA_DIST= $(ALGEBRA_MANIFEST_FILE) CMakeLists.txt
 
 EXTRA_PROGRAMS=$(local_tests)
 

@@ -311,6 +311,103 @@ a system directory such as /usr.  In that case you may have to do
 </p>
 
 
+<h3><a id="sec-cmake" name="sec-cmake"></a>2.7 Building with CMake</h3>
+
+<p>Rasqal can also be built with <a href="https://cmake.org/">CMake</a>
+3.17 or later.  It requires a C compiler and Raptor 2.0.15 or later.
+The build uses <code>pkg-config</code> when available to discover
+Raptor and optional libraries.  Use a separate build directory:</p>
+<pre>
+  cmake -S . -B build-cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib
+  cmake --build build-cmake --config Release
+  ctest --test-dir build-cmake -C Release --output-on-failure
+  cmake --install build-cmake --config Release --prefix "$PWD/stage"
+</pre>
+
+<p>With CMake 3.17 through 3.19, run
+<code>ctest -C Release --output-on-failure</code> from the build
+directory.  The tests cover the C library and query tools.  Python 3
+allows CTest to run the SPARQL and algebra suites as well.</p>
+
+<p>From Git sources, first get the libmtwist, libsv and libfsp
+submodules with <code>git submodule update --init --recursive</code>.
+Generating the lexer and parser requires Flex 2.6.4 or 2.7.3 or later,
+GNU Bison 3.4 or later, and Python 3.  Release archives come with
+generated lexer and parser sources.  Set
+<code>-DRASQAL_REGENERATE_PARSERS=ON</code> to regenerate them.</p>
+
+<p>On Windows, use the CMake generator for your installed Visual Studio
+version, for example <code>-G "Visual Studio 17 2022" -A x64</code>.
+Build or install Raptor with the same compiler and architecture and set
+<code>-DRAPTOR2_ROOT=</code><em>DIR</em> to its installation prefix.
+For a Git build using WinFlexBison, set <code>-DBISON_EXECUTABLE</code>
+and <code>-DFLEX_EXECUTABLE</code> to the paths of
+<code>win_bison.exe</code> and <code>win_flex.exe</code>.
+Add the directories containing dependency DLLs and the Rasqal DLL, if
+building it, to <code>PATH</code> before running the tests or tools.</p>
+
+<p>These options correspond to those of <code>configure</code>
+described above, and are given to the first <code>cmake</code>
+command as <code>-D</code><em>NAME</em><code>=</code><em>VALUE</em>.
+The value <code>auto</code>, the default, uses the first library in
+the list that is found, and naming a library that is not available
+is an error.</p>
+
+<dl>
+<dt><code>BUILD_SHARED_LIBS</code></dt>
+<dd><p><code>ON</code> (default) to build a shared library or
+<code>OFF</code> to build a static one.</p></dd>
+
+<dt><code>RASQAL_REGEX</code></dt>
+<dd><p>Regex library: <code>auto</code>, <code>pcre2</code>,
+<code>pcre</code>, <code>posix</code> or <code>none</code>.</p></dd>
+
+<dt><code>RASQAL_DECIMAL</code></dt>
+<dd><p>Decimal library: <code>auto</code>, <code>mpfr</code>,
+<code>gmp</code> or <code>none</code>.</p></dd>
+
+<dt><code>RASQAL_DIGEST</code></dt>
+<dd><p>Message digest library: <code>auto</code>, <code>mhash</code>,
+<code>gcrypt</code>, <code>internal</code> or
+<code>none</code>.</p></dd>
+
+<dt><code>RASQAL_UUID</code></dt>
+<dd><p>UUID library: <code>auto</code>, <code>libuuid</code>,
+<code>ossp</code>, <code>libc</code>, <code>internal</code> or
+<code>none</code>.</p></dd>
+
+<dt><code>RASQAL_RANDOM</code></dt>
+<dd><p>Random number generator: <code>auto</code>,
+<code>mtwist</code>, <code>gmp</code>, <code>random_r</code>,
+<code>rand_r</code>, <code>random</code> or
+<code>rand</code>.</p></dd>
+
+<dt><code>RASQAL_RESULT_FORMAT_SRJ</code></dt>
+<dd><p><code>ON</code> to build the SPARQL Results JSON format, which
+needs the YAJL library, or <code>OFF</code>.  The default is
+<code>ON</code> when YAJL is found.</p></dd>
+
+<dt><code>RAPTOR2_USE_STATIC_LIBS</code></dt>
+<dd><p><code>ON</code> when Raptor is a static library, to also link
+the libraries that it uses.  The default is <code>OFF</code>.</p></dd>
+</dl>
+
+<p>If Raptor is not found, add the directory of its
+<code>raptor2.pc</code> file to the <code>PKG_CONFIG_PATH</code>
+environment variable, or give the directory it was installed in
+with <code>-DRAPTOR2_ROOT=</code><em>DIR</em>.</p>
+
+<p>On Linux, use the installed <code>rasqal.pc</code> to compile and
+link a program such as <code>client.c</code> that includes
+<code>&lt;rasqal.h&gt;</code>.  Add <code>--static</code> to the
+<code>pkg-config</code> command if linking with static libraries.</p>
+<pre>
+  export PKG_CONFIG_PATH="$PWD/stage/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+  cc client.c $(pkg-config --cflags --libs rasqal) -o client
+  LD_LIBRARY_PATH="$PWD/stage/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./client
+</pre>
+
+
 <h2>3. Using the library</h2>
 
 <h3>3.1 Documentation</h3>

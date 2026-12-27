@@ -30,7 +30,7 @@ endif
 
 TESTS=autogen-args.sh
 
-EXTRA_DIST=autogen-args.sh
+EXTRA_DIST=autogen-args.sh CMakeLists.txt
 
 # Ensure bin directory is included in distribution
 dist-hook:

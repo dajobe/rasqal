@@ -207,6 +207,9 @@ endif
 
 
 EXTRA_DIST= \
+CMakeLists.txt \
+rasqal_config_cmake.h.in \
+win32_rasqal_config_cmake.h.in \
 service-results.srx \
 sparql_lexer.l sparql_parser.y \
 rasqal-config.in \

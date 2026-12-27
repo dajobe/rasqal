@@ -1,0 +1,231 @@
+/* rasqal_config.h - made by CMake from src/rasqal_config_cmake.h.in
+ *
+ * The macros here are those that configure.ac puts into the
+ * rasqal_config.h of the Autotools build, followed by what Windows
+ * needs.
+ */
+
+#ifndef RASQAL_CONFIG_H
+#define RASQAL_CONFIG_H
+
+/* Enable extensions, as AC_USE_SYSTEM_EXTENSIONS does */
+#ifndef _ALL_SOURCE
+# define _ALL_SOURCE 1
+#endif
+#ifndef _DARWIN_C_SOURCE
+# define _DARWIN_C_SOURCE 1
+#endif
+#ifndef _GNU_SOURCE
+# define _GNU_SOURCE 1
+#endif
+#ifndef _HPUX_ALT_XOPEN_SOCKET_API
+# define _HPUX_ALT_XOPEN_SOCKET_API 1
+#endif
+#ifndef _NETBSD_SOURCE
+# define _NETBSD_SOURCE 1
+#endif
+#ifndef _OPENBSD_SOURCE
+# define _OPENBSD_SOURCE 1
+#endif
+#ifndef _POSIX_PTHREAD_SEMANTICS
+# define _POSIX_PTHREAD_SEMANTICS 1
+#endif
+#ifndef _TANDEM_SOURCE
+# define _TANDEM_SOURCE 1
+#endif
+#ifndef __EXTENSIONS__
+# define __EXTENSIONS__ 1
+#endif
+#ifndef __STDC_WANT_IEC_60559_ATTRIBS_EXT__
+# define __STDC_WANT_IEC_60559_ATTRIBS_EXT__ 1
+#endif
+#ifndef __STDC_WANT_IEC_60559_BFP_EXT__
+# define __STDC_WANT_IEC_60559_BFP_EXT__ 1
+#endif
+#ifndef __STDC_WANT_IEC_60559_DFP_EXT__
+# define __STDC_WANT_IEC_60559_DFP_EXT__ 1
+#endif
+#ifndef __STDC_WANT_IEC_60559_EXT__
+# define __STDC_WANT_IEC_60559_EXT__ 1
+#endif
+#ifndef __STDC_WANT_IEC_60559_FUNCS_EXT__
+# define __STDC_WANT_IEC_60559_FUNCS_EXT__ 1
+#endif
+#ifndef __STDC_WANT_IEC_60559_TYPES_EXT__
+# define __STDC_WANT_IEC_60559_TYPES_EXT__ 1
+#endif
+#ifndef __STDC_WANT_LIB_EXT2__
+# define __STDC_WANT_LIB_EXT2__ 1
+#endif
+#ifndef __STDC_WANT_MATH_SPEC_FUNCS__
+# define __STDC_WANT_MATH_SPEC_FUNCS__ 1
+#endif
+
+#cmakedefine HAVE_ARC4RANDOM_BUF 1
+#cmakedefine HAVE_ERRNO_H 1
+#cmakedefine HAVE_FCNTL_H 1
+#cmakedefine HAVE_FLOAT_H 1
+#cmakedefine HAVE_GCRYPT_H 1
+#cmakedefine HAVE_GETENTROPY 1
+#cmakedefine HAVE_GETOPT 1
+#cmakedefine HAVE_GETOPT_H 1
+#cmakedefine HAVE_GETOPT_LONG 1
+#cmakedefine HAVE_GETRANDOM 1
+#cmakedefine HAVE_GETTIMEOFDAY 1
+#cmakedefine HAVE_GMP_H 1
+#cmakedefine HAVE_GMP_VERSION 1
+#cmakedefine HAVE_GMTIME_R 1
+#cmakedefine HAVE_INITSTATE 1
+#cmakedefine HAVE_INITSTATE_R 1
+#cmakedefine HAVE_LIBXML_SCHEMASINTERNALS_H 1
+#cmakedefine HAVE_LIBXML_XMLSCHEMASTYPES_H 1
+#cmakedefine HAVE_LIBXML_XMLSCHEMAS_H 1
+#cmakedefine HAVE_LIMITS_H 1
+#cmakedefine HAVE_MATH_H 1
+#cmakedefine HAVE_MHASH_H 1
+#cmakedefine HAVE_MPFR_H 1
+#cmakedefine HAVE_RAND 1
+#cmakedefine HAVE_RANDOM 1
+#cmakedefine HAVE_RANDOM_R 1
+#cmakedefine HAVE_RAND_R 1
+#cmakedefine HAVE_RAPTOR_PARSER_GET_ERROR_COUNT 1
+#cmakedefine HAVE_REGEX_H 1
+#cmakedefine HAVE_REGEX_PCRE 1
+#cmakedefine HAVE_REGEX_PCRE2 1
+#cmakedefine HAVE_REGEX_POSIX 1
+#cmakedefine HAVE_SRAND 1
+#cmakedefine HAVE_STDDEF_H 1
+#cmakedefine HAVE_STDINT_H 1
+#cmakedefine HAVE_STDIO_H 1
+#cmakedefine HAVE_STDLIB_H 1
+#cmakedefine HAVE_STRCASECMP 1
+#cmakedefine HAVE_STRICMP 1
+#cmakedefine HAVE_STRINGS_H 1
+#cmakedefine HAVE_STRING_H 1
+#cmakedefine HAVE_SYS_RANDOM_H 1
+#cmakedefine HAVE_SYS_TIME_H 1
+#cmakedefine HAVE_SYS_TYPES_H 1
+#cmakedefine HAVE_TIMEGM 1
+#cmakedefine HAVE_TIME_H 1
+#cmakedefine HAVE_TM_GMTOFF 1
+#cmakedefine HAVE_TM___GMTOFF 1
+#cmakedefine HAVE_UNISTD_H 1
+#cmakedefine HAVE_UUID_UUID_H 1
+#cmakedefine HAVE_YAJL2 1
+#cmakedefine HAVE_YAJL_YAJL_PARSE_H 1
+#cmakedefine HAVE___FUNCTION__ 1
+
+#cmakedefine NEED_OPTIND_DECLARATION 1
+
+#cmakedefine RANDOM_ALGO_GMP_RAND 1
+#cmakedefine RANDOM_ALGO_MTWIST 1
+#cmakedefine RANDOM_ALGO_RAND 1
+#cmakedefine RANDOM_ALGO_RANDOM 1
+#cmakedefine RANDOM_ALGO_RANDOM_R 1
+#cmakedefine RANDOM_ALGO_RAND_R 1
+
+#cmakedefine RASQAL_DECIMAL_GMP 1
+#cmakedefine RASQAL_DECIMAL_MPFR 1
+#cmakedefine RASQAL_DECIMAL_NONE 1
+
+#cmakedefine RASQAL_DIGEST_GCRYPT 1
+#cmakedefine RASQAL_DIGEST_INTERNAL 1
+#cmakedefine RASQAL_DIGEST_MHASH 1
+#cmakedefine RASQAL_DIGEST_NONE 1
+
+#cmakedefine RASQAL_QUERY_SPARQL 1
+
+#cmakedefine RASQAL_REGEX_NONE 1
+#cmakedefine RASQAL_REGEX_PCRE 1
+#cmakedefine RASQAL_REGEX_PCRE2 1
+#cmakedefine RASQAL_REGEX_POSIX 1
+
+#cmakedefine RASQAL_RESULT_FORMAT_SRJ 1
+
+#cmakedefine RASQAL_UUID_INTERNAL 1
+#cmakedefine RASQAL_UUID_LIBC 1
+#cmakedefine RASQAL_UUID_LIBUUID 1
+#cmakedefine RASQAL_UUID_NONE 1
+#cmakedefine RASQAL_UUID_OSSP 1
+
+#define RASQAL_VERSION_DECIMAL @RASQAL_VERSION_DECIMAL@
+#define RASQAL_VERSION_MAJOR @RASQAL_VERSION_MAJOR@
+#define RASQAL_VERSION_MINOR @RASQAL_VERSION_MINOR@
+#define RASQAL_VERSION_RELEASE @RASQAL_VERSION_RELEASE@
+
+#cmakedefine WORDS_BIGENDIAN 1
+
+#ifdef WIN32
+#  define WIN32_LEAN_AND_MEAN 1
+#  ifndef _CRT_NONSTDC_NO_DEPRECATE
+#    define _CRT_NONSTDC_NO_DEPRECATE 1
+#  endif
+#  ifndef _CRT_SECURE_NO_DEPRECATE
+#    define _CRT_SECURE_NO_DEPRECATE 1
+#  endif
+#  include <windows.h>
+#  include <io.h>
+
+#cmakedefine HAVE_ACCESS 1
+#cmakedefine HAVE__ACCESS 1
+#cmakedefine HAVE__STRICMP 1
+
+   /* windows.h defines these, which are also SPARQL parser tokens */
+#  ifdef OPTIONAL
+#    undef OPTIONAL
+#  endif
+#  ifdef DELETE
+#    undef DELETE
+#  endif
+#  ifdef IN
+#    undef IN
+#  endif
+#  ifdef GROUP
+#    undef GROUP
+#  endif
+   /* bison output uses ERROR in an enum */
+#  ifdef ERROR
+#    undef ERROR
+#  endif
+
+#  ifdef _MSC_VER
+#    undef RASQAL_INLINE
+#    define RASQAL_INLINE __inline
+#  endif
+
+   /* Mode bit for access() */
+#  ifndef R_OK
+#    define R_OK 4
+#  endif
+#  if !defined(HAVE_ACCESS) && defined(HAVE__ACCESS)
+#    define access(p,m) _access(p,m)
+#  endif
+
+#  if !defined(HAVE_STRCASECMP) && !defined(HAVE_STRICMP) && defined(HAVE__STRICMP)
+#    define HAVE_STRICMP 1
+#    define stricmp _stricmp
+#    define strnicmp _strnicmp
+#  endif
+
+#  ifndef HAVE_GETTIMEOFDAY
+     /* definition from winsock2.h */
+#    ifndef _TIMEVAL_DEFINED
+#      define _TIMEVAL_DEFINED
+typedef struct timeval {
+  long tv_sec;
+  long tv_usec;
+} timeval;
+#    endif
+
+struct timezone
+{
+  int tz_minuteswest; /* minutes West of Greenwich */
+  int tz_dsttime;     /* type of dst correction */
+};
+
+/* src/gettimeofday.c */
+int rasqal_gettimeofday(struct timeval *tv, struct timezone *tz);
+#  endif
+#endif
+
+#endif /* RASQAL_CONFIG_H */

@@ -27,7 +27,7 @@ MANIFEST_FILE = manifest.ttl
 
 EXTRA_PROGRAMS=$(local_tests)
 
-EXTRA_DIST = $(MANIFEST_FILE) manifest-limit.ttl
+EXTRA_DIST = $(MANIFEST_FILE) manifest-limit.ttl CMakeLists.txt
 
 AM_CPPFLAGS=@RASQAL_INTERNAL_CPPFLAGS@ -I$(top_srcdir)/src
 AM_CFLAGS=@RASQAL_INTERNAL_CPPFLAGS@ $(MEM)

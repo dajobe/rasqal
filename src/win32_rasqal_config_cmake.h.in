@@ -1,0 +1,16 @@
+/* win32_rasqal_config.h - made by CMake from
+ * src/win32_rasqal_config_cmake.h.in
+ *
+ * The sources include <win32_rasqal_config.h> when WIN32 is defined, and
+ * libsv includes it in place of rasqal_config.h.  In a CMake build the
+ * Windows settings are found by the configuration checks and are in
+ * rasqal_config.h, so this takes the place of the fixed settings of
+ * src/win32_rasqal_config.h.in.
+ */
+
+#ifndef WIN32_CONFIG_H
+#define WIN32_CONFIG_H
+
+#include <rasqal_config.h>
+
+#endif
