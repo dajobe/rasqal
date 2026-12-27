@@ -245,11 +245,8 @@ rasqal_expression_evaluate_datetime_part(rasqal_expression *e,
 
     dec = rasqal_xsd_datetime_get_seconds_as_decimal(world, &dt);
     rasqal_free_literal(l); l = NULL;
-    if(dec) {
+    if(dec)
       result = rasqal_new_decimal_literal_from_decimal(world, NULL, dec);
-      if(!result)
-        rasqal_free_xsd_decimal(dec);
-    }
     
     if(!result)
       goto failed;

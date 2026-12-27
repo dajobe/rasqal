@@ -358,9 +358,17 @@ rasqal_builtin_agg_expression_execute_step(void* user_data,
       }
     }
 
-    if(!b->l)
-      result = rasqal_new_literal_from_literal(l);
-    else {
+    if(!b->l) {
+      /* Wide integer subtypes also need promotion, without passing their
+       * lexical form through the decimal backend's arithmetic. */
+      if(l->type == RASQAL_LITERAL_DECIMAL &&
+         rasqal_xsd_datatype_uri_to_type(b->world, l->datatype) ==
+         RASQAL_LITERAL_INTEGER_SUBTYPE)
+        result = rasqal_new_typed_literal(b->world, RASQAL_LITERAL_INTEGER,
+                                          l->string);
+      else
+        result = rasqal_new_literal_from_literal(l);
+    } else {
       if(b->expr->op == RASQAL_EXPR_SUM || b->expr->op == RASQAL_EXPR_AVG) {
         result = rasqal_literal_add(b->l, l, &b->error);
       } else {
@@ -369,11 +377,10 @@ rasqal_builtin_agg_expression_execute_step(void* user_data,
       }
 
       rasqal_free_literal(b->l);
-
-      if(!result)
-        b->error = 1;
     }
-    
+
+    if(!result)
+      b->error = 1;
     b->l = result;
 
 #ifdef RASQAL_DEBUG

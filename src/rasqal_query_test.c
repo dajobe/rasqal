@@ -1607,6 +1607,12 @@ test_result_rows(rasqal_world* world)
       "{ VALUES ?a { '5'^^<http://www.w3.org/2001/XMLSchema#byte> } }",
       "5,http://www.w3.org/2001/XMLSchema#integer " },
     { "SELECT (SUM(?a) AS ?s) (DATATYPE(SUM(?a)) AS ?d) "
+      "{ VALUES ?a { " XSD_TYPED("2147483648", "long") " } }",
+      "2147483648,http://www.w3.org/2001/XMLSchema#integer " },
+    { "SELECT (SUM(?a) AS ?s) (DATATYPE(SUM(?a)) AS ?d) "
+      "{ VALUES ?a { " XSD_TYPED("18446744073709551615", "unsignedLong") " } }",
+      "18446744073709551615,http://www.w3.org/2001/XMLSchema#integer " },
+    { "SELECT (SUM(?a) AS ?s) (DATATYPE(SUM(?a)) AS ?d) "
       "{ VALUES ?a { 1.5e0 } }",
       "1.5E0,http://www.w3.org/2001/XMLSchema#double " },
     { "SELECT (SUM(?a) AS ?s) (DATATYPE(SUM(?a)) AS ?d) "
