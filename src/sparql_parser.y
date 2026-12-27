@@ -6825,7 +6825,7 @@ extern char *optarg;
 
 #define SPARQL_FILE_BUF_SIZE 4096
 
-static char query_string[SPARQL_FILE_BUF_SIZE];
+static char query_string[SPARQL_FILE_BUF_SIZE + 1];
 
 int
 main(int argc, char *argv[]) 
@@ -6910,8 +6910,7 @@ main(int argc, char *argv[])
    goto tidy;
  }
  
-  memset(query_string, 0, SPARQL_FILE_BUF_SIZE);
-  read_len = fread(query_string, SPARQL_FILE_BUF_SIZE, 1, fh);
+  read_len = fread(query_string, 1, SPARQL_FILE_BUF_SIZE, fh);
   if(read_len < SPARQL_FILE_BUF_SIZE) {
     if(ferror(fh)) {
       fprintf(stderr, "%s: file '%s' read failed - %s\n",
@@ -6921,6 +6920,8 @@ main(int argc, char *argv[])
       goto tidy;
     }
   }
+  /* A Windows text mode read can leave bytes after the returned length */
+  query_string[read_len] = '\0';
   
   fclose(fh);
 

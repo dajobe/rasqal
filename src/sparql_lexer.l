@@ -1954,7 +1954,12 @@ main(int argc, char *argv[])
   rq.world = world;
   memset(&sparql, 0, sizeof(sparql));
 
+  /* Flex needs two NULs at the end.  Set them, since a Windows text mode
+   * read can leave bytes after the returned length.
+   */
   query_string[len] = ' ';
+  query_string[len + 1] = '\0';
+  query_string[len + 2] = '\0';
   rq.query_string = RASQAL_GOOD_CAST(unsigned char*, query_string);
   rq.query_string_length = len + 3;
 
