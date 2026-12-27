@@ -848,6 +848,19 @@ test_result_rows(rasqal_world* world)
     { "SELECT (COUNT(DISTINCT *) AS ?n) { VALUES (?a ?b) "
       "{ (UNDEF 1) (UNDEF 2) (UNDEF 1) } }",
       "2 " },
+    { "SELECT ?s (COUNT(*) AS ?n) { VALUES ?s { 2 1 2 } } "
+      "GROUP BY ?s (?s/0)",
+      "1,1 2,2 " },
+    { "SELECT ?s (COUNT(*) AS ?n) { VALUES ?s { 2 1 2 } } "
+      "GROUP BY (?s/0) ?s",
+      "1,1 2,2 " },
+    /* STRLEN of an unbound value is unbound but not an error */
+    { "SELECT (COUNT(*) AS ?n) { VALUES ?q { 'x' UNDEF <urn:u> UNDEF } } "
+      "GROUP BY (STRLEN(?q))",
+      "3 1 " },
+    { "SELECT (COUNT(*) AS ?n) { VALUES ?s { 2 1 0 0 } } "
+      "GROUP BY (1/?s)",
+      "2 1 1 " },
     /* end of row tests */
     { NULL, NULL }
   };

@@ -303,9 +303,10 @@ rasqal_groupby_rowsource_process(rasqal_rowsource* rowsource,
       rasqal_groupby_tree_node* node;
       
       rasqal_row_evaluation_init(&evaluation, rowsource, row);
+      /* A key that is an error is unbound */
       literal_seq = rasqal_expression_sequence_evaluate(&evaluation.context,
                                                         con->exprs_seq,
-                                                        /* ignore_errors */ 0,
+                                                        /* ignore_errors */ 1,
                                                         /* error_p */ NULL);
       rasqal_row_evaluation_finish(&evaluation);
       

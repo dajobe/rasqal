@@ -4397,39 +4397,25 @@ rasqal_literal_sequence_compare(int compare_flags,
   int size_a = 0;
   int size_b = 0;
   
-  /* Turn 0-length sequences into NULL */
-  if(values_a) {
+  if(values_a)
     size_a = raptor_sequence_size(values_a);
-    if(!size_a)
-      values_a = NULL;
-  }
-
-  if(values_b) {
+  if(values_b)
     size_b = raptor_sequence_size(values_b);
-    if(!size_b)
-      values_b = NULL;
-  }
 
-  /* Handle empty sequences: equal if both empty, otherwise empty is earlier */
-  if(!size_a && !size_b)
-    return 0;
-  else if(!size_a)
-    return -1;
-  else if(!size_b)
-    return 1;
-  
-
-  /* Now know they are not 0 length */
-
-  /* Walk maximum length of the values */
+  /* Walk maximum length of the values; a missing value is NULL */
   if(size_b > size_a)
     size_a = size_b;
   
   for(i = 0; i < size_a; i++) {
-    rasqal_literal* literal_a = (rasqal_literal*)raptor_sequence_get_at(values_a, i);
-    rasqal_literal* literal_b = (rasqal_literal*)raptor_sequence_get_at(values_b, i);
+    rasqal_literal* literal_a = NULL;
+    rasqal_literal* literal_b = NULL;
     int error = 0;
-    
+
+    if(values_a)
+      literal_a = (rasqal_literal*)raptor_sequence_get_at(values_a, i);
+    if(values_b)
+      literal_b = (rasqal_literal*)raptor_sequence_get_at(values_b, i);
+
 #ifdef RASQAL_DEBUG
     if(rasqal_get_debug_level() >= 2) {
       RASQAL_DEBUG1("Comparing ");
