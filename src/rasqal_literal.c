@@ -3354,6 +3354,73 @@ rasqal_literal_is_constant(rasqal_literal* l)
 }
 
 
+/*
+ * rasqal_literal_as_integer_string:
+ * @l: #rasqal_literal decimal, double or float literal
+ * @len_p: pointer to store length of string
+ *
+ * INTERNAL - Get the lexical form of a number with any fraction removed
+ *
+ * This is not limited to the range of an int.
+ *
+ * Return value: new string or NULL on failure or if there is no integer
+ */
+static unsigned char*
+rasqal_literal_as_integer_string(rasqal_literal* l, size_t* len_p)
+{
+  unsigned char* string;
+  size_t len;
+
+  if(l->type == RASQAL_LITERAL_DECIMAL) {
+    const char* s = RASQAL_GOOD_CAST(const char*, l->string);
+    const char* digits;
+    size_t digits_len;
+    int is_negative = (*s == '-');
+
+    if(*s == '-' || *s == '+')
+      s++;
+    while(*s == '0')
+      s++;
+    digits = s;
+    digits_len = strspn(digits, "0123456789");
+    if(!digits_len) {
+      digits = "0";
+      digits_len = 1;
+      is_negative = 0;
+    }
+
+    len = digits_len + RASQAL_GOOD_CAST(size_t, is_negative);
+    string = RASQAL_MALLOC(unsigned char*, len + 1);
+    if(!string)
+      return NULL;
+    if(is_negative)
+      *string = '-';
+    memcpy(string + is_negative, digits, digits_len);
+    string[len] = '\0';
+  } else {
+    double d = l->value.floating;
+    int size;
+
+    if(isnan(d) || isinf(d))
+      return NULL;
+
+    /* adding 0.0 turns -0.0 into 0.0 */
+    d = trunc(d) + 0.0;
+    size = raptor_snprintf(NULL, 0, "%.0f", d);
+    if(size < 0)
+      return NULL;
+    len = RASQAL_GOOD_CAST(size_t, size);
+    string = RASQAL_MALLOC(unsigned char*, len + 1);
+    if(!string)
+      return NULL;
+    raptor_snprintf(RASQAL_GOOD_CAST(char*, string), len + 1, "%.0f", d);
+  }
+
+  *len_p = len;
+  return string;
+}
+
+
 /**
  * rasqal_literal_datatype:
  * @l: #rasqal_literal object
@@ -3503,6 +3570,21 @@ rasqal_literal_cast(rasqal_literal* l, raptor_uri* to_datatype, int flags,
                 from_datatype ? RASQAL_GOOD_CAST(const char*, raptor_uri_as_string(from_datatype)) : "(NONE)",
                 raptor_uri_as_string(to_datatype));
   
+  /* Casting a number to an integer removes any fraction */
+  if((to_native_type == RASQAL_LITERAL_INTEGER ||
+      to_native_type == RASQAL_LITERAL_INTEGER_SUBTYPE) &&
+     (from_native_type == RASQAL_LITERAL_DECIMAL ||
+      from_native_type == RASQAL_LITERAL_DOUBLE ||
+      from_native_type == RASQAL_LITERAL_FLOAT)) {
+    new_string = rasqal_literal_as_integer_string(l, &len);
+    if(!new_string) {
+      if(error_p)
+        *error_p = 1;
+      return NULL;
+    }
+    goto new_literal;
+  }
+
   if(!rasqal_xsd_datatype_check(to_native_type, string, flags)) {
     if(error_p)
       *error_p = 1;
@@ -3527,7 +3609,9 @@ rasqal_literal_cast(rasqal_literal* l, raptor_uri* to_datatype, int flags,
     return NULL;
   }
   memcpy(new_string, string, len + 1);
-  to_datatype = raptor_uri_copy(to_datatype);  
+
+  new_literal:
+  to_datatype = raptor_uri_copy(to_datatype);
   
   result = rasqal_new_string_literal(l->world, new_string, NULL,
                                      to_datatype, NULL);

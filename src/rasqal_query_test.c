@@ -794,6 +794,23 @@ test_expression_values(rasqal_world* world)
     { "REGEX('a', 'A', 'i')", "true" },
     { "1 IN (2, 1)", "true" },
     { "1 NOT IN (2, 3)", "true" },
+    { "<http://www.w3.org/2001/XMLSchema#integer>(1.5)", "1" },
+    { "<http://www.w3.org/2001/XMLSchema#integer>(-1.5)", "-1" },
+    { "<http://www.w3.org/2001/XMLSchema#integer>(-0.5)", "0" },
+    { "<http://www.w3.org/2001/XMLSchema#integer>(.5)", "0" },
+    { "<http://www.w3.org/2001/XMLSchema#integer>(007.9)", "7" },
+    { "<http://www.w3.org/2001/XMLSchema#integer>(1.5e0)", "1" },
+    { "<http://www.w3.org/2001/XMLSchema#integer>(-1.99e0)", "-1" },
+    { "<http://www.w3.org/2001/XMLSchema#integer>(-0.5e0)", "0" },
+    { "<http://www.w3.org/2001/XMLSchema#integer>(1e3)", "1000" },
+    { "<http://www.w3.org/2001/XMLSchema#integer>(1e11)", "100000000000" },
+    { "<http://www.w3.org/2001/XMLSchema#integer>(99999999999.5)",
+      "99999999999" },
+    { "<http://www.w3.org/2001/XMLSchema#integer>(<http://www.w3.org/2001/XMLSchema#double>('NaN'))",
+      NULL },
+    { "<http://www.w3.org/2001/XMLSchema#integer>(<http://www.w3.org/2001/XMLSchema#double>('INF'))",
+      NULL },
+    { "<http://www.w3.org/2001/XMLSchema#integer>('1.5')", NULL },
     /* end of tests */
     { NULL, NULL }
   };

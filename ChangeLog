@@ -1,5 +1,9 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* src/rasqal_literal.c (rasqal_literal_cast,
+	rasqal_literal_as_integer_string): Fixed casting a decimal, double or
+	float to xsd:integer to remove the fraction.  Fixes #154
+
 	* src/sparql_parser.y (DescribeQuery): Rejected DESCRIBE * in the
 	sparql11-update language like the other query forms.  Fixes #153
 
