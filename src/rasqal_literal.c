@@ -4439,18 +4439,16 @@ rasqal_literal_sequence_compare(int compare_flags,
       fputs("\n", RASQAL_DEBUG_FH);
     }
 #endif
+    if(!literal_a && !literal_b)
+      continue;
     if(!literal_a || !literal_b) {
-      if(!literal_a && !literal_b) {
-        result = 0;
-      } else {
-        result = literal_a ? 1 : -1;
+      result = literal_a ? 1 : -1;
 #ifdef RASQAL_DEBUG
-        if(rasqal_get_debug_level() >= 2) {
-          RASQAL_DEBUG2("Got one NULL literal comparison, returning %d\n",
-                        result);
-        }
-#endif
+      if(rasqal_get_debug_level() >= 2) {
+        RASQAL_DEBUG2("Got one NULL literal comparison, returning %d\n",
+                      result);
       }
+#endif
       break;
     }
     

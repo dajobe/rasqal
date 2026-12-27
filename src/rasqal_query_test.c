@@ -833,6 +833,73 @@ test_expression_values(rasqal_world* world)
 }
 
 
+/* Check the rows of query results and their order */
+static int
+test_result_rows(rasqal_world* world)
+{
+  static const struct {
+    const char* query;
+    /* values separated by commas with "-" if unbound; a space after a row */
+    const char* rows;
+  } tests[] = {
+    { "SELECT ?a ?b (COUNT(*) AS ?n) { VALUES (?a ?b) "
+      "{ (UNDEF 1) (UNDEF 2) (3 1) (UNDEF 1) } } GROUP BY ?a ?b",
+      "-,1,2 -,2,1 3,1,1 " },
+    { "SELECT (COUNT(DISTINCT *) AS ?n) { VALUES (?a ?b) "
+      "{ (UNDEF 1) (UNDEF 2) (UNDEF 1) } }",
+      "2 " },
+    /* end of row tests */
+    { NULL, NULL }
+  };
+  int failures = 0;
+  int i;
+
+  for(i = 0; tests[i].query; i++) {
+    char rows[200];
+    size_t len = 0;
+    rasqal_query* query = rasqal_new_query(world, "sparql11", NULL);
+    rasqal_query_results* results = NULL;
+
+    if(!query)
+      return failures + 1;
+    *rows = '\0';
+    if(!rasqal_query_prepare(query, (const unsigned char*)tests[i].query, NULL))
+      results = rasqal_query_execute(query);
+    while(results && !rasqal_query_results_finished(results)) {
+      int size = rasqal_query_results_get_bindings_count(results);
+      int j;
+
+      for(j = 0; j < size; j++) {
+        rasqal_literal* l = rasqal_query_results_get_binding_value(results, j);
+        const char* value = "-";
+        size_t value_len;
+
+        if(l)
+          value = (const char*)rasqal_literal_as_string(l);
+        value_len = strlen(value);
+        if(len + value_len + 2 > sizeof(rows))
+          break;
+        memcpy(rows + len, value, value_len);
+        len += value_len;
+        rows[len++] = (j + 1 < size) ? ',' : ' ';
+        rows[len] = '\0';
+      }
+      if(rasqal_query_results_next(results))
+        break;
+    }
+    if(!results || strcmp(rows, tests[i].rows)) {
+      fprintf(stderr, "%s\nexpected rows '%s' but got '%s'\n", tests[i].query,
+              tests[i].rows, results ? rows : "an error");
+      failures++;
+    }
+    if(results)
+      rasqal_free_query_results(results);
+    rasqal_free_query(query);
+  }
+  return failures;
+}
+
+
 static int
 test_rowsource_graph_origin(rasqal_world* world)
 {
@@ -4221,6 +4288,12 @@ main(int argc, char **argv) {
 
   if(test_expression_values(world)) {
     fprintf(stderr, "%s: Expression values test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_result_rows(world)) {
+    fprintf(stderr, "%s: Result rows test failed\n", program);
     rc = 1;
     goto tidy;
   }

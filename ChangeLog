@@ -1,5 +1,8 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* src/rasqal_literal.c (rasqal_literal_sequence_compare): Fixed
+	GROUP BY merging groups that differ after an unbound key.  Fixes #164
+
 	* src/rasqal_expr_evaluate.c (rasqal_expression_evaluate2,
 	rasqal_expression_evaluate_sameterm), src/rasqal_expr_strings.c
 	(rasqal_expression_evaluate_str_prefix_suffix): Made comparing an
