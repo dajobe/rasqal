@@ -1314,6 +1314,19 @@ test_result_rows(rasqal_world* world)
       "(4 '2020-01-01T03:00:00'^^<http://www.w3.org/2001/XMLSchema#dateTime>)"
       "} } ORDER BY ?a",
       "4 2 1 3 " },
+    /* later keys are used only if the values of the first are equal (#178) */
+    { "SELECT ?a ?i { VALUES (?a ?i) { ('x'^^<urn:d> 1) ('x'^^<urn:c> 3) "
+      "('x'^^<urn:d> 0) ('x'^^<urn:c> 2) } } ORDER BY ?a ?i",
+      "x,2 x,3 x,0 x,1 " },
+    { "SELECT ?a ?i { VALUES (?a ?i) { ('x'^^<urn:d> 1) ('x'^^<urn:c> 3) "
+      "('x'^^<urn:d> 0) ('x'^^<urn:c> 2) } } ORDER BY DESC(?a) ?i",
+      "x,0 x,1 x,2 x,3 " },
+    { "SELECT ?a ?i { VALUES (?a ?i) { (true 1) ('y'^^<urn:d> 2) ('x' 4) "
+      "('y'^^<urn:d> 1) ('x' 3) (true 0) } } ORDER BY ?a DESC(?i)",
+      "true,1 true,0 x,4 x,3 y,2 y,1 " },
+    { "SELECT ?a ?i { VALUES (?a ?i) { (0.1 4) (1e0 3) (1.0 2) (01 1) "
+      "(1e-1 0) (1 0) } } ORDER BY ?a ?i",
+      "1e-1,0 0.1,4 1,0 01,1 1.0,2 1e0,3 " },
     /* end of row tests */
     { NULL, NULL }
   };
