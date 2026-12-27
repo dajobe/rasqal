@@ -113,6 +113,10 @@
 <li><a href="https://github.com/dajobe/rasqal/issues/182">182</a>: rasqal_service_alloc_test fails in a sanitizer build without the static library</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/183">183</a>: xsd:date literals are not recognised, so comparing two dates is an error</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/184">184</a>: TO_UNIXTIME ignores the timezone, AVG of only errors is 0, and the Turtle results writer hides a failure</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/185">185</a>: SUM of integers can lose units and depend on row order after intermediate overflow</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/186">186</a>: ORDER BY, MIN and MAX treat distinct wide integers as equal</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/187">187</a>: FROM_UNIXTIME cannot read wide timestamps returned by TO_UNIXTIME</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/188">188</a>: REPLACE, STRLANG and STRDT accept numeric arguments in place of strings or an IRI</li>
 </ul>
 
 <h3>Changes that may affect existing queries and programs</h3>
@@ -171,6 +175,12 @@ them as terms.  Fixes <a href="https://github.com/dajobe/rasqal/issues/155">Issu
 <li><code>REGEX()</code> and <code>REPLACE()</code> with a pattern or flags
 that are not strings, such as an IRI or a number, are errors.
 Fixes <a href="https://github.com/dajobe/rasqal/issues/162">Issue #162</a></li>
+<li>The replacement in <code>REPLACE()</code> and the language name in
+<code>STRLANG()</code> must be strings without a language tag.
+<code>STRDT()</code> requires a datatype IRI.  For example, use
+<code>STRDT("a", &lt;urn:d&gt;)</code> instead of
+<code>STRDT("a", "urn:d")</code>.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/188">Issue #188</a></li>
 <li><code>MIN()</code>, <code>MAX()</code> and <code>GROUP_CONCAT()</code>
 leave the result unbound when any row in a group has an error
 or a missing value.  Fixes <a href="https://github.com/dajobe/rasqal/issues/174">Issue #174</a></li>
@@ -357,8 +367,18 @@ An integer sum that exceeds the range of an
 results when written as text.
 Fixes <a href="https://github.com/dajobe/rasqal/issues/174">Issue #174</a></p>
 
+<p>Integer sums now give the same result in any row order, even when
+an intermediate sum exceeds the range of a 64-bit integer.
+<code>ORDER BY</code>, <code>MIN()</code> and <code>MAX()</code>
+distinguish wide integers that round to the same floating point value.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/185">Issue #185</a> and <a href="https://github.com/dajobe/rasqal/issues/186">Issue #186</a></p>
+
 <p>Fixed expressions and functions:</p>
 <ul>
+<li><code>FROM_UNIXTIME()</code> accepts timestamps outside the range
+of a 32-bit integer on systems with a 64-bit <code>time_t</code>.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/187">Issue #187</a></li>
+<li>Fixed <code>NOW()</code> on Windows.</li>
 <li>Fixed comparisons of <code>xsd:date</code> values, casts between
 dates and dateTimes, and <code>TIMEZONE()</code> for offsets of ten
 hours or more.  <code>TO_UNIXTIME()</code> now uses the timezone and

@@ -1,5 +1,23 @@
 2026-12-27  Dave Beckett <dave@dajobe.org>
 
+	* src/rasqal_literal.c, src/rasqal_decimal.c, src/rasqal_internal.h,
+	src/rasqal_query_test.c: Kept integer sums exact when intermediate
+	results exceed the range of long long.  Distinguished adjacent
+	wide integers in ORDER BY, MIN() and MAX().  Fixes #185 and #186
+
+	* src/rasqal_datetime.c, src/rasqal_expr_datetimes.c,
+	src/rasqal_internal.h, src/rasqal_query_test.c: Checked Unix time
+	conversions against the range of time_t and preserved the valid
+	timestamp -1.  Fixes #187
+
+	* src/rasqal_expr_strings.c, src/rasqal_expr_evaluate.c,
+	src/rasqal_query_test.c: Checked the replacement in REPLACE() and
+	the second arguments of STRLANG() and STRDT().  Fixes #188
+
+	* src/gettimeofday.c, src/rasqal_datetime.c, src/sparql_lexer.l,
+	src/sparql_parser.y: Corrected NOW() on Windows and terminated
+	the test queries after text mode reads.  Fixes #77
+
 	* CMakeLists.txt, cmake/, src/CMakeLists.txt, utils/CMakeLists.txt,
 	tests/CMakeLists.txt, tests/algebra/CMakeLists.txt,
 	tests/engine/CMakeLists.txt, src/*config_cmake.h.in, Makefile.am,
