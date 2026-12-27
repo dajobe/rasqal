@@ -769,6 +769,108 @@ rasqal_xsd_get_integer_subtype_index(rasqal_world* world, raptor_uri* uri)
 }
 
 
+/* Inclusive ranges of the integer subtypes, NULL where there is no limit,
+ * in the order of the names in the sparql_xsd_names array */
+static const struct {
+  const char* min;
+  const char* max;
+} xsd_integer_subtype_ranges[XSD_INTEGER_DERIVED_COUNT] = {
+  { NULL, "0" }, /* nonPositiveInteger */
+  { NULL, "-1" }, /* negativeInteger */
+  { "-9223372036854775808", "9223372036854775807" }, /* long */
+  { "-2147483648", "2147483647" }, /* int */
+  { "-32768", "32767" }, /* short */
+  { "-128", "127" }, /* byte */
+  { "0", NULL }, /* nonNegativeInteger */
+  { "0", "18446744073709551615" }, /* unsignedLong */
+  { "1", NULL }, /* positiveInteger */
+  { "0", "4294967295" }, /* unsignedInt */
+  { "0", "65535" }, /* unsignedShort */
+  { "0", "255" } /* unsignedByte */
+};
+
+
+/*
+ * rasqal_xsd_integer_string_compare:
+ * @a: first integer
+ * @b: second integer
+ *
+ * INTERNAL - Compare the values of two valid XSD integer lexical forms
+ *
+ * This is not limited to the range of any C type.
+ *
+ * Return value: <0, 0 or >0
+ */
+static int
+rasqal_xsd_integer_string_compare(const char* a, const char* b)
+{
+  int a_is_negative = (*a == '-');
+  int b_is_negative = (*b == '-');
+  size_t a_len;
+  size_t b_len;
+  int rc;
+
+  if(*a == '-' || *a == '+')
+    a++;
+  while(*a == '0')
+    a++;
+  if(*b == '-' || *b == '+')
+    b++;
+  while(*b == '0')
+    b++;
+
+  /* No digits are left for zero, which has no sign */
+  if(!*a)
+    a_is_negative = 0;
+  if(!*b)
+    b_is_negative = 0;
+
+  if(a_is_negative != b_is_negative)
+    return a_is_negative ? -1 : 1;
+
+  a_len = strlen(a);
+  b_len = strlen(b);
+  if(a_len != b_len)
+    rc = (a_len < b_len) ? -1 : 1;
+  else
+    rc = strcmp(a, b);
+
+  return a_is_negative ? -rc : rc;
+}
+
+
+/*
+ * rasqal_xsd_integer_subtype_check:
+ * @world: rasqal world object
+ * @uri: datatype URI of a type derived from xsd:integer
+ * @string: string
+ *
+ * INTERNAL - Check a string is a lexical form in the range of an integer subtype
+ *
+ * Return value: non-0 if the string is valid
+ */
+int
+rasqal_xsd_integer_subtype_check(rasqal_world* world, raptor_uri* uri,
+                                 const unsigned char* string)
+{
+  const char* value = RASQAL_GOOD_CAST(const char*, string);
+  const char* min;
+  const char* max;
+  int idx;
+
+  idx = rasqal_xsd_get_integer_subtype_index(world, uri);
+  if(idx < 0 || !rasqal_xsd_check_integer_format(string, 0))
+    return 0;
+
+  idx -= RASQAL_GOOD_CAST(int, XSD_INTEGER_DERIVED_FIRST);
+  min = xsd_integer_subtype_ranges[idx].min;
+  max = xsd_integer_subtype_ranges[idx].max;
+
+  return (!min || rasqal_xsd_integer_string_compare(value, min) >= 0) &&
+         (!max || rasqal_xsd_integer_string_compare(value, max) <= 0);
+}
+
+
 /*
  * rasqal_xsd_decimal_subtype_promote_index:
  * @world: rasqal world object

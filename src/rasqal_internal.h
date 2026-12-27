@@ -1940,6 +1940,7 @@ void rasqal_xsd_finish(rasqal_world*);
 rasqal_literal_type rasqal_xsd_datatype_uri_to_type(rasqal_world*, raptor_uri* uri);
 raptor_uri* rasqal_xsd_datatype_type_to_uri(rasqal_world*, rasqal_literal_type type);
 int rasqal_xsd_datatype_check(rasqal_literal_type native_type, const unsigned char* string, int flags);
+int rasqal_xsd_integer_subtype_check(rasqal_world* world, raptor_uri* uri, const unsigned char* string);
 const char* rasqal_xsd_datatype_label(rasqal_literal_type native_type);
 int rasqal_xsd_is_datatype_uri(rasqal_world*, raptor_uri* uri);
 

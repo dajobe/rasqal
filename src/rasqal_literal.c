@@ -3424,6 +3424,65 @@ rasqal_literal_as_integer_string(rasqal_literal* l, size_t* len_p)
 }
 
 
+/*
+ * rasqal_double_as_decimal_string:
+ * @d: double
+ * @len_p: pointer to store length of string
+ *
+ * INTERNAL - Get the xsd:decimal lexical form of a double
+ *
+ * Uses the fewest digits, from 15, that give the same double, so that
+ * 0.1e0 is 0.1 and not the exact value of the nearest binary fraction.
+ *
+ * Return value: new string or NULL on failure or if there is no decimal
+ */
+static unsigned char*
+rasqal_double_as_decimal_string(double d, size_t* len_p)
+{
+  /* Enough for sign, digit, '.', 16 digits, 'e', sign, exponent and NUL */
+  char buffer[40];
+  unsigned char* string;
+  size_t len;
+  int precision;
+  int decimals;
+  int size;
+
+  if(isnan(d) || isinf(d))
+    return NULL;
+
+  /* adding 0.0 turns -0.0 into 0.0 */
+  d += 0.0;
+
+  for(precision = 14; ; precision++) {
+    raptor_snprintf(buffer, sizeof(buffer), "%.*e", precision, d);
+    if(precision == 16 || rasqal_double_is_zero(strtod(buffer, NULL) - d))
+      break;
+  }
+
+  decimals = precision - atoi(strchr(buffer, 'e') + 1);
+  if(decimals < 1)
+    decimals = 1;
+
+  size = raptor_snprintf(NULL, 0, "%.*f", decimals, d);
+  if(size < 0)
+    return NULL;
+  len = RASQAL_GOOD_CAST(size_t, size);
+  string = RASQAL_MALLOC(unsigned char*, len + 1);
+  if(!string)
+    return NULL;
+  raptor_snprintf(RASQAL_GOOD_CAST(char*, string), len + 1, "%.*f",
+                  decimals, d);
+
+  /* Remove trailing zeros but keep one digit after '.' */
+  while(string[len - 1] == '0' && string[len - 2] != '.')
+    len--;
+  string[len] = '\0';
+
+  *len_p = len;
+  return string;
+}
+
+
 /**
  * rasqal_literal_datatype:
  * @l: #rasqal_literal object
@@ -3470,10 +3529,12 @@ rasqal_literal_cast(rasqal_literal* l, raptor_uri* to_datatype, int flags,
 
   to_native_type = rasqal_xsd_datatype_uri_to_type(l->world, to_datatype);
 
-  /* Boolean casts must canonicalize even an existing "0" or "1" term. */
+  /* Boolean casts must canonicalize even an existing "0" or "1" term.
+   * An existing integer subtype literal may be out of range. */
   if(from_native_type == to_native_type &&
      l->datatype && raptor_uri_equals(l->datatype, to_datatype) &&
-     to_native_type != RASQAL_LITERAL_BOOLEAN) {
+     to_native_type != RASQAL_LITERAL_BOOLEAN &&
+     to_native_type != RASQAL_LITERAL_INTEGER_SUBTYPE) {
     return rasqal_new_literal_from_literal(l);
 
   } else {
@@ -3573,6 +3634,51 @@ rasqal_literal_cast(rasqal_literal* l, raptor_uri* to_datatype, int flags,
                 from_datatype ? RASQAL_GOOD_CAST(const char*, raptor_uri_as_string(from_datatype)) : "(NONE)",
                 raptor_uri_as_string(to_datatype));
   
+  /* Casting a number to a boolean is false for 0 and NaN */
+  if(to_native_type == RASQAL_LITERAL_BOOLEAN &&
+     (from_native_type == RASQAL_LITERAL_INTEGER ||
+      from_native_type == RASQAL_LITERAL_INTEGER_SUBTYPE ||
+      from_native_type == RASQAL_LITERAL_DECIMAL ||
+      from_native_type == RASQAL_LITERAL_DOUBLE ||
+      from_native_type == RASQAL_LITERAL_FLOAT)) {
+    result = rasqal_new_boolean_literal(l->world,
+                                        rasqal_literal_as_boolean(l, NULL));
+    if(!result && error_p)
+      *error_p = 1;
+    return result;
+  }
+
+  /* Casting a boolean to a number uses its value, not "true" or "false" */
+  if(from_native_type == RASQAL_LITERAL_BOOLEAN) {
+    const char* number = NULL;
+
+    if(to_native_type == RASQAL_LITERAL_INTEGER ||
+       to_native_type == RASQAL_LITERAL_INTEGER_SUBTYPE)
+      number = l->value.integer ? "1" : "0";
+    else if(to_native_type == RASQAL_LITERAL_DECIMAL)
+      number = l->value.integer ? "1.0" : "0.0";
+    else if(to_native_type == RASQAL_LITERAL_DOUBLE ||
+            to_native_type == RASQAL_LITERAL_FLOAT)
+      number = l->value.integer ? "1.0E0" : "0.0E0";
+
+    if(number) {
+      string = RASQAL_GOOD_CAST(const unsigned char*, number);
+      len = strlen(number);
+    }
+  }
+
+  if(to_native_type == RASQAL_LITERAL_DECIMAL &&
+     (from_native_type == RASQAL_LITERAL_DOUBLE ||
+      from_native_type == RASQAL_LITERAL_FLOAT)) {
+    new_string = rasqal_double_as_decimal_string(l->value.floating, &len);
+    if(!new_string) {
+      if(error_p)
+        *error_p = 1;
+      return NULL;
+    }
+    goto new_literal;
+  }
+
   /* Casting a number to an integer removes any fraction */
   if((to_native_type == RASQAL_LITERAL_INTEGER ||
       to_native_type == RASQAL_LITERAL_INTEGER_SUBTYPE) &&
@@ -3614,6 +3720,14 @@ rasqal_literal_cast(rasqal_literal* l, raptor_uri* to_datatype, int flags,
   memcpy(new_string, string, len + 1);
 
   new_literal:
+  if(to_native_type == RASQAL_LITERAL_INTEGER_SUBTYPE &&
+     !rasqal_xsd_integer_subtype_check(l->world, to_datatype, new_string)) {
+    RASQAL_FREE(char*, new_string);
+    if(error_p)
+      *error_p = 1;
+    return NULL;
+  }
+
   to_datatype = raptor_uri_copy(to_datatype);
   
   result = rasqal_new_string_literal(l->world, new_string, NULL,
