@@ -62,10 +62,13 @@ static unsigned int days_per_month(int month, int year);
 
 
 #define TM_YEAR_ORIGIN 1900
-#define TM_MONTH_ORIGIN 1
 #define SECONDS_PER_DAY (24 * 60 * 60)
-#define SECONDS_IN_LEAP_YEAR (366LL * SECONDS_PER_DAY)
-#define SECONDS_TO_UNIX_EPOCH (719162LL * SECONDS_PER_DAY)
+#define DAYS_PER_4_YEARS (4 * 365 + 1)
+#define DAYS_PER_100_YEARS (25 * DAYS_PER_4_YEARS - 1)
+#define DAYS_PER_400_YEARS (4 * DAYS_PER_100_YEARS + 1)
+/* Days from 0001-01-01 to 1970-01-01 */
+#define DAYS_TO_UNIX_EPOCH 719162LL
+#define SECONDS_TO_UNIX_EPOCH (DAYS_TO_UNIX_EPOCH * SECONDS_PER_DAY)
 
 #ifndef ISNUM
 #define ISNUM(c) ((c) >= '0' && (c) <= '9')
@@ -1270,6 +1273,101 @@ rasqal_xsd_date_check(const char* string)
 }
 
 
+/* Floor division, such as for counting cycles through signed years */
+static long long
+rasqal_xsd_floor_quotient(long long value, int cycle)
+{
+  if(value < 0)
+    value -= cycle - 1;
+  return value / cycle;
+}
+
+
+/*
+ * rasqal_xsd_datetime_set_from_seconds:
+ * @dt: datetime
+ * @secs: unix time in seconds
+ * @microseconds: microseconds
+ *
+ * INTERNAL - Set an XSD dateTime from unix seconds
+ *
+ * This takes a time_t since the seconds of a struct timeval are a 32 bit
+ * long on Windows. It does not use gmtime() since on Windows that rejects
+ * times before 1970 and after the year 3000.
+ *
+ * Return value: non-0 if the year is outside the range that can be parsed
+ */
+static int
+rasqal_xsd_datetime_set_from_seconds(rasqal_xsd_datetime *dt, time_t secs,
+                                     int microseconds)
+{
+  long long days = (long long)secs / SECONDS_PER_DAY;
+  int day_seconds = RASQAL_GOOD_CAST(int, (long long)secs % SECONDS_PER_DAY);
+  long long cycles;
+  long long year;
+  int day;
+  int count;
+  int month;
+
+  if(day_seconds < 0) {
+    day_seconds += SECONDS_PER_DAY;
+    days--;
+  }
+
+  /* Count days relative to 0001-01-01. Earlier dates skip the 366 days of
+   * year 0, which XSD 1.0 does not have. */
+  days += DAYS_TO_UNIX_EPOCH;
+  if(days < 0)
+    days -= 366;
+
+  cycles = rasqal_xsd_floor_quotient(days, DAYS_PER_400_YEARS);
+  day = RASQAL_GOOD_CAST(int, days - cycles * DAYS_PER_400_YEARS);
+  year = cycles * 400 + 1;
+
+  /* The last century of 400 years and the last year of 4 may have an extra
+   * leap day, which must not count as the start of another one. */
+  count = day / DAYS_PER_100_YEARS;
+  if(count > 3)
+    count = 3;
+  day -= count * DAYS_PER_100_YEARS;
+  year += count * 100;
+
+  count = day / DAYS_PER_4_YEARS;
+  day -= count * DAYS_PER_4_YEARS;
+  year += count * 4;
+
+  count = day / 365;
+  if(count > 3)
+    count = 3;
+  day -= count * 365;
+  year += count;
+
+  /* Use the same limits as rasqal_xsd_datetime_parse() */
+  if(year >= INT_MAX || year <= -(INT_MAX - TM_YEAR_ORIGIN))
+    return 1;
+
+  dt->year = RASQAL_GOOD_CAST(int, year);
+  for(month = 1; month < 12; month++) {
+    int month_days = RASQAL_GOOD_CAST(int, days_per_month(month, dt->year));
+    if(day < month_days)
+      break;
+    day -= month_days;
+  }
+
+  dt->month = RASQAL_GOOD_CAST(unsigned char, month);
+  dt->day = RASQAL_GOOD_CAST(unsigned char, day + 1);
+  dt->hour = RASQAL_GOOD_CAST(signed char, day_seconds / 3600);
+  dt->minute = RASQAL_GOOD_CAST(signed char, day_seconds / 60 % 60);
+  dt->second = RASQAL_GOOD_CAST(signed char, day_seconds % 60);
+  dt->microseconds = microseconds;
+  dt->timezone_minutes = 0; /* always Zulu time */
+  dt->have_tz = 'Z';
+  dt->time_on_timeline = secs;
+
+  return 0;
+}
+
+
 /**
  * rasqal_xsd_datetime_set_from_timeval:
  * @dt: datetime
@@ -1283,43 +1381,18 @@ int
 rasqal_xsd_datetime_set_from_timeval(rasqal_xsd_datetime *dt,
                                      struct timeval *tv)
 {
-  struct tm* my_time;
-#ifdef HAVE_GMTIME_R
-  struct tm time_buf;
-#endif
-  time_t sec;
+  time_t secs;
 
   if(!dt || !tv)
     return 1;
 
-  sec = (time_t)tv->tv_sec;
-  /* The C calendar includes a leap year 0, which XSD 1.0 skips. */
-  if((long long)sec < -SECONDS_TO_UNIX_EPOCH) {
-    if((long long)sec < LLONG_MIN + SECONDS_IN_LEAP_YEAR)
-      return 1;
-    sec -= SECONDS_IN_LEAP_YEAR;
-  }
-#ifdef HAVE_GMTIME_R
-  memset(&time_buf, '\0', sizeof(time_buf));
-  my_time = gmtime_r(&sec, &time_buf);
-#else
-  my_time = gmtime(&sec);
-#endif
-  if(!my_time)
+  /* tv_sec may be wider than time_t */
+  secs = (time_t)tv->tv_sec;
+  if((long long)secs != (long long)tv->tv_sec)
     return 1;
 
-  dt->year = my_time->tm_year + TM_YEAR_ORIGIN;
-  dt->month = RASQAL_GOOD_CAST(unsigned char, my_time->tm_mon + TM_MONTH_ORIGIN);
-  dt->day = RASQAL_GOOD_CAST(unsigned char, my_time->tm_mday);
-  dt->hour = RASQAL_GOOD_CAST(signed char, my_time->tm_hour);
-  dt->minute = RASQAL_GOOD_CAST(signed char, my_time->tm_min);
-  dt->second = RASQAL_GOOD_CAST(signed char, my_time->tm_sec);
-  dt->microseconds = RASQAL_GOOD_CAST(int, tv->tv_usec);
-  dt->timezone_minutes = 0; /* always Zulu time */
-  dt->have_tz = 'Z';
-  dt->time_on_timeline = (time_t)tv->tv_sec;
-
-  return 0;
+  return rasqal_xsd_datetime_set_from_seconds(dt, secs,
+                                              RASQAL_GOOD_CAST(int, tv->tv_usec));
 }
 
 
@@ -1336,56 +1409,41 @@ int
 rasqal_xsd_datetime_set_from_unixtime(rasqal_xsd_datetime* dt,
                                       time_t secs)
 {
-  struct timeval tv;
-
   if(!dt)
     return 1;
-  
-  tv.tv_sec = secs;
-  tv.tv_usec = 0;
 
-  return rasqal_xsd_datetime_set_from_timeval(dt, &tv);
+  return rasqal_xsd_datetime_set_from_seconds(dt, secs, 0);
 }
 
 
-/* Count a Gregorian leap-year cycle through a signed calendar year. */
-static long long
-rasqal_xsd_year_quotient(long long year, int cycle)
-{
-  if(year < 0)
-    year -= cycle - 1;
-  return year / cycle;
-}
-
-
-/**
- * rasqal_xsd_datetime_get_as_unixtime:
+/*
+ * rasqal_xsd_datetime_to_time_t:
  * @dt: datetime
- * 
- * Get a datetime as unix seconds
+ * @secs_p: pointer to store unix seconds
+ *
+ * INTERNAL - Convert a datetime to unix seconds
  *
  * A datetime with no timezone is taken to be in UTC.
  *
- * Returns: Unix seconds, 0 if @dt is NULL, or -1 if out of range for time_t
- **/
-time_t
-rasqal_xsd_datetime_get_as_unixtime(rasqal_xsd_datetime* dt)
+ * Unlike rasqal_xsd_datetime_get_as_unixtime() this can tell the valid time
+ * -1 from a failure.
+ *
+ * Return value: non-0 if the datetime is out of range for time_t
+ */
+int
+rasqal_xsd_datetime_to_time_t(const rasqal_xsd_datetime* dt, time_t* secs_p)
 {
   long long preceding_year;
   long long days;
   long long seconds;
-  time_t timestamp;
   int month;
-
-  if(!dt)
-    return 0;
 
   /* Count days relative to 0001-01-01. For BCE dates, remove the 366
    * days of year 0 from the Gregorian cycle used by the C calendar. */
   preceding_year = (long long)dt->year - 1;
-  days = preceding_year * 365 + rasqal_xsd_year_quotient(preceding_year, 4)
-         - rasqal_xsd_year_quotient(preceding_year, 100)
-         + rasqal_xsd_year_quotient(preceding_year, 400);
+  days = preceding_year * 365 + rasqal_xsd_floor_quotient(preceding_year, 4)
+         - rasqal_xsd_floor_quotient(preceding_year, 100)
+         + rasqal_xsd_floor_quotient(preceding_year, 400);
   if(dt->year < 0)
     days += 366;
   for(month = 1; month < dt->month; month++)
@@ -1397,10 +1455,32 @@ rasqal_xsd_datetime_get_as_unixtime(rasqal_xsd_datetime* dt)
   if(dt->timezone_minutes != RASQAL_XSD_DATETIME_NO_TZ)
     seconds -= dt->timezone_minutes * 60;
 
-  timestamp = (time_t)seconds;
-  if((long long)timestamp != seconds)
+  *secs_p = (time_t)seconds;
+  return (long long)*secs_p != seconds;
+}
+
+
+/**
+ * rasqal_xsd_datetime_get_as_unixtime:
+ * @dt: datetime
+ *
+ * Get a datetime as unix seconds
+ *
+ * A datetime with no timezone is taken to be in UTC.
+ *
+ * Returns: Unix seconds, 0 if @dt is NULL, or -1 if out of range for time_t
+ **/
+time_t
+rasqal_xsd_datetime_get_as_unixtime(rasqal_xsd_datetime* dt)
+{
+  time_t secs;
+
+  if(!dt)
+    return 0;
+
+  if(rasqal_xsd_datetime_to_time_t(dt, &secs))
     return (time_t)-1;
-  return timestamp;
+  return secs;
 }
 
 
@@ -1413,21 +1493,28 @@ rasqal_xsd_datetime_get_as_unixtime(rasqal_xsd_datetime* dt)
  * The returned timeval must be freed by the caller such as using
  * rasqal_free_memory().
  *
- * Returns: pointer to a new timeval structure or NULL on failure
+ * Returns: pointer to a new timeval structure or NULL on failure,
+ * including when the seconds do not fit in a time_t or struct timeval
  **/
 struct timeval*
 rasqal_xsd_datetime_get_as_timeval(rasqal_xsd_datetime *dt)
 {
   struct timeval *tv;
+  time_t secs;
   
-  if(!dt)
+  if(!dt || rasqal_xsd_datetime_to_time_t(dt, &secs))
     return NULL;
   
   tv = RASQAL_CALLOC(struct timeval*, 1, sizeof(*tv));
   if(!tv)
     return NULL;
   
-  tv->tv_sec = rasqal_xsd_datetime_get_as_unixtime(dt);
+  tv->tv_sec = secs;
+  /* tv_sec is a 32 bit long on Windows */
+  if((time_t)tv->tv_sec != secs) {
+    RASQAL_FREE(timeval, tv);
+    return NULL;
+  }
   tv->tv_usec = dt->microseconds;
   
   return tv;
@@ -2336,6 +2423,100 @@ main(int argc, char *argv[])
     
     MYASSERT((new_secs = rasqal_xsd_datetime_get_as_unixtime(&dt)));
     MYASSERT(new_secs == secs);
+  }
+
+  /* Convert across the calendar in both directions (issue 187) */
+  if(1) {
+    static const struct {
+      long long secs;
+      const char* string;
+    } unix_tests[] = {
+      { -1LL, "1969-12-31T23:59:59Z" },
+      { 2147483647LL, "2038-01-19T03:14:07Z" },
+      { -2147483647LL - 1, "1901-12-13T20:45:52Z" },
+      { 2147483648LL, "2038-01-19T03:14:08Z" },
+      { -2147483649LL, "1901-12-13T20:45:51Z" },
+      { 2208988800LL, "2040-01-01T00:00:00Z" },
+      { -2208988800LL, "1900-01-01T00:00:00Z" },
+      { 951782399LL, "2000-02-28T23:59:59Z" },
+      { 951782400LL, "2000-02-29T00:00:00Z" },
+      { 978307199LL, "2000-12-31T23:59:59Z" },
+      { 978307200LL, "2001-01-01T00:00:00Z" },
+      { 4107542399LL, "2100-02-28T23:59:59Z" },
+      { 4107542400LL, "2100-03-01T00:00:00Z" },
+      { 32535216000LL, "3001-01-01T00:00:00Z" },
+      { 253402300800LL, "10000-01-01T00:00:00Z" },
+      { -62135596800LL, "0001-01-01T00:00:00Z" },
+      { -62135596801LL, "-0001-12-31T23:59:59Z" },
+      { 0LL, NULL }
+    };
+    int i;
+
+    for(i = 0; unix_tests[i].string; i++) {
+      time_t secs = (time_t)unix_tests[i].secs;
+      time_t new_secs = 0;
+      int secs_fit = ((long long)secs == unix_tests[i].secs);
+      int tv_fits;
+      struct timeval* new_tv;
+      rasqal_xsd_datetime* new_dt;
+      char* string;
+
+      /* A valid -1 must differ from a time that is out of range */
+      new_dt = rasqal_new_xsd_datetime(world, unix_tests[i].string);
+      MYASSERT(new_dt);
+      MYASSERT(!rasqal_xsd_datetime_to_time_t(new_dt, &new_secs) == secs_fit);
+      MYASSERT(rasqal_xsd_datetime_get_as_unixtime(new_dt) ==
+               (secs_fit ? secs : (time_t)-1));
+
+      new_tv = rasqal_xsd_datetime_get_as_timeval(new_dt);
+      tv_fits = secs_fit && (sizeof(new_tv->tv_sec) >= sizeof(long long) ||
+                             (unix_tests[i].secs >= INT_MIN &&
+                              unix_tests[i].secs <= INT_MAX));
+      MYASSERT((new_tv != NULL) == tv_fits);
+      if(new_tv) {
+        MYASSERT((long long)new_tv->tv_sec == unix_tests[i].secs);
+        MYASSERT(!rasqal_xsd_datetime_set_from_timeval(&dt, new_tv));
+        MYASSERT(dt.time_on_timeline == secs);
+        RASQAL_FREE(timeval, new_tv);
+      }
+      rasqal_free_xsd_datetime(new_dt);
+
+      if(!secs_fit)
+        continue;
+
+      MYASSERT(new_secs == secs);
+      MYASSERT(!rasqal_xsd_datetime_set_from_unixtime(&dt, secs));
+      MYASSERT(dt.time_on_timeline == secs);
+      MYASSERT(rasqal_xsd_datetime_get_as_unixtime(&dt) == secs);
+      MYASSERT((string = rasqal_xsd_datetime_to_string(&dt)));
+      if(strcmp(string, unix_tests[i].string)) {
+        fprintf(stderr, "unixtime %lld gave %s, expected %s\n",
+                unix_tests[i].secs, string, unix_tests[i].string);
+        MYASSERT(0);
+      }
+      rasqal_free_memory(string);
+    }
+
+    /* The seconds of a timeval must fit in a time_t */
+    if(1) {
+      struct timeval wide_tv;
+
+      memset(&wide_tv, '\0', sizeof(wide_tv));
+      if(sizeof(wide_tv.tv_sec) > sizeof(time_t)) {
+        wide_tv.tv_sec = INT_MAX;
+        wide_tv.tv_sec++;
+        MYASSERT(rasqal_xsd_datetime_set_from_timeval(&dt, &wide_tv));
+        /* the low 32 bits of this are 0 */
+        wide_tv.tv_sec *= 2;
+        MYASSERT(rasqal_xsd_datetime_set_from_timeval(&dt, &wide_tv));
+      }
+    }
+
+    /* The year must fit in a datetime */
+    if(sizeof(time_t) >= sizeof(long long)) {
+      MYASSERT(rasqal_xsd_datetime_set_from_unixtime(&dt, (time_t)LLONG_MAX));
+      MYASSERT(rasqal_xsd_datetime_set_from_unixtime(&dt, (time_t)LLONG_MIN));
+    }
   }
 
   /* The current time must agree with the C library clock */

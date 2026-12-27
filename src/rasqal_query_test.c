@@ -1120,6 +1120,25 @@ test_expression_values(rasqal_world* world)
     { "TO_UNIXTIME(" XSD_TYPED("1970-01-01T00:00:01Z", "dateTime") ")", "1" },
     { "TO_UNIXTIME(" XSD_TYPED("1969-12-31T23:59:59Z", "dateTime") ")", "-1" },
     { "TO_UNIXTIME(FROM_UNIXTIME(0))", "0" },
+    { "STR(FROM_UNIXTIME(-1))", "1969-12-31T23:59:59Z" },
+    { "TO_UNIXTIME(FROM_UNIXTIME(-1))", "-1" },
+    { "TO_UNIXTIME(" XSD_TYPED("1970-01-01T00:59:59+01:00", "dateTime") ")",
+      "-1" },
+    /* FROM_UNIXTIME removes any fraction and rejects other values */
+    { "TO_UNIXTIME(FROM_UNIXTIME(1.9))", "1" },
+    { "TO_UNIXTIME(FROM_UNIXTIME(-1.9))", "-1" },
+    { "TO_UNIXTIME(FROM_UNIXTIME(-.5))", "0" },
+    { "TO_UNIXTIME(FROM_UNIXTIME(1.9e0))", "1" },
+    { "TO_UNIXTIME(FROM_UNIXTIME('12'))", "12" },
+    { "FROM_UNIXTIME('abc')", NULL },
+    { "FROM_UNIXTIME(" XSD_TYPED("NaN", "double") ")", NULL },
+    { "FROM_UNIXTIME(" XSD_TYPED("INF", "double") ")", NULL },
+    { "FROM_UNIXTIME(1e19)", NULL },
+    { "FROM_UNIXTIME(-1e19)", NULL },
+    { "FROM_UNIXTIME(9223372036854775807)", NULL },
+    { "FROM_UNIXTIME(9223372036854775808)", NULL },
+    { "FROM_UNIXTIME(-9223372036854775808)", NULL },
+    { "FROM_UNIXTIME(-9223372036854775809)", NULL },
     { "TO_UNIXTIME('1970-01-01T00:00:00Z')", NULL },
     /* Integer addition must preserve its datatype when crossing INT_MAX. */
     { "DATATYPE(2147483647 + 1)", "http://www.w3.org/2001/XMLSchema#integer" },
@@ -1390,6 +1409,33 @@ test_expression_values(rasqal_world* world)
     failures += test_expression_value(world,
       "TO_UNIXTIME(" XSD_TYPED("-0001-12-31T23:59:00Z", "dateTime") ")"
       " = -62135596860", "true");
+    /* FROM_UNIXTIME is not limited to the range of int (issue 187) */
+    failures += test_expression_value(world,
+      "STR(FROM_UNIXTIME(2208988800))", "2040-01-01T00:00:00Z");
+    failures += test_expression_value(world,
+      "STR(FROM_UNIXTIME(-2208988800))", "1900-01-01T00:00:00Z");
+    failures += test_expression_value(world,
+      "STR(FROM_UNIXTIME(TO_UNIXTIME("
+      XSD_TYPED("2040-01-01T00:00:00Z", "dateTime") ")))",
+      "2040-01-01T00:00:00Z");
+    failures += test_expression_value(world,
+      "STR(FROM_UNIXTIME(TO_UNIXTIME("
+      XSD_TYPED("1900-01-01T00:00:00Z", "dateTime") ")))",
+      "1900-01-01T00:00:00Z");
+    failures += test_expression_value(world,
+      "STR(FROM_UNIXTIME(2208988800.9))", "2040-01-01T00:00:00Z");
+    failures += test_expression_value(world,
+      "STR(FROM_UNIXTIME(2208988800e0))", "2040-01-01T00:00:00Z");
+    failures += test_expression_value(world,
+      "STR(FROM_UNIXTIME('2208988800'))", "2040-01-01T00:00:00Z");
+  } else if(sizeof(time_t) * CHAR_BIT == 32) {
+    failures += test_expression_value(world, "FROM_UNIXTIME(2208988800)", NULL);
+    failures += test_expression_value(world, "FROM_UNIXTIME(-2208988800)",
+                                      NULL);
+    failures += test_expression_value(world,
+      "TO_UNIXTIME(" XSD_TYPED("2040-01-01T00:00:00Z", "dateTime") ")", NULL);
+    failures += test_expression_value(world,
+      "TO_UNIXTIME(" XSD_TYPED("1900-01-01T00:00:00Z", "dateTime") ")", NULL);
   }
 
   failures += test_decimal_cast_locale(world);

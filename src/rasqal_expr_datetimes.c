@@ -36,6 +36,10 @@
 #include <stdlib.h>
 #endif
 #include <stdarg.h>
+#include <limits.h>
+#ifdef HAVE_ERRNO_H
+#include <errno.h>
+#endif
 
 #include "rasqal.h"
 #include "rasqal_internal.h"
@@ -106,7 +110,8 @@ rasqal_expression_evaluate_to_unixtime(rasqal_expression *e,
   if(l->type != RASQAL_LITERAL_DATETIME)
     goto failed;
 
-  unixtime = rasqal_xsd_datetime_get_as_unixtime(l->value.datetime);
+  if(rasqal_xsd_datetime_to_time_t(l->value.datetime, &unixtime))
+    goto failed;
   rasqal_free_literal(l);
 
   l = rasqal_new_integer_literal_from_long_long(world, unixtime);
@@ -122,6 +127,100 @@ rasqal_expression_evaluate_to_unixtime(rasqal_expression *e,
     rasqal_free_literal(l);
   return NULL;
 
+}
+
+
+/*
+ * rasqal_literal_as_unixtime:
+ * @l: literal
+ * @secs_p: pointer to store unix time
+ *
+ * INTERNAL - Get a literal as unix time seconds, removing any fraction
+ *
+ * This takes the same types as rasqal_literal_as_integer() but is limited
+ * by the range of time_t rather than of int.
+ *
+ * Return value: non-0 if the literal is not a number or is out of range
+ */
+static int
+rasqal_literal_as_unixtime(rasqal_literal* l, time_t* secs_p)
+{
+  const char* string;
+  char* end = NULL;
+  long long value;
+  double d;
+
+  l = rasqal_literal_value(l);
+  if(!l)
+    return 1;
+
+  switch(l->type) {
+    case RASQAL_LITERAL_INTEGER:
+    case RASQAL_LITERAL_INTEGER_SUBTYPE:
+    case RASQAL_LITERAL_BOOLEAN:
+      value = l->value.integer;
+      break;
+
+    case RASQAL_LITERAL_DECIMAL:
+      /* Integers wider than int are also stored as decimals. Use the
+       * lexical form since a decimal converts to a long, which is 32 bits
+       * on Windows. */
+      string = RASQAL_GOOD_CAST(const char*, l->string);
+      errno = 0;
+      value = strtoll(string, &end, 10);
+      if(errno == ERANGE)
+        return 1;
+      if(end == string) {
+        /* A decimal may have no digits before the point */
+        if(*string == '-' || *string == '+')
+          string++;
+        if(*string != '.')
+          return 1;
+      }
+      break;
+
+    case RASQAL_LITERAL_STRING:
+    case RASQAL_LITERAL_XSD_STRING:
+      string = RASQAL_GOOD_CAST(const char*, l->string);
+      errno = 0;
+      value = strtoll(string, &end, 10);
+      if(end != string && !*end) {
+        if(errno == ERANGE)
+          return 1;
+        break;
+      }
+
+      d = strtod(string, &end);
+      if(end == string || *end)
+        return 1;
+      goto from_double;
+
+    case RASQAL_LITERAL_DOUBLE:
+    case RASQAL_LITERAL_FLOAT:
+      d = l->value.floating;
+
+    from_double:
+      /* This is also false for NaN. LLONG_MAX is not exact as a double. */
+      if(!(d >= (double)LLONG_MIN && d < -(double)LLONG_MIN))
+        return 1;
+      value = (long long)d;
+      break;
+
+    case RASQAL_LITERAL_UNKNOWN:
+    case RASQAL_LITERAL_BLANK:
+    case RASQAL_LITERAL_URI:
+    case RASQAL_LITERAL_QNAME:
+    case RASQAL_LITERAL_PATTERN:
+    case RASQAL_LITERAL_VARIABLE:
+    case RASQAL_LITERAL_DATE:
+    case RASQAL_LITERAL_DATETIME:
+    case RASQAL_LITERAL_UDT:
+    default:
+      return 1;
+  }
+
+  *secs_p = (time_t)value;
+  return (long long)*secs_p != value;
 }
 
 
@@ -141,17 +240,16 @@ rasqal_expression_evaluate_from_unixtime(rasqal_expression *e,
 {
   rasqal_world* world = eval_context->world;
   rasqal_literal* l;
-  int unixtime = 0;
+  time_t unixtime = 0;
   rasqal_xsd_datetime* dt;
   
   l = rasqal_expression_evaluate2(e->arg1, eval_context, error_p);
   if((error_p && *error_p) || !l)
     goto failed;
 
-  unixtime = rasqal_literal_as_integer(l, error_p);
-  rasqal_free_literal(l); l = NULL;
-  if(error_p && *error_p)
+  if(rasqal_literal_as_unixtime(l, &unixtime))
     goto failed;
+  rasqal_free_literal(l); l = NULL;
 
   dt = rasqal_new_xsd_datetime_from_unixtime(world, unixtime);
   if(!dt)
