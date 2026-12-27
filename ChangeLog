@@ -1,5 +1,8 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* src/sparql_parser.y (DescribeQuery): Rejected DESCRIBE * in the
+	sparql11-update language like the other query forms.  Fixes #153
+
 	* src/rasqal_literal.c (rasqal_literal_array_compare,
 	rasqal_literal_array_compare_by_order): Fixed ORDER BY ignoring the
 	keys after an unbound one.  Fixes #166

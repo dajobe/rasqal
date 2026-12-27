@@ -2178,6 +2178,8 @@ test_query_language_check(rasqal_world* world)
       NOT_UPDATE },
     { "sparql11-update", "DESCRIBE ?s " FROM_G "{ ?s ?p ?o } LIMIT 1",
       NOT_UPDATE },
+    { "sparql11-update", "DESCRIBE * " FROM_G "{ ?s ?p ?o } LIMIT 1",
+      NOT_UPDATE },
     { "sparql11-update", "ASK " FROM_G "{ ?s ?p ?o }", NOT_UPDATE },
     { NULL, "SELECT * { ?s ?p ?o FILTER(FROM_UNIXTIME(?o + 1)) }",
       "FROM_UNIXTIME()" },

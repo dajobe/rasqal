@@ -1668,7 +1668,22 @@ DescribeQuery: DESCRIBE VarOrIRIrefList
 | DESCRIBE '*'
         DatasetClauseListOpt WhereClauseOpt SolutionModifier
 {
+  rasqal_sparql_query_language* sparql;
+
+  sparql = (rasqal_sparql_query_language*)(rq->context);
+
   $$ = NULL;
+  if(!sparql->sparql_scda) {
+    sparql_syntax_error(rq,
+                        "DESCRIBE can only be used with a SPARQL query");
+    if($3)
+      raptor_free_sequence($3);
+    if($4)
+      rasqal_free_graph_pattern($4);
+    if($5)
+      rasqal_free_solution_modifier($5);
+    YYERROR;
+  }
 
   if($3)
     rasqal_query_add_data_graphs(rq, $3);
