@@ -2337,6 +2337,22 @@ main(int argc, char *argv[])
     MYASSERT((new_secs = rasqal_xsd_datetime_get_as_unixtime(&dt)));
     MYASSERT(new_secs == secs);
   }
+
+  /* The current time must agree with the C library clock */
+  if(1) {
+    struct timeval* now_tv;
+    time_t before;
+    time_t after;
+
+    before = time(NULL);
+    MYASSERT((now_tv = rasqal_world_get_now_timeval(world)));
+    after = time(NULL);
+
+    /* time() may use a coarser clock so allow a second either side */
+    MYASSERT((time_t)now_tv->tv_sec >= before - 1);
+    MYASSERT((time_t)now_tv->tv_sec <= after + 1);
+    MYASSERT(now_tv->tv_usec >= 0 && now_tv->tv_usec < 1000000);
+  }
   
   rasqal_free_world(world);
 

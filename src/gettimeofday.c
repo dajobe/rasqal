@@ -37,11 +37,11 @@ rasqal_gettimeofday(struct timeval *tv, struct timezone *tz)
     tmpres <<= 32;
     tmpres |= ft.dwLowDateTime;
  
-    /* convert file time epoch to unix epoch */
-    tmpres -= DELTA_EPOCH_IN_MICROSECS; 
-
     /* convert from 100ns units (0.1 microseconds) into microseconds */
     tmpres /= 10;
+
+    /* convert file time epoch to unix epoch, now both are microseconds */
+    tmpres -= DELTA_EPOCH_IN_MICROSECS;
 
     tv->tv_sec = (long)(tmpres / 1000000UL);
     tv->tv_usec = (long)(tmpres % 1000000UL);
