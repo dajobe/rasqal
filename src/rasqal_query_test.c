@@ -831,6 +831,20 @@ test_expression_values(rasqal_world* world)
     { "IF(-0e0, 'yes', 'no')", "no" },
     { "IF(<http://www.w3.org/2001/XMLSchema#double>('NaN'), 'yes', 'no')",
       "no" },
+    { "SUBSTR('12345', 1.5, 2.6)", "234" },
+    { "SUBSTR('12345', 0.5, 1)", "1" },
+    { "SUBSTR('12345', 1.4)", "12345" },
+    { "SUBSTR('12345', 2, 2147483648)", "2345" },
+    { "SUBSTR('12345', 1, 1e300)", "12345" },
+    { "SUBSTR('12345', 99999999999)", "" },
+    { "SUBSTR('12345', -99999999999)", "12345" },
+    { "SUBSTR('12345', -42, <http://www.w3.org/2001/XMLSchema#double>('INF'))",
+      "12345" },
+    { "SUBSTR('12345', <http://www.w3.org/2001/XMLSchema#double>('NaN'))",
+      "" },
+    { "SUBSTR('12345', 1, <http://www.w3.org/2001/XMLSchema#double>('NaN'))",
+      "" },
+    { "SUBSTR('12345', 'x')", NULL },
     /* end of tests */
     { NULL, NULL }
   };

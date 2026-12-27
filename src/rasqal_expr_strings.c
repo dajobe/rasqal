@@ -36,6 +36,8 @@
 #include <stdlib.h>
 #endif
 #include <stdarg.h>
+#include <limits.h>
+#include <math.h>
 
 #include "rasqal.h"
 #include "rasqal_internal.h"
@@ -105,6 +107,10 @@ rasqal_expression_evaluate_strlen(rasqal_expression *e,
  *
  * INTERNAL - Evaluate RASQAL_EXPR_SUBSTR(expr) expression.
  *
+ * As in XPath fn:substring(), the start and length are rounded and the
+ * result has the characters at the positions >= start and < start + length
+ * where the first is at 1.
+ *
  * Return value: A #rasqal_literal integer value or NULL on failure.
  */
 rasqal_literal*
@@ -121,9 +127,8 @@ rasqal_expression_evaluate_substr(rasqal_expression *e,
   char* new_lang = NULL;
   raptor_uri* dt_uri = NULL;
   size_t len = 0;
-  int startingLoc = 0;
-  int length = -1;
-  int is_empty = 0;
+  double start;
+  double end = HUGE_VAL;
 
   /* haystack string */
   l1 = rasqal_expression_evaluate2(e->arg1, eval_context, error_p);
@@ -134,48 +139,42 @@ rasqal_expression_evaluate_substr(rasqal_expression *e,
   if(error_p && *error_p)
     goto failed;
 
-  /* integer startingLoc */
+  /* start position */
   l2 = rasqal_expression_evaluate2(e->arg2, eval_context, error_p);
   if((error_p && *error_p) || !l2)
     goto failed;
-  
-  startingLoc = rasqal_literal_as_integer(l2, error_p);
+
+  start = floor(rasqal_literal_as_double(l2, error_p) + 0.5);
   if(error_p && *error_p)
     goto failed;
 
-  /* optional integer length */
+  /* optional length */
   if(e->arg3) {
     l3 = rasqal_expression_evaluate2(e->arg3, eval_context, error_p);
-    if(!l3)
+    if((error_p && *error_p) || !l3)
       goto failed;
 
-    length = rasqal_literal_as_integer(l3, error_p);
+    end = start + floor(rasqal_literal_as_double(l3, error_p) + 0.5);
     if(error_p && *error_p)
       goto failed;
-
-    if(length <= 0)
-      is_empty = 1;
-    else if(startingLoc < 1) {
-      /* positions before the first character count towards the length */
-      if(startingLoc <= 1 - length)
-        is_empty = 1;
-      else
-        length += startingLoc - 1;
-    }
   }
-  if(startingLoc < 1)
-    startingLoc = 1;
+
+  if(start < 1.0)
+    start = 1.0;
 
   new_s = RASQAL_MALLOC(unsigned char*, len + 1);
   if(!new_s)
     goto failed;
 
-  /* The result is empty if there are no characters at those positions */
+  /* The result is empty if there are no characters at those positions. The
+   * comparisons are false if a position is NaN. */
   *new_s = '\0';
-  if(!is_empty)
-    /* adjust starting index to xsd fn:substring initial offset 1 */
+  if(start < end && start <= INT_MAX) {
+    int length = (end - start < INT_MAX) ? (int)(end - start) : -1;
+
     raptor_unicode_utf8_substr(new_s, /* dest_length_p */ NULL,
-                               s, len, startingLoc - 1, length);
+                               s, len, (int)start - 1, length);
+  }
 
   if(l1->language) {
     len = strlen(RASQAL_GOOD_CAST(const char*, l1->language));
