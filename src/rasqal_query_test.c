@@ -1304,6 +1304,117 @@ test_expression_values(rasqal_world* world)
 }
 
 
+static int
+test_concat_typed_node_error(rasqal_world* world)
+{
+  static const unsigned char text[] = "SELECT ?x {} ORDER BY CONCAT(?x, 'a')";
+  rasqal_query* query = rasqal_new_query(world, "sparql11", NULL);
+  rasqal_literal* integer = NULL;
+  rasqal_literal* node = NULL;
+  rasqal_literal* result;
+  rasqal_expression* concat;
+  int error = 0;
+  int rc = 1;
+
+  if(!query)
+    return 1;
+  if(rasqal_query_prepare(query, text, NULL))
+    goto tidy;
+  concat = rasqal_query_get_order_condition(query, 0);
+  if(!concat)
+    goto tidy;
+  result = rasqal_expression_evaluate2(concat, query->eval_context, &error);
+  if(result || error) {
+    rasqal_free_literal(result);
+    goto tidy;
+  }
+  integer = rasqal_new_integer_literal(world, RASQAL_LITERAL_INTEGER, 42);
+  if(!integer)
+    goto tidy;
+  node = rasqal_literal_as_node(integer);
+  if(!node || node->type != RASQAL_LITERAL_STRING)
+    goto tidy;
+  if(rasqal_query_set_variable2(query, RASQAL_VARIABLE_TYPE_NORMAL,
+                                (const unsigned char*)"x", node))
+    goto tidy;
+  node = NULL;
+
+  result = rasqal_expression_evaluate2(concat, query->eval_context, &error);
+  rc = result != NULL || !error;
+  rasqal_free_literal(result);
+
+  tidy:
+  rasqal_free_literal(node);
+  rasqal_free_literal(integer);
+  rasqal_free_query(query);
+  return rc;
+}
+
+
+static int
+test_order_by_typed_node(rasqal_world* world)
+{
+  static const unsigned char text[] = "SELECT ?i { VALUES ?i { 1 2 } } "
+    "ORDER BY IF(?i = 1, ?x, " XSD_TYPED("2020-01-01T00:00:00Z", "dateTime") ")";
+  rasqal_query* query = rasqal_new_query(world, "sparql11", NULL);
+  rasqal_query_results* results = NULL;
+  rasqal_literal* datetime = NULL;
+  rasqal_literal* node = NULL;
+  rasqal_literal* binding = NULL;
+  int i;
+  int rc = 1;
+
+  if(!query)
+    return 1;
+  if(rasqal_query_prepare(query, text, NULL))
+    goto tidy;
+  datetime = rasqal_new_typed_literal(world, RASQAL_LITERAL_DATETIME,
+                       (const unsigned char*)"2020-01-02T00:00:00Z");
+  if(!datetime)
+    goto tidy;
+  node = rasqal_literal_as_node(datetime);
+  if(!node || node->type != RASQAL_LITERAL_STRING)
+    goto tidy;
+  binding = rasqal_new_literal_from_literal(node);
+  if(rasqal_query_set_variable2(query, RASQAL_VARIABLE_TYPE_NORMAL,
+                                (const unsigned char*)"x", binding))
+    goto tidy;
+  binding = NULL;
+  results = rasqal_query_execute(query);
+  if(!results)
+    goto tidy;
+
+  for(i = 2; i > 0; i--) {
+    rasqal_literal* value;
+    int error = 0;
+
+    if(rasqal_query_results_finished(results))
+      goto tidy;
+    value = rasqal_query_results_get_binding_value(results, 0);
+    if(!value || rasqal_literal_as_integer(value, &error) != i || error) {
+      fprintf(stderr, "Expected ORDER BY row %d, got ", i);
+      rasqal_literal_print(value, stderr);
+      fputc('\n', stderr);
+      goto tidy;
+    }
+    rasqal_query_results_next(results);
+  }
+
+  rc = !rasqal_query_results_finished(results) ||
+       node->type != RASQAL_LITERAL_STRING ||
+       strcmp((const char*)node->string, "2020-01-02T00:00:00Z");
+
+  tidy:
+  if(results)
+    rasqal_free_query_results(results);
+  rasqal_free_literal(binding);
+  rasqal_free_literal(node);
+  rasqal_free_literal(datetime);
+  rasqal_free_query(query);
+  return rc;
+}
+
+
 /* Check the rows of query results and their order */
 static int
 test_result_rows(rasqal_world* world)
@@ -1506,11 +1617,29 @@ test_result_rows(rasqal_world* world)
       "double> 3 -2e0 'INF'^^<http://www.w3.org/2001/XMLSchema#float> 2 } } "
       "ORDER BY ?a",
       "-2e0 1 2 3 INF NaN " },
+    { "SELECT ?i { VALUES (?i ?x) "
+      "{ (3 1e0) (2 1.0000000000000002) (1 1.0000000000000004e0) } } "
+      "ORDER BY ?x ?i",
+      "3 2 1 " },
 #if defined(RASQAL_DECIMAL_MPFR) || defined(RASQAL_DECIMAL_GMP)
     /* two decimals that differ may be the same double */
     { "SELECT ?a { VALUES ?a { 1.00000000000000000002 1e0 "
       "1.00000000000000000001 } } ORDER BY ?a",
       "1e0 1.00000000000000000001 1.00000000000000000002 " },
+    /* These finite decimals are outside the double range. */
+#define ZEROES_10 "0000000000"
+#define ZEROES_100 ZEROES_10 ZEROES_10 ZEROES_10 ZEROES_10 ZEROES_10 \
+  ZEROES_10 ZEROES_10 ZEROES_10 ZEROES_10 ZEROES_10
+#define HUGE_DECIMAL(digit) digit ZEROES_100 ZEROES_100 ZEROES_100 ZEROES_10 ".0"
+    { "SELECT ?i { VALUES (?i ?x) { "
+      "(3 " HUGE_DECIMAL("1") ") (2 " XSD_TYPED("INF", "double") ") "
+      "(1 " HUGE_DECIMAL("2") ") (4 " XSD_TYPED("-INF", "float") ") "
+      "(5 " HUGE_DECIMAL("-1") ") (6 " HUGE_DECIMAL("-2") ") "
+      "(7 " XSD_TYPED("NaN", "double") ") } } ORDER BY ?x ?i",
+      "4 6 5 3 1 2 7 " },
+#undef HUGE_DECIMAL
+#undef ZEROES_100
+#undef ZEROES_10
 #endif
     /* one dateTime has no timezone so < cannot compare them */
     { "SELECT ?i { VALUES (?i ?a) { "
@@ -5182,6 +5311,18 @@ main(int argc, char **argv) {
 
   if(test_result_rows(world)) {
     fprintf(stderr, "%s: Result rows test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_order_by_typed_node(world)) {
+    fprintf(stderr, "%s: ORDER BY typed node test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_concat_typed_node_error(world)) {
+    fprintf(stderr, "%s: CONCAT typed node error test failed\n", program);
     rc = 1;
     goto tidy;
   }

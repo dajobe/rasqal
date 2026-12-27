@@ -112,29 +112,35 @@ rasqal_sort_rowsource_process(rasqal_rowsource* rowsource,
   con->seq = raptor_new_sequence(rasqal_row_free_handler,
                                  rasqal_row_print_handler);
   if(!con->seq)
-    return 1;
+    goto failed;
   
   while(1) {
     rasqal_row* row;
+    int rc;
 
     row = rasqal_rowsource_read_row(con->rowsource);
     if(!row)
       break;
 
-    if(rasqal_row_set_order_size(row, con->order_size)) {
+    if(rasqal_row_set_order_size(row, con->order_size) ||
+       rasqal_engine_rowsort_calculate_order_values(rowsource, con->order_seq, row)) {
       rasqal_free_row(row);
-      return 1;
+      goto failed;
     }
-
-    rasqal_engine_rowsort_calculate_order_values(rowsource, con->order_seq, row);
 
     row->offset = offset;
 
-    /* after this, row is owned by map */
-    if(!rasqal_engine_rowsort_map_add_row(con->map, row))
+    /* Insertion consumes the row, including on failure. */
+    rc = rasqal_engine_rowsort_map_add_row(con->map, row);
+    if(rc < 0)
+      goto failed;
+    if(!rc)
       offset++;
   }
-  
+
+  if(con->rowsource->failed || (rowsource->query && rowsource->query->failed))
+    goto failed;
+
 #ifdef RASQAL_DEBUG
   if(rasqal_get_debug_level() >= 2) {
     fputs("resulting ", RASQAL_DEBUG_FH);
@@ -144,10 +150,15 @@ rasqal_sort_rowsource_process(rasqal_rowsource* rowsource,
 #endif
   
   /* do sort/distinct: walk map in order, adding rows to sequence */
-  rasqal_engine_rowsort_map_to_sequence(con->map, con->seq);
+  if(rasqal_engine_rowsort_map_to_sequence(con->map, con->seq))
+    goto failed;
   rasqal_free_map(con->map); con->map = NULL;
 
   return 0;
+
+  failed:
+  rowsource->failed = 1;
+  return 1;
 }
 
 

@@ -4868,87 +4868,124 @@ rasqal_literal_order_rank(rasqal_literal* l)
 }
 
 
-/*
- * rasqal_new_decimal_from_double_digits:
- * @world: world
- * @d: finite double
- *
- * INTERNAL - Make a decimal from the fewest digits that identify a double
- *
- * Return value: new decimal or NULL on failure
- */
-static rasqal_xsd_decimal*
-rasqal_new_decimal_from_double_digits(rasqal_world* world, double d)
+#if defined(RASQAL_DECIMAL_MPFR) || defined(RASQAL_DECIMAL_GMP)
+static rasqal_numeric_order_class
+rasqal_literal_numeric_order_class(rasqal_literal* l)
 {
-  rasqal_xsd_decimal* dec;
-  char buffer[32];
-  int digits;
+  double value;
 
-  for(digits = DBL_DIG; digits <= DBL_DIG + 2; digits++) {
-    double difference;
+  if(l->type == RASQAL_LITERAL_DECIMAL)
+    return rasqal_xsd_decimal_order_class(l->value.decimal);
 
-    raptor_snprintf(buffer, sizeof(buffer), "%.*g", digits, d);
-    difference = strtod(buffer, NULL) - d;
-    if(!(difference < 0.0 || difference > 0.0))
-      break;
+  value = l->value.floating;
+  if(isnan(value))
+    return RASQAL_NUMERIC_NAN;
+  return value < 0.0 ? RASQAL_NUMERIC_NEGATIVE_INFINITY :
+                       RASQAL_NUMERIC_POSITIVE_INFINITY;
+}
+#endif
+
+
+/*
+ * rasqal_literal_prepare_order_key:
+ * @literal: value (or NULL for unbound)
+ * @key_p: location to store the new key
+ *
+ * INTERNAL - Prepare an ORDER BY key before the row enters the sort.
+ *
+ * Prepared keys are owned by the caller. Typed RDF strings are promoted in a
+ * private copy. With MPFR or GMP, all finite numeric keys use decimal storage
+ * to keep the same ordering for every pair, including mixed numeric types.
+ *
+ * Return value: non-0 on failure
+ */
+int
+rasqal_literal_prepare_order_key(rasqal_literal* literal, rasqal_literal** key_p)
+{
+  rasqal_literal* key;
+
+  *key_p = NULL;
+  literal = rasqal_literal_value(literal);
+  if(!literal)
+    return 0;
+
+  if(!literal->string && literal->type != RASQAL_LITERAL_URI)
+    return 1;
+
+  if(literal->type == RASQAL_LITERAL_STRING && literal->datatype) {
+    rasqal_literal_type type;
+    unsigned char* string;
+
+    string = RASQAL_MALLOC(unsigned char*, literal->string_len + 1);
+    if(!string)
+      return 1;
+    memcpy(string, literal->string, literal->string_len + 1);
+    key = rasqal_new_string_literal_common(literal->world, string, NULL,
+                                           raptor_uri_copy(literal->datatype),
+                                           NULL, 0);
+    if(!key)
+      return 1;
+
+    type = rasqal_xsd_datatype_uri_to_type(literal->world, literal->datatype);
+    if(type == RASQAL_LITERAL_UNKNOWN)
+      type = RASQAL_LITERAL_UDT;
+    if(rasqal_literal_set_typed_value(key, type, NULL, 0)) {
+      rasqal_free_literal(key);
+      return 1;
+    }
+  } else
+    key = rasqal_new_literal_from_literal(literal);
+
+  if((key->type == RASQAL_LITERAL_DATETIME && !key->value.datetime) ||
+     (key->type == RASQAL_LITERAL_DATE && !key->value.date) ||
+     (key->type == RASQAL_LITERAL_DECIMAL && !key->value.decimal)) {
+    rasqal_free_literal(key);
+    return 1;
   }
 
-  dec = rasqal_new_xsd_decimal(world);
-  if(dec && rasqal_xsd_decimal_set_string(dec, buffer)) {
-    rasqal_free_xsd_decimal(dec);
-    dec = NULL;
+#if defined(RASQAL_DECIMAL_MPFR) || defined(RASQAL_DECIMAL_GMP)
+  if(rasqal_literal_order_rank(key) == 3 && key->type != RASQAL_LITERAL_DECIMAL) {
+    double d = rasqal_literal_as_double(key, NULL);
+    if(!isinf(d) && !isnan(d)) {
+      size_t length;
+      unsigned char* string = rasqal_double_as_decimal_string(d, &length);
+      rasqal_literal* decimal_key = string ?
+        rasqal_new_decimal_literal(key->world, string) : NULL;
+      RASQAL_FREE(unsigned char*, string);
+      rasqal_free_literal(key);
+      if(!decimal_key)
+        return 1;
+      key = decimal_key;
+    }
   }
+#endif
 
-  return dec;
+  *key_p = key;
+  return 0;
 }
 
 
 /*
- * rasqal_literal_order_compare_numerics:
- * @l1: first numeric literal
- * @l2: second numeric literal
- *
- * INTERNAL - Compare two numeric literals by value for ORDER BY
- *
- * NaN is after all other numbers.  A decimal is compared to another type as
- * a decimal, since decimals that differ may be the same double and then the
- * order of three values would not be consistent.
- *
- * Return value: <0, 0 or >0 comparison
+ * Compare prepared numeric keys. NaN sorts after every other number.
  */
 static int
 rasqal_literal_order_compare_numerics(rasqal_literal* l1, rasqal_literal* l2)
 {
-  int is_decimal1 = (l1->type == RASQAL_LITERAL_DECIMAL);
-  int is_decimal2 = (l2->type == RASQAL_LITERAL_DECIMAL);
+#if defined(RASQAL_DECIMAL_MPFR) || defined(RASQAL_DECIMAL_GMP)
+  rasqal_numeric_order_class class1 = rasqal_literal_numeric_order_class(l1);
+  rasqal_numeric_order_class class2 = rasqal_literal_numeric_order_class(l2);
+
+  if(class1 != RASQAL_NUMERIC_FINITE || class2 != RASQAL_NUMERIC_FINITE)
+    return (class1 > class2) - (class1 < class2);
+  return rasqal_xsd_decimal_compare(l1->value.decimal, l2->value.decimal);
+#else
   double d1 = rasqal_literal_as_double(l1, NULL);
   double d2 = rasqal_literal_as_double(l2, NULL);
-  int result;
 
   if(isnan(d1) || isnan(d2))
     return (isnan(d1) ? 1 : 0) - (isnan(d2) ? 1 : 0);
-
-  result = (d1 > d2) - (d1 < d2);
-
-  if((is_decimal1 || is_decimal2) &&
-     (is_decimal1 || !isinf(d1)) && (is_decimal2 || !isinf(d2))) {
-    rasqal_xsd_decimal* dec1 = NULL;
-    rasqal_xsd_decimal* dec2 = NULL;
-
-    dec1 = is_decimal1 ? l1->value.decimal :
-           rasqal_new_decimal_from_double_digits(l1->world, d1);
-    dec2 = is_decimal2 ? l2->value.decimal :
-           rasqal_new_decimal_from_double_digits(l2->world, d2);
-    if(dec1 && dec2)
-      result = rasqal_xsd_decimal_compare(dec1, dec2);
-
-    if(!is_decimal1 && dec1)
-      rasqal_free_xsd_decimal(dec1);
-    if(!is_decimal2 && dec2)
-      rasqal_free_xsd_decimal(dec2);
-  }
-
-  return result;
+  return (d1 > d2) - (d1 < d2);
+#endif
 }
 
 
@@ -4984,8 +5021,8 @@ rasqal_literal_order_compare_times(time_t secs1, int microseconds1, int tz1,
 
 /*
  * rasqal_literal_order_compare:
- * @l1: first literal (or NULL)
- * @l2: second literal (or NULL)
+ * @l1: first prepared sort key (or NULL)
+ * @l2: second prepared sort key (or NULL)
  * @flags: #RASQAL_COMPARE_NOCASE to ignore the case of strings or 0
  *
  * INTERNAL - Compare two literals for ORDER BY
@@ -5005,14 +5042,8 @@ rasqal_literal_order_compare(rasqal_literal* l1, rasqal_literal* l2,
   int rank;
   int rank2;
 
-  l1 = rasqal_literal_value(l1);
-  l2 = rasqal_literal_value(l2);
   if(!l1 || !l2)
     return (l1 ? 1 : 0) - (l2 ? 1 : 0);
-
-  /* Literals read from query results may not have native values yet */
-  rasqal_literal_string_to_native(l1, 0);
-  rasqal_literal_string_to_native(l2, 0);
 
   rank = rasqal_literal_order_rank(l1);
   rank2 = rasqal_literal_order_rank(l2);
@@ -5064,7 +5095,7 @@ rasqal_literal_order_compare(rasqal_literal* l1, rasqal_literal* l2,
  * @size: size of arrays
  * @compare_flags: comparison flags for rasqal_literal_order_compare()
  *
- * INTERNAL - compare two arrays of literals evaluated in an optional array of expressions
+ * INTERNAL - compare two arrays of prepared sort keys in expression order
  *
  * Return value: <0, 0 or >0 comparison
  */
@@ -5110,42 +5141,6 @@ rasqal_literal_array_compare(rasqal_literal** values_a,
     }
 #endif
     break;
-  }
-
-  return result;
-}
-
-
-/*
- * rasqal_literal_array_compare_by_order:
- * @values_a: first array of literals
- * @values_b: second array of literals
- * @order: array of order offsets
- * @size: size of arrays
- * @compare_flags: comparison flags for rasqal_literal_order_compare()
- *
- * INTERNAL - compare two arrays of literals evaluated in a given order
- *
- * Return value: <0, 0 or >0 comparison
- */
-int
-rasqal_literal_array_compare_by_order(rasqal_literal** values_a,
-                                      rasqal_literal** values_b,
-                                      int* order,
-                                      int size,
-                                      int compare_flags)
-{
-  int result = 0;
-  int i;
-
-  for(i = 0; i < size; i++) {
-    int order_i = order[i];
-
-    /* NULLs order first */
-    result = rasqal_literal_order_compare(values_a[order_i],
-                                          values_b[order_i], compare_flags);
-    if(result)
-      break;
   }
 
   return result;

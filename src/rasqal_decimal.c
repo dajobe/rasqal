@@ -874,6 +874,26 @@ rasqal_xsd_decimal_floor(rasqal_xsd_decimal* result, rasqal_xsd_decimal* a)
 }
 
 
+#if defined(RASQAL_DECIMAL_MPFR) || defined(RASQAL_DECIMAL_GMP)
+/* Classify the native value without narrowing finite decimals to double. */
+rasqal_numeric_order_class
+rasqal_xsd_decimal_order_class(rasqal_xsd_decimal* decimal)
+{
+#ifdef RASQAL_DECIMAL_MPFR
+  if(mpfr_nan_p(decimal->raw))
+    return RASQAL_NUMERIC_NAN;
+  if(mpfr_inf_p(decimal->raw))
+    return mpfr_sgn(decimal->raw) < 0 ? RASQAL_NUMERIC_NEGATIVE_INFINITY :
+                                      RASQAL_NUMERIC_POSITIVE_INFINITY;
+#else
+  /* GMP decimal values are always finite. */
+  (void)decimal;
+#endif
+  return RASQAL_NUMERIC_FINITE;
+}
+#endif
+
+
 /**
  * rasqal_xsd_decimal_compare:
  * @a: first XSD decimal

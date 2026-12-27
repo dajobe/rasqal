@@ -1648,6 +1648,17 @@ void rasqal_query_end_bound_variables_index(rasqal_query* query);
 int rasqal_double_approximately_compare(double a, double b);
 int rasqal_double_approximately_equal(double a, double b);
 
+#if defined(RASQAL_DECIMAL_MPFR) || defined(RASQAL_DECIMAL_GMP)
+typedef enum {
+  RASQAL_NUMERIC_NEGATIVE_INFINITY,
+  RASQAL_NUMERIC_FINITE,
+  RASQAL_NUMERIC_POSITIVE_INFINITY,
+  RASQAL_NUMERIC_NAN
+} rasqal_numeric_order_class;
+
+rasqal_numeric_order_class rasqal_xsd_decimal_order_class(rasqal_xsd_decimal* decimal);
+#endif
+
 /* rasqal_expr.c */
 rasqal_literal* rasqal_new_string_literal_node(rasqal_world*, const unsigned char *string, const char *language, raptor_uri *datatype);
 int rasqal_literal_as_boolean(rasqal_literal* literal, int* error_p);
@@ -1801,8 +1812,8 @@ void rasqal_expression_write_op(rasqal_expression* e, raptor_iostream* iostr);
 void rasqal_expression_write(rasqal_expression* e, raptor_iostream* iostr);
 int rasqal_literal_write_turtle(rasqal_literal* l, raptor_iostream* iostr);
 int rasqal_literal_array_equals(rasqal_literal** values_a, rasqal_literal** values_b, int size);
+int rasqal_literal_prepare_order_key(rasqal_literal* literal, rasqal_literal** key_p);
 int rasqal_literal_array_compare(rasqal_literal** values_a, rasqal_literal** values_b, raptor_sequence* exprs_seq, int size, int compare_flags);
-int rasqal_literal_array_compare_by_order(rasqal_literal** values_a, rasqal_literal** values_b, int* order, int size, int compare_flags);
 rasqal_map* rasqal_new_literal_sequence_sort_map(int is_distinct, int compare_flags);
 int rasqal_literal_sequence_sort_map_add_literal_sequence(rasqal_map* map, raptor_sequence* literals_sequence);
 raptor_sequence* rasqal_new_literal_sequence_of_sequence_from_data(rasqal_world* world, const char* const row_data[], int width);
@@ -2351,7 +2362,7 @@ const char* rasqal_engine_error_as_string(rasqal_engine_error error);
 /* rasqal_engine_sort.c */
 rasqal_map* rasqal_engine_new_rowsort_map(int is_distinct, int compare_flags, raptor_sequence* order_conditions_sequence);
 int rasqal_engine_rowsort_map_add_row(rasqal_map* map, rasqal_row* row);
-raptor_sequence* rasqal_engine_rowsort_map_to_sequence(rasqal_map* map, raptor_sequence* seq);
+int rasqal_engine_rowsort_map_to_sequence(rasqal_map* map, raptor_sequence* seq);
 int rasqal_engine_rowsort_calculate_order_values(rasqal_rowsource* rowsource, raptor_sequence* order_seq, rasqal_row* row);
 
 

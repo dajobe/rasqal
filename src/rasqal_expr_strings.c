@@ -616,9 +616,8 @@ rasqal_expression_evaluate_concat(rasqal_expression *e,
       goto null_literal;
 
     if(!rasqal_literal_is_string_literal(arg_literal)) {
-      /* result is NULL literal; no error */
       rasqal_free_literal(arg_literal);
-      goto null_literal;
+      goto failed;
     }
 
 

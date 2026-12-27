@@ -256,6 +256,20 @@ rasqal_row_evaluation_finish(rasqal_row_evaluation* evaluation)
 }
 
 
+static void
+rasqal_row_free_order_values(rasqal_row* row)
+{
+  int i;
+
+  if(!row->order_values)
+    return;
+
+  for(i = 0; i < row->order_size; i++)
+    rasqal_free_literal(row->order_values[i]);
+  RASQAL_FREE(array, row->order_values);
+}
+
+
 /**
  * rasqal_free_row:
  * @row: query result row
@@ -281,14 +295,7 @@ rasqal_free_row(rasqal_row* row)
     }
     RASQAL_FREE(array, row->values);
   }
-  if(row->order_values) {
-    int i; 
-    for(i = 0; i < row->order_size; i++) {
-      if(row->order_values[i])
-        rasqal_free_literal(row->order_values[i]);
-    }
-    RASQAL_FREE(array, row->order_values);
-  }
+  rasqal_row_free_order_values(row);
 
   if(row->rowsource && !(row->flags & RASQAL_ROW_FLAG_WEAK_ROWSOURCE))
     rasqal_free_rowsource(row->rowsource);
@@ -698,16 +705,19 @@ rasqal_row_set_values_from_variables_table(rasqal_row* row,
 int
 rasqal_row_set_order_size(rasqal_row *row, int order_size)
 {
-  row->order_size = order_size;
-  if(row->order_size > 0) {
-    row->order_values = RASQAL_CALLOC(rasqal_literal**, RASQAL_GOOD_CAST(size_t, row->order_size),
-                                      sizeof(rasqal_literal*));
-    if(!row->order_values) {
-      row->order_size = -1;
+  rasqal_literal** order_values = NULL;
+
+  if(order_size > 0) {
+    order_values = RASQAL_CALLOC(rasqal_literal**,
+                                 RASQAL_GOOD_CAST(size_t, order_size),
+                                 sizeof(*order_values));
+    if(!order_values)
       return 1;
-    }
   }
-  
+
+  rasqal_row_free_order_values(row);
+  row->order_size = order_size;
+  row->order_values = order_values;
   return 0;
 }
 

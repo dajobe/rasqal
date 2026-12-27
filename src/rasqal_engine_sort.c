@@ -165,18 +165,18 @@ rasqal_engine_new_rowsort_map(int is_distinct, int compare_flags,
  * INTERNAL - Add a row to a rowsort_map for sorting.  The row
  * becomes owned by the map
  *
- * return value: non-0 if the row was a duplicate (and not added)
+ * Return value: 0 if added, 1 if duplicate, or -1 on allocation failure
  */
 int
 rasqal_engine_rowsort_map_add_row(rasqal_map* map, rasqal_row* row)
 {
-  /* map. after this, row is owned by map */
-  if(!rasqal_map_add_kv(map, row, NULL))
+  int rc = rasqal_map_add_kv(map, row, NULL);
+
+  if(!rc)
     return 0;
 
-  /* duplicate, and not added so delete it */
 #ifdef RASQAL_DEBUG
-  if(rasqal_get_debug_level() >= 2) {
+  if(rc > 0 && rasqal_get_debug_level() >= 2) {
     RASQAL_DEBUG1("Got duplicate row ");
     rasqal_row_print(row, RASQAL_DEBUG_FH);
     fputc('\n', RASQAL_DEBUG_FH);
@@ -184,28 +184,36 @@ rasqal_engine_rowsort_map_add_row(rasqal_map* map, rasqal_row* row)
 #endif
   rasqal_free_row(row);
 
-  return 1;
+  return rc;
 }
+
+
+typedef struct {
+  raptor_sequence* sequence;
+  int failed;
+} rowsort_sequence_data;
 
 
 static void
 rasqal_engine_rowsort_map_add_to_sequence(void *key, void *value,
                                           void *user_data)
 {
-  rasqal_row* row;
-  row = rasqal_new_row_from_row((rasqal_row*)key);
-  raptor_sequence_push((raptor_sequence*)user_data, row);
+  rowsort_sequence_data* data = (rowsort_sequence_data*)user_data;
+
+  if(!data->failed) {
+    rasqal_row* row = rasqal_new_row_from_row((rasqal_row*)key);
+    data->failed = !row || raptor_sequence_push(data->sequence, row);
+  }
 }
 
 
-raptor_sequence*
+int
 rasqal_engine_rowsort_map_to_sequence(rasqal_map* map, raptor_sequence* seq)
 {
+  rowsort_sequence_data data = { seq, 0 };
 
-  /* do sort/distinct: walk map in order, adding rows to seq */
-  rasqal_map_visit(map, rasqal_engine_rowsort_map_add_to_sequence, (void*)seq);
-
-  return seq;
+  rasqal_map_visit(map, rasqal_engine_rowsort_map_add_to_sequence, &data);
+  return data.failed;
 }
 
 
@@ -225,6 +233,7 @@ rasqal_engine_rowsort_calculate_order_values(rasqal_rowsource* rowsource,
                                              rasqal_row* row)
 {
   int i;
+  int failed = 0;
   rasqal_row_evaluation evaluation;
 
   if(!row->order_size)
@@ -239,17 +248,13 @@ rasqal_engine_rowsort_calculate_order_values(rasqal_rowsource* rowsource,
     e = (rasqal_expression*)raptor_sequence_get_at(order_seq, i);
     l = rasqal_expression_evaluate2(e, &evaluation.context, &error);
 
-    if(row->order_values[i])
-      rasqal_free_literal(row->order_values[i]);
-
-    if(error)
-      row->order_values[i] = NULL;
-    else {
-      row->order_values[i] = rasqal_new_literal_from_literal(rasqal_literal_value(l));
-      rasqal_free_literal(l);
-    }
+    if(!error)
+      failed = rasqal_literal_prepare_order_key(l, &row->order_values[i]);
+    rasqal_free_literal(l);
+    if(failed)
+      break;
   }
   
   rasqal_row_evaluation_finish(&evaluation);
-  return 0;
+  return failed;
 }

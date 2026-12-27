@@ -2043,23 +2043,29 @@ rasqal_query_results_get_row_by_offset(rasqal_query_results* query_results,
 }
 
 
-struct rqr_context
+typedef struct {
+  rasqal_row* row;
+  rasqal_literal* keys[];
+} rasqal_query_results_sort_entry;
+
+
+static void
+rasqal_query_results_free_sort_entry(void* object)
 {
-  rasqal_query_results* results;
+  rasqal_query_results_sort_entry* entry = (rasqal_query_results_sort_entry*)object;
+  int i;
 
-  /* size of @order - number of values */
-  int size;
-
-  /* Sequence of offsets to variables in lexical order  */
-  int* order;
-};
+  for(i = 0; i < entry->row->size; i++)
+    rasqal_free_literal(entry->keys[i]);
+  RASQAL_FREE(rasqal_query_results_sort_entry, entry);
+}
 
 
 /**
  * rasqal_query_results_sort_compare_row:
  * @a: pointer to address of first #row
  * @b: pointer to address of second #row
- * @arg: query results pointer
+ * @arg: unused
  *
  * INTERNAL - compare two pointers to #row objects with user data arg
  *
@@ -2071,21 +2077,16 @@ struct rqr_context
 static int
 rasqal_query_results_sort_compare_row(const void *a, const void *b, void *arg)
 {
-  rasqal_row* row_a;
-  rasqal_row* row_b;
-  struct rqr_context* rqr;
-  int result = 0;
+  rasqal_query_results_sort_entry* entry_a = *(rasqal_query_results_sort_entry**)a;
+  rasqal_query_results_sort_entry* entry_b = *(rasqal_query_results_sort_entry**)b;
+  int result;
 
-  row_a = *(rasqal_row**)a;
-  row_b = *(rasqal_row**)b;
-  rqr = (struct rqr_context*)arg;
-
-  result = rasqal_literal_array_compare_by_order(row_a->values, row_b->values,
-                                                 rqr->order, row_a->size, 0);
+  result = rasqal_literal_array_compare(entry_a->keys, entry_b->keys,
+                                        NULL, entry_a->row->size, 0);
 
   /* still equal?  make sort stable by using the original order */
   if(!result) {
-    result = row_a->offset - row_b->offset;
+    result = entry_a->row->offset - entry_b->row->offset;
 #ifdef RASQAL_DEBUG
     if(rasqal_get_debug_level() >= 2) {
       RASQAL_DEBUG2("Got equality result so using offsets, returning %d\n",
@@ -2101,33 +2102,75 @@ rasqal_query_results_sort_compare_row(const void *a, const void *b, void *arg)
 int
 rasqal_query_results_sort(rasqal_query_results* query_results)
 {
-  struct rqr_context rqr;
+  raptor_sequence* entries = NULL;
+  raptor_sequence* sorted = NULL;
+  int* order;
+  int size;
+  int i;
+  int rc = 1;
 
   if(query_results->execution_factory && !query_results->results_sequence) {
-    int rc;
-    
-    rc = rasqal_query_results_execute_and_store_results(query_results);
-    if(rc)
-      return rc;
+    int execute_rc = rasqal_query_results_execute_and_store_results(query_results);
+    if(execute_rc)
+      return execute_rc;
   }
 
-  rqr.results = query_results;
-  rqr.size = query_results->size;
-  rqr.order = rasqal_variables_table_get_order(query_results->vars_table);
-  if(!rqr.order)
+  order = rasqal_variables_table_get_order(query_results->vars_table);
+  if(!order)
     return 1;
 
-  if(query_results->results_sequence) {
-    int size = raptor_sequence_size(query_results->results_sequence);
-    if(size > 1) {
-      raptor_sequence_sort_r(query_results->results_sequence,
-                             rasqal_query_results_sort_compare_row,
-                             &rqr);
+  size = query_results->results_sequence ?
+         raptor_sequence_size(query_results->results_sequence) : 0;
+  if(size < 2) {
+    rc = 0;
+    goto tidy;
+  }
+
+  entries = raptor_new_sequence(rasqal_query_results_free_sort_entry, NULL);
+  sorted = raptor_new_sequence(rasqal_row_free_handler, rasqal_row_print_handler);
+  if(!entries || !sorted)
+    goto tidy;
+
+  for(i = 0; i < size; i++) {
+    rasqal_row* row = (rasqal_row*)raptor_sequence_get_at(query_results->results_sequence, i);
+    rasqal_query_results_sort_entry* entry;
+    int column;
+
+    entry = RASQAL_CALLOC(rasqal_query_results_sort_entry*, 1,
+                          sizeof(*entry) + row->size * sizeof(*entry->keys));
+    if(!entry)
+      goto tidy;
+    entry->row = row;
+    if(raptor_sequence_push(entries, entry))
+      goto tidy;
+    for(column = 0; column < row->size; column++) {
+      if(rasqal_literal_prepare_order_key(row->values[order[column]],
+                                          &entry->keys[column]))
+        goto tidy;
     }
   }
-  
-  RASQAL_FREE(int*, rqr.order);
-  return 0;
+
+  raptor_sequence_sort_r(entries, rasqal_query_results_sort_compare_row, NULL);
+  for(i = 0; i < size; i++) {
+    rasqal_query_results_sort_entry* entry =
+      (rasqal_query_results_sort_entry*)raptor_sequence_get_at(entries, i);
+    rasqal_row* row = rasqal_new_row_from_row(entry->row);
+    if(!row || raptor_sequence_push(sorted, row))
+      goto tidy;
+  }
+
+  rc = 0;
+
+  tidy:
+  if(entries)
+    raptor_free_sequence(entries);
+  if(!rc && sorted) {
+    raptor_free_sequence(query_results->results_sequence);
+    query_results->results_sequence = sorted;
+  } else if(sorted)
+    raptor_free_sequence(sorted);
+  RASQAL_FREE(int*, order);
+  return rc;
 }
 
 #endif /* not STANDALONE */
