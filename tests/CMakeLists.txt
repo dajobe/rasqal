@@ -30,14 +30,18 @@ FOREACH(rasqal_definition IN LISTS RAPTOR2_DEFINITIONS)
   ADD_DEFINITIONS(-D${rasqal_definition})
 ENDFOREACH()
 
-# The Python test framework looks for each tool in an environment
-# variable before anywhere else, so these make it use the newly built
-# tools and never installed ones.
+# The Python test framework accepts overrides for the tool paths.
+# Helpers that invoke roqet directly use the built tools through PATH.
 SET(RASQAL_TEST_TOOLS_ENVIRONMENT
   "ROQET=$<TARGET_FILE:roqet>"
   "TO_NTRIPLES=$<TARGET_FILE:to-ntriples>"
   "RASQAL_COMPARE=$<TARGET_FILE:rasqal-compare>"
 )
+IF(WIN32)
+  SET(RASQAL_PATH_SEPARATOR ";")
+ELSE()
+  SET(RASQAL_PATH_SEPARATOR ":")
+ENDIF()
 
 ADD_SUBDIRECTORY(engine)
 
@@ -64,7 +68,9 @@ FUNCTION(RASQAL_SPARQL_TEST_SUITE DIRECTORY)
   ENDIF()
   SET(SUITE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/sparql/${DIRECTORY})
   ADD_TEST(NAME ${TEST_NAME}
-    COMMAND ${Python3_EXECUTABLE}
+    COMMAND ${CMAKE_COMMAND} -E env
+            "PATH=$<TARGET_FILE_DIR:roqet>${RASQAL_PATH_SEPARATOR}$ENV{PATH}"
+            ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/bin/run-sparql-tests
             --srcdir ${SUITE_DIR}
             --manifest-file ${SUITE_DIR}/${MANIFEST}
@@ -90,7 +96,7 @@ RASQAL_SPARQL_TEST_SUITE(Expr2)
 RASQAL_SPARQL_TEST_SUITE(ExprBuiltins manifest.ttl)
 RASQAL_SPARQL_TEST_SUITE(ExprEquals)
 RASQAL_SPARQL_TEST_SUITE(bugs manifest.ttl)
-RASQAL_SPARQL_TEST_SUITE(aggregate)
+RASQAL_SPARQL_TEST_SUITE(aggregate manifest-good.n3)
 RASQAL_SPARQL_TEST_SUITE(bind manifest.ttl)
 RASQAL_SPARQL_TEST_SUITE(exists manifest.ttl)
 RASQAL_SPARQL_TEST_SUITE(negation manifest.ttl)
