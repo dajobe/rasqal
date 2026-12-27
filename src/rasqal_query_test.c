@@ -1129,6 +1129,7 @@ test_expression_values(rasqal_world* world)
     { "REGEX('a1'^^<http://www.w3.org/2001/XMLSchema#string>, '1')", "true" },
     { "REGEX(STR(1), '1')", "true" },
     { "LANGMATCHES(1, '*')", NULL },
+    { "LANGMATCHES('en', 1)", NULL },
     { "LANGMATCHES('en', '*')", "true" },
     { "MD5(1)", NULL },
     { "SHA1(true)", NULL },

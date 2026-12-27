@@ -773,7 +773,8 @@ rasqal_expression_evaluate_langmatches(rasqal_expression *e,
   if((error_p && *error_p) || !l2)
     goto failed;
   
-  if(!rasqal_literal_is_string_literal(l1))
+  if(!rasqal_literal_is_string_literal(l1) ||
+     !rasqal_literal_is_string_literal(l2))
     goto failed;
 
   tag = rasqal_literal_as_string_flags(l1, eval_context->flags, error_p);
