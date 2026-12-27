@@ -1122,6 +1122,14 @@ SelectQuery: SelectClause DatasetClauseListOpt WhereClause SolutionModifier
   if(!sparql->sparql_scda) {
     sparql_syntax_error(rq,
                         "SELECT can only be used with a SPARQL query");
+    if($1)
+      rasqal_free_projection($1);
+    if($2)
+      raptor_free_sequence($2);
+    if($3)
+      rasqal_free_graph_pattern($3);
+    if($4)
+      rasqal_free_solution_modifier($4);
     YYERROR;
   } else {
     $$ = rasqal_new_select_graph_pattern(rq,
@@ -1340,6 +1348,8 @@ CountAggregateExpression: COUNT '(' DistinctOpt ExpressionOrStar ')'
   if(!sparql->sparql11_query) {
     sparql_syntax_error(rq,
                         "COUNT() can only be used with SPARQL 1.1");
+    if($4)
+      rasqal_free_expression($4);
     YYERROR;
   } else {
     $$ = rasqal_new_aggregate_function_expression(rq->world,
@@ -1361,6 +1371,8 @@ SumAggregateExpression: SUM '(' DistinctOpt Expression ')'
   if(!sparql->sparql11_query) {
     sparql_syntax_error(rq,
                         "SUM() can only be used with SPARQL 1.1");
+    if($4)
+      rasqal_free_expression($4);
     YYERROR;
   } else {
     $$ = rasqal_new_aggregate_function_expression(rq->world,
@@ -1382,6 +1394,8 @@ AvgAggregateExpression: AVG '(' DistinctOpt Expression ')'
   if(!sparql->sparql11_query) {
     sparql_syntax_error(rq,
                         "AVG() can only be used with SPARQL 1.1");
+    if($4)
+      rasqal_free_expression($4);
     YYERROR;
   } else {
     $$ = rasqal_new_aggregate_function_expression(rq->world,
@@ -1403,6 +1417,8 @@ MinAggregateExpression: MIN '(' DistinctOpt Expression ')'
   if(!sparql->sparql11_query) {
     sparql_syntax_error(rq,
                         "MIN() can only be used with SPARQL 1.1");
+    if($4)
+      rasqal_free_expression($4);
     YYERROR;
   } else {
     $$ = rasqal_new_aggregate_function_expression(rq->world,
@@ -1424,6 +1440,8 @@ MaxAggregateExpression: MAX '(' DistinctOpt Expression ')'
   if(!sparql->sparql11_query) {
     sparql_syntax_error(rq,
                         "MAX() can only be used with SPARQL 1.1");
+    if($4)
+      rasqal_free_expression($4);
     YYERROR;
   } else {
     $$ = rasqal_new_aggregate_function_expression(rq->world,
@@ -1487,6 +1505,10 @@ GroupConcatAggregateExpression: GROUP_CONCAT '(' DistinctOpt ExpressionList Sepa
   if(!sparql->sparql11_query) {
     sparql_syntax_error(rq,
                         "GROUP_CONCAT() can only be used with SPARQL 1.1");
+    if($4)
+      raptor_free_sequence($4);
+    if($5)
+      rasqal_free_literal($5);
     YYERROR;
   } else {
     int flags = 0;
@@ -1514,6 +1536,8 @@ SampleAggregateExpression: SAMPLE '(' DistinctOpt Expression ')'
   if(!sparql->sparql11_query) {
     sparql_syntax_error(rq,
                         "SAMPLE() can only be used with SPARQL 1.1");
+    if($4)
+      rasqal_free_expression($4);
     YYERROR;
   } else {
     $$ = rasqal_new_aggregate_function_expression(rq->world,
@@ -1538,6 +1562,14 @@ ConstructQuery: CONSTRUCT ConstructTemplate
   if(!sparql->sparql_scda) {
     sparql_syntax_error(rq,
                         "CONSTRUCT can only be used with a SPARQL query");
+    if($2)
+      raptor_free_sequence($2);
+    if($3)
+      raptor_free_sequence($3);
+    if($4)
+      rasqal_free_graph_pattern($4);
+    if($5)
+      rasqal_free_solution_modifier($5);
     YYERROR;
   }
   
@@ -1561,6 +1593,12 @@ ConstructQuery: CONSTRUCT ConstructTemplate
   if(!sparql->sparql_scda) {
     sparql_syntax_error(rq,
                         "CONSTRUCT can only be used with a SPARQL query");
+    if($2)
+      raptor_free_sequence($2);
+    if($5)
+      raptor_free_sequence($5);
+    if($7)
+      rasqal_free_solution_modifier($7);
     YYERROR;
   }
 
@@ -1606,6 +1644,14 @@ DescribeQuery: DESCRIBE VarOrIRIrefList
   if(!sparql->sparql_scda) {
     sparql_syntax_error(rq,
                         "DESCRIBE can only be used with a SPARQL query");
+    if($2)
+      raptor_free_sequence($2);
+    if($3)
+      raptor_free_sequence($3);
+    if($4)
+      rasqal_free_graph_pattern($4);
+    if($5)
+      rasqal_free_solution_modifier($5);
     YYERROR;
   }
   
@@ -1679,6 +1725,10 @@ AskQuery: ASK
   if(!sparql->sparql_scda) {
     sparql_syntax_error(rq,
                         "ASK can only be used with a SPARQL query");
+    if($2)
+      raptor_free_sequence($2);
+    if($3)
+      rasqal_free_graph_pattern($3);
     YYERROR;
   }
   
@@ -2757,6 +2807,7 @@ GroupCondition: BuiltInCall
       sparql_query_error_full(rq,
                               "Expression in GROUP BY ( expression ) AS %s contains the variable name '%s'",
                               $3->name, $3->name);
+      rasqal_free_variable($3);
     } else {
       rasqal_variable* alias = rasqal_new_variable_alias($3, $2);
       rasqal_free_variable($3);
@@ -2799,6 +2850,8 @@ GroupClauseOpt: GROUP BY GroupConditionList
   if(!sparql->sparql11_query) {
     sparql_syntax_error(rq,
                         "GROUP BY can only be used with SPARQL 1.1");
+    if($3)
+      raptor_free_sequence($3);
     YYERROR;
   } else
     $$ = $3;
@@ -2857,6 +2910,8 @@ HavingClauseOpt: HAVING HavingConditionList
   if(!sparql->sparql11_query) {
     sparql_syntax_error(rq,
                         "HAVING can only be used with SPARQL 1.1");
+    if($2)
+      raptor_free_sequence($2);
     YYERROR;
   } else 
     $$ = $2;
@@ -3755,6 +3810,8 @@ Bind: BIND '(' Expression AS Var ')'
     if(!sparql->sparql11_query) {
       sparql_syntax_error(rq,
                           "BIND can only be used with SPARQL 1.1");
+      rasqal_free_expression($3);
+      rasqal_free_variable($5);
       YYERROR;
     } else {
       $$ = rasqal_new_bind_graph_pattern(rq, $5, $3);
@@ -4047,6 +4104,8 @@ CoalesceExpression: COALESCE ArgList
   if(!sparql->sparql11_query) {
     sparql_syntax_error(rq,
                         "COALESCE can only be used with SPARQL 1.1");
+    if($2)
+      raptor_free_sequence($2);
     YYERROR;
   }
   
@@ -5899,6 +5958,8 @@ DatetimeExtensions: CURRENT_DATETIME '(' ')'
   } else {
     sparql_syntax_error(rq,
                         "FROM_UNIXTIME() can only used with Rasqal extensions");
+    if($3)
+      rasqal_free_expression($3);
     YYERROR;
   }
   
@@ -5917,6 +5978,8 @@ DatetimeExtensions: CURRENT_DATETIME '(' ')'
   } else {
     sparql_syntax_error(rq,
                         "TO_UNIXTIME() can only used with Rasqal extensions");
+    if($3)
+      rasqal_free_expression($3);
     YYERROR;
   }
   

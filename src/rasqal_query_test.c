@@ -1959,6 +1959,73 @@ test_update_language_check(rasqal_world* world)
 }
 
 
+/*
+ * Queries that parse but are rejected by the language or a later check. Run
+ * this with a memory checker to see that the parsed parts are freed.
+ */
+static int
+test_query_language_check(rasqal_world* world)
+{
+#define NOT_10 "can only be used with SPARQL 1.1"
+#define NOT_UPDATE "can only be used with a SPARQL query"
+#define GROUP_VAR "Expression in GROUP BY ( expression ) AS x contains"
+#define FROM_G "FROM <http://example.org/g> "
+  static const struct {
+    const char* language;
+    const char* query;
+    const char* error;
+  } tests[] = {
+    { "sparql10", "SELECT (1 + ?o AS ?x) { ?s ?p ?o }", NOT_10 },
+    { "sparql10", "SELECT * { ?s ?p ?o } HAVING (COUNT(?o) > 1)", NOT_10 },
+    { "sparql10", "SELECT * { ?s ?p ?o } HAVING (?o > 1) (?o < 9)", NOT_10 },
+    { "sparql10", "SELECT * { ?s ?p ?o } GROUP BY ?s ?p", NOT_10 },
+    { "sparql10", "SELECT * { ?s ?p ?o } GROUP BY (?s + 1 AS ?x)", NOT_10 },
+    { "sparql10", "SELECT * { ?s ?p ?o } ORDER BY (COUNT(*))", NOT_10 },
+    { "sparql10", "SELECT * { ?s ?p ?o } ORDER BY (COUNT(DISTINCT ?o))",
+      NOT_10 },
+    { "sparql10", "SELECT * { ?s ?p ?o } ORDER BY (SUM(?o + 1))", NOT_10 },
+    { "sparql10", "SELECT * { ?s ?p ?o } ORDER BY (AVG(?o + 1))", NOT_10 },
+    { "sparql10", "SELECT * { ?s ?p ?o } ORDER BY (MIN(?o + 1))", NOT_10 },
+    { "sparql10", "SELECT * { ?s ?p ?o } ORDER BY (MAX(?o + 1))", NOT_10 },
+    { "sparql10", "SELECT * { ?s ?p ?o } ORDER BY (SAMPLE(?o + 1))", NOT_10 },
+    { "sparql10", "SELECT * { ?s ?p ?o } ORDER BY (GROUP_CONCAT(?s, ?o))",
+      NOT_10 },
+    { "sparql10", "SELECT * { ?s ?p ?o } ORDER BY ("
+      "GROUP_CONCAT(?s, ?o; SEPARATOR = \"-\"))", NOT_10 },
+    { "sparql10", "SELECT * { ?s ?p ?o FILTER(COALESCE(?s, ?o + 1)) }",
+      NOT_10 },
+    { "sparql10", "SELECT * { ?s ?p ?o FILTER(NOW() > ?o) }", NOT_10 },
+    { "sparql10", "SELECT * { ?s ?p ?o BIND(?o + 1 AS ?x) }", NOT_10 },
+    { "sparql", "SELECT * { ?s ?p ?x } GROUP BY (?x + 1 AS ?x)", GROUP_VAR },
+    { "sparql11-update", "SELECT ?s " FROM_G "{ ?s ?p ?o } LIMIT 1",
+      NOT_UPDATE },
+    { "sparql11-update", "CONSTRUCT { ?s ?p 1 } " FROM_G "{ ?s ?p ?o } LIMIT 1",
+      NOT_UPDATE },
+    { "sparql11-update", "CONSTRUCT " FROM_G "WHERE { ?s ?p ?o } LIMIT 1",
+      NOT_UPDATE },
+    { "sparql11-update", "DESCRIBE ?s " FROM_G "{ ?s ?p ?o } LIMIT 1",
+      NOT_UPDATE },
+    { "sparql11-update", "ASK " FROM_G "{ ?s ?p ?o }", NOT_UPDATE },
+    { NULL, "SELECT * { ?s ?p ?o FILTER(FROM_UNIXTIME(?o + 1)) }",
+      "FROM_UNIXTIME()" },
+    { NULL, "SELECT * { ?s ?p ?o FILTER(TO_UNIXTIME(?o + 1)) }",
+      "TO_UNIXTIME()" },
+    { NULL, NULL, NULL }
+  };
+  int failures = 0;
+  int i;
+
+  for(i = 0; tests[i].query; i++)
+    failures += check_rejected(world, tests[i].language, tests[i].query,
+                               tests[i].error);
+  return failures;
+#undef NOT_10
+#undef NOT_UPDATE
+#undef GROUP_VAR
+#undef FROM_G
+}
+
+
 static int
 check_boolean_terms(rasqal_query* query)
 {
@@ -3901,6 +3968,12 @@ main(int argc, char **argv) {
 
   if(test_update_language_check(world)) {
     fprintf(stderr, "%s: SPARQL Update language check test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_query_language_check(world)) {
+    fprintf(stderr, "%s: Query language check test failed\n", program);
     rc = 1;
     goto tidy;
   }
