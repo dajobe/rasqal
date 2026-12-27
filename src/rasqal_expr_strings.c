@@ -840,16 +840,20 @@ rasqal_expression_evaluate_strmatch(rasqal_expression *e,
   regex_flags = NULL;
   if(e->op == RASQAL_EXPR_REGEX) {
     l2 = rasqal_expression_evaluate2(e->arg2, eval_context, error_p);
-    if((error_p && *error_p) || !l2) {
+    if((error_p && *error_p) || !l2 || !rasqal_literal_is_string(l2)) {
       rasqal_free_literal(l1);
+      if(l2)
+        rasqal_free_literal(l2);
       goto failed;
     }
 
     if(e->arg3) {
       l3 = rasqal_expression_evaluate2(e->arg3, eval_context, error_p);
-      if((error_p && *error_p) || !l3) {
+      if((error_p && *error_p) || !l3 || !rasqal_literal_is_string(l3)) {
         rasqal_free_literal(l1);
         rasqal_free_literal(l2);
+        if(l3)
+          rasqal_free_literal(l3);
         goto failed;
       }
       regex_flags = RASQAL_GOOD_CAST(const char*, l3->string);
@@ -1187,7 +1191,7 @@ rasqal_expression_evaluate_replace(rasqal_expression *e,
     goto failed;
 
   l2 = rasqal_expression_evaluate2(e->arg2, eval_context, error_p);
-  if((error_p && *error_p) || !l2)
+  if((error_p && *error_p) || !l2 || !rasqal_literal_is_string(l2))
     goto failed;
   pattern = RASQAL_GOOD_CAST(const char*, l2->string);
 
@@ -1208,7 +1212,7 @@ rasqal_expression_evaluate_replace(rasqal_expression *e,
 
   if(e->arg4) {
     l4 = rasqal_expression_evaluate2(e->arg4, eval_context, error_p);
-    if((error_p && *error_p) || !l4)
+    if((error_p && *error_p) || !l4 || !rasqal_literal_is_string(l4))
       goto failed;
 
     regex_flags = RASQAL_GOOD_CAST(const char*, l4->string);

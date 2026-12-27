@@ -856,6 +856,13 @@ test_expression_values(rasqal_world* world)
     { "STRLEN('')", "0" },
     { "STRLEN('caf\xc3\xa9')", "4" },
     { "STRLEN('ab\xff')", NULL },
+    { "REGEX('a', <urn:x>)", NULL },
+    { "REGEX('a', 'A', <urn:x>)", NULL },
+    { "REGEX('1', 1)", NULL },
+    { "REGEX(1, '1')", "true" },
+    { "REPLACE('abc', <urn:x>, 'z')", NULL },
+    { "REPLACE('abc', 'B', 'z', <urn:x>)", NULL },
+    { "REPLACE('abc', 'B', 'z', 'i')", "azc" },
     /* end of tests */
     { NULL, NULL }
   };
