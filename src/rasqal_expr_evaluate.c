@@ -183,6 +183,8 @@ rasqal_expression_evaluate_strdt(rasqal_expression *e,
     rasqal_free_literal(l1);
     return NULL;
   }
+  if(!rasqal_literal_is_string(l1))
+    goto failed;
   
   s = rasqal_literal_as_counted_string(l1, &len, eval_context->flags, error_p);
   if(error_p && *error_p)
@@ -269,6 +271,8 @@ rasqal_expression_evaluate_strlang(rasqal_expression *e,
     rasqal_free_literal(l1);
     return NULL;
   }
+  if(!rasqal_literal_is_string(l1))
+    goto failed;
   
   s = rasqal_literal_as_counted_string(l1, &len, eval_context->flags, error_p);
   if(error_p && *error_p)

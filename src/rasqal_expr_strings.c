@@ -46,6 +46,35 @@
 
 
 
+/*
+ * rasqal_literal_is_string_literal:
+ * @l: #rasqal_literal literal
+ *
+ * INTERNAL - check literal is a SPARQL string literal
+ *
+ * That is a plain literal with or without a language, or an xsd:string.
+ * Unlike rasqal_literal_is_string() this checks the datatype, since a typed
+ * literal read from query results, such as by SERVICE, has the string type.
+ *
+ * Return value: non-0 if literal is a string literal
+ */
+int
+rasqal_literal_is_string_literal(rasqal_literal* l)
+{
+  raptor_uri* xsd_string_uri;
+
+  if(!rasqal_literal_is_string(l))
+    return 0;
+
+  if(!l->datatype)
+    return 1;
+
+  xsd_string_uri = rasqal_xsd_datatype_type_to_uri(l->world,
+                                                   RASQAL_LITERAL_XSD_STRING);
+  return raptor_uri_equals(l->datatype, xsd_string_uri);
+}
+
+
 /* 
  * rasqal_expression_evaluate_strlen:
  * @e: The expression to evaluate.
@@ -73,6 +102,8 @@ rasqal_expression_evaluate_strlen(rasqal_expression *e,
     /* SPARQL 1.1: unbound operand yields unbound result */
     return NULL;
   }
+  if(!rasqal_literal_is_string_literal(l1))
+    goto failed;
   
   s = rasqal_literal_as_string_flags(l1, eval_context->flags, error_p);
   if(error_p && *error_p)
@@ -131,17 +162,13 @@ rasqal_expression_evaluate_substr(rasqal_expression *e,
   size_t len = 0;
   double start;
   double end = HUGE_VAL;
-  raptor_uri* xsd_string_uri;
 
   /* haystack string */
   l1 = rasqal_expression_evaluate2(e->arg1, eval_context, error_p);
   if((error_p && *error_p) || !l1)
     goto failed;
 
-  xsd_string_uri = rasqal_xsd_datatype_type_to_uri(world,
-                                                   RASQAL_LITERAL_XSD_STRING);
-  if(!rasqal_literal_is_string(l1) ||
-     (l1->datatype && !raptor_uri_equals(l1->datatype, xsd_string_uri)))
+  if(!rasqal_literal_is_string_literal(l1))
     /* Not a string so cannot do string operations */
     goto failed;
   
@@ -257,6 +284,8 @@ rasqal_expression_evaluate_set_case(rasqal_expression *e,
     /* SPARQL 1.1: unbound operand yields unbound result */
     return NULL;
   }
+  if(!rasqal_literal_is_string_literal(l1))
+    goto failed;
   
   s = rasqal_literal_as_counted_string(l1, &len, eval_context->flags, error_p);
   if(error_p && *error_p)
@@ -342,34 +371,17 @@ rasqal_expression_evaluate_set_case(rasqal_expression *e,
 static int
 rasqal_literals_sparql11_compatible(rasqal_literal *l1, rasqal_literal *l2) 
 {
-  raptor_uri* dt1;
-  raptor_uri* dt2;
   const char *lang1;
   const char *lang2;
-  raptor_uri* xsd_string_uri;
   
-  xsd_string_uri = rasqal_xsd_datatype_type_to_uri(l1->world, 
-                                                   RASQAL_LITERAL_XSD_STRING);
+  if(!rasqal_literal_is_string_literal(l1) ||
+     !rasqal_literal_is_string_literal(l2))
+    return 0;
 
   /* Languages */
   lang1 = l1->language;
   lang2 = l2->language;
 
-  /* Turn xsd:string datatypes into plain literals for compatibility
-   * purposes 
-   */
-  dt1 = l1->datatype;
-  if(dt1 && raptor_uri_equals(dt1, xsd_string_uri))
-    dt1 = NULL;
-  
-  dt2 = l2->datatype;
-  if(dt2 && raptor_uri_equals(dt2, xsd_string_uri))
-    dt2 = NULL;
-  
-  /* If there any datatypes left, the literals are not compatible */
-  if(dt1 || dt2)
-    return 0;
-  
   /* pairs of simple literals (or pairs of xsd:string or mixtures): #1, #2, #4 */
   if(!lang1 && !lang2)
     return 1;
@@ -480,10 +492,8 @@ rasqal_expression_evaluate_encode_for_uri(rasqal_expression *e,
 {
   rasqal_world* world = eval_context->world;
   rasqal_literal* l1;
-  raptor_uri* xsd_string_uri;
   const unsigned char *s;
   unsigned char* new_s = NULL;
-  raptor_uri* dt_uri = NULL;
   size_t len = 0;
   unsigned int i;
   unsigned char* p;
@@ -492,12 +502,7 @@ rasqal_expression_evaluate_encode_for_uri(rasqal_expression *e,
   if((error_p && *error_p) || !l1)
     goto failed;
   
-  xsd_string_uri = rasqal_xsd_datatype_type_to_uri(l1->world, 
-                                                   RASQAL_LITERAL_XSD_STRING);
-
-  dt_uri = l1->datatype;
-  if(dt_uri && !raptor_uri_equals(dt_uri, xsd_string_uri))
-    /* datatype and not xsd:string */
+  if(!rasqal_literal_is_string_literal(l1))
     goto failed;
 
   s = rasqal_literal_as_counted_string(l1, &len, eval_context->flags, error_p);
@@ -610,8 +615,7 @@ rasqal_expression_evaluate_concat(rasqal_expression *e,
       /* SPARQL 1.1: unbound operand yields unbound result */
       goto null_literal;
 
-    if(arg_literal->type != RASQAL_LITERAL_STRING &&
-       arg_literal->type != RASQAL_LITERAL_XSD_STRING) {
+    if(!rasqal_literal_is_string_literal(arg_literal)) {
       /* result is NULL literal; no error */
       rasqal_free_literal(arg_literal);
       goto null_literal;
@@ -770,6 +774,9 @@ rasqal_expression_evaluate_langmatches(rasqal_expression *e,
   if((error_p && *error_p) || !l2)
     goto failed;
   
+  if(!rasqal_literal_is_string_literal(l1))
+    goto failed;
+
   tag = rasqal_literal_as_string_flags(l1, eval_context->flags, error_p);
   if(error_p && *error_p)
     goto failed;
@@ -827,6 +834,11 @@ rasqal_expression_evaluate_strmatch(rasqal_expression *e,
   l1 = rasqal_expression_evaluate2(e->arg1, eval_context, error_p);
   if((error_p && *error_p) || !l1)
     goto failed;
+
+  if(e->op == RASQAL_EXPR_REGEX && !rasqal_literal_is_string_literal(l1)) {
+    rasqal_free_literal(l1);
+    goto failed;
+  }
 
   l1_str = rasqal_literal_as_counted_string(l1, &match_len,
                                             eval_context->flags, error_p);
@@ -936,7 +948,8 @@ rasqal_expression_evaluate_strbefore(rasqal_expression *e,
   if((error_p && *error_p) || !l2)
     goto failed;
 
-  if(!rasqal_literal_is_string(l1) || !rasqal_literal_is_string(l2)) {
+  if(!rasqal_literal_is_string_literal(l1) ||
+     !rasqal_literal_is_string(l2)) {
     /* not strings */
 #ifdef RASQAL_DEBUG
   if(rasqal_get_debug_level() >= 2) {
@@ -1060,7 +1073,8 @@ rasqal_expression_evaluate_strafter(rasqal_expression *e,
   if((error_p && *error_p) || !l2)
     goto failed;
 
-  if(!rasqal_literal_is_string(l1) || !rasqal_literal_is_string(l2)) {
+  if(!rasqal_literal_is_string_literal(l1) ||
+     !rasqal_literal_is_string(l2)) {
     /* not strings */
 #ifdef RASQAL_DEBUG
     if(rasqal_get_debug_level() >= 2) {
@@ -1201,7 +1215,7 @@ rasqal_expression_evaluate_replace(rasqal_expression *e,
   if((error_p && *error_p) || !l3)
     goto failed;
 
-  if(l1->type != RASQAL_LITERAL_STRING && l1->type != RASQAL_LITERAL_XSD_STRING)
+  if(!rasqal_literal_is_string_literal(l1))
     /* Not a string so cannot do string operations */
     goto failed;
 

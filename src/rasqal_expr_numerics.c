@@ -308,6 +308,9 @@ rasqal_expression_evaluate_digest(rasqal_expression *e,
   if((error_p && *error_p) || !l1)
     goto failed;
   
+  if(!rasqal_literal_is_string_literal(l1))
+    goto failed;
+
   s = rasqal_literal_as_counted_string(l1, &len, eval_context->flags, error_p);
   if(error_p && *error_p)
     goto failed;
