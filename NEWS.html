@@ -16,15 +16,16 @@ Not yet released.<br />
 Added <code>EXISTS</code>, <code>NOT EXISTS</code> and execution of <code>MINUS</code><br />
 Added SPARQL Update <code>DELETE</code> with <code>INSERT</code> and <code>USING</code><br />
 Fixed wrong answers from <code>GROUP BY</code>, <code>HAVING</code>, aggregates, <code>VALUES</code>, subqueries, <code>OPTIONAL</code> and <code>GRAPH</code><br />
+Fixed <code>SUBSTR()</code>, <code>REPLACE()</code>, casts, comparisons and conditions in expressions<br />
 Made joins much faster by indexing triples, and large queries faster to parse<br />
 <code>SERVICE</code> can use a variable endpoint, sends valid queries and obeys <code>noNet</code><br />
 Stricter: malformed Unicode escapes, disallowed IRI characters and incomplete queries are now errors<br />
 Added reading and writing of the SPARQL Results JSON (SRJ) format<br />
 Added an API and the <code>rasqal-compare</code> utility to compare query results<br />
 Removed the experimental LAQRS query language and the mKR results format<br />
-Now requires Raptor 2.0.15 or newer, and supports PCRE2<br />
+Now requires Raptor 2.0.15 or newer, recommends 2.0.17, and supports PCRE2<br />
 Fixed crashes and memory errors in the SPARQL parser and results readers<br />
-Made many other fixes and improvements, including fixing over 50 reported issues.
+Made many other fixes and improvements, including fixing over 80 reported issues.
 </p>
 
 <p>See the <a href="RELEASE.html#rel0_9_34">Rasqal 0.9.34 Release Notes</a>

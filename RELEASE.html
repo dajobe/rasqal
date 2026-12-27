@@ -75,6 +75,32 @@
 <li><a href="https://github.com/dajobe/rasqal/issues/140">140</a>: REPLACE with the i flag returns unbound in PCRE1 builds</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/141">141</a>: Variable use warnings ignore variable scope: false and missing warnings</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/142">142</a>: HTML results make a link from any IRI, including javascript:</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/145">145</a>: Triples around a nested group take in the triples of a later OPTIONAL, MINUS, UNION or EXISTS, giving wrong rows</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/147">147</a>: Example rasqal-mcp-server uses an old MCP revision and sends invalid error replies</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/149">149</a>: STRSTARTS, STRENDS and CONTAINS free their first argument twice when the second fails</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/150">150</a>: A decimal used as a condition is a type error instead of true or false</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/151">151</a>: SUBSTR gives wrong results or no value when the start or length is outside the string</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/152">152</a>: A comment at the end of a query is a syntax error if there is no newline after it</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/153">153</a>: DESCRIBE * is accepted by the sparql11-update language</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/154">154</a>: Casting a decimal or double with a fraction to xsd:integer gives no value</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/155">155</a>: Comparing literals with an unknown datatype depends on their length</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/156">156</a>: &amp;&amp; gives the wrong result when its left side is an error</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/157">157</a>: Very small doubles count as false in conditions</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/158">158</a>: SUBSTR fails for a length over 2147483647 and truncates fractional positions</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/159">159</a>: SUBSTR accepts numbers, booleans and dates and keeps their datatype</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/160">160</a>: STRLEN returns -1 for a string that is not valid UTF-8</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/161">161</a>: A line break or comment after PREFIX or AS is a syntax error</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/162">162</a>: REGEX with an IRI as the pattern passes NULL to the regex library</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/163">163</a>: Comparing an unbound variable gives false instead of an error, so negated filters keep wrong rows</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/164">164</a>: GROUP BY merges groups that differ after an unbound key</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/165">165</a>: GROUP BY loses rows when a key is an error</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/166">166</a>: ORDER BY ignores the keys after an unbound or failing key</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/167">167</a>: ORDER BY DESC puts unbound values first instead of last</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/168">168</a>: REPLACE removes the language tag from its argument</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/169">169</a>: AVG gives a wrong number when a row is an error or unbound</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/170">170</a>: AVG(DISTINCT) depends on the order of the rows when some are errors</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/171">171</a>: SUM gives a wrong result for errors, unbound values and empty groups</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/172">172</a>: Unchecked allocation and log message faults</li>
 </ul>
 
 <h3>Changes that may affect existing queries and programs</h3>
@@ -104,7 +130,40 @@ gives a warning.  Fixes <a href="https://github.com/dajobe/rasqal/issues/128">Is
 </ul>
 
 <p>Some valid queries return different answers because 0.9.33 was wrong.
-The query engine changes below describe them.</p>
+The query engine changes below describe them.  Those most likely to be
+noticed are:</p>
+<ul>
+<li><code>SUBSTR()</code> of a number, boolean or date is now an error.
+0.9.33 returned part of its text with the same datatype.  Use
+<code>STR()</code> on the value first.  Fixes <a href="https://github.com/dajobe/rasqal/issues/159">Issue #159</a></li>
+<li><code>SUBSTR()</code> rounds a fractional start or length rather than
+truncating it, and may return an empty string.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/151">Issue #151</a> and <a href="https://github.com/dajobe/rasqal/issues/158">Issue #158</a></li>
+<li>Comparing two literals that have the same unknown datatype and
+different text with <code>=</code> or <code>!=</code> is always an error,
+since they may have the same value.  0.9.33 said that they were not equal
+unless they had the same length.  Use <code>sameTerm()</code> to compare
+them as terms.  Fixes <a href="https://github.com/dajobe/rasqal/issues/155">Issue #155</a></li>
+<li><code>REGEX()</code> and <code>REPLACE()</code> with a pattern or flags
+that are not strings, such as an IRI or a number, are errors.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/162">Issue #162</a></li>
+<li><code>AVG()</code> and <code>SUM()</code> have no value when their
+expression is an error or unbound for any row of the group.  0.9.33 left
+those rows out of the total, and <code>AVG()</code> still divided by their
+number.  Use <code>FILTER(BOUND(?x))</code> or
+<code>COALESCE(?x, 0)</code> to choose what such rows mean.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/169">Issue #169</a> and <a href="https://github.com/dajobe/rasqal/issues/171">Issue #171</a></li>
+<li><code>GROUP BY</code> can return more groups and rows when a key is
+unbound or an error.  Fixes <a href="https://github.com/dajobe/rasqal/issues/164">Issue #164</a> and <a href="https://github.com/dajobe/rasqal/issues/165">Issue #165</a></li>
+<li><code>ORDER BY DESC()</code> puts unbound values last, not first.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/167">Issue #167</a></li>
+<li>A decimal used as a condition is true unless it is zero, where it
+was an error, and a double very close to zero such as
+<code>1e-20</code> is true, where it was false.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/150">Issue #150</a> and <a href="https://github.com/dajobe/rasqal/issues/157">Issue #157</a></li>
+<li>Subtraction written without spaces: <code>5-2</code> gave 7 and now
+gives 3.</li>
+</ul>
 
 <p>Programs that allocate a <code>rasqal_evaluation_context</code>
 themselves, for example on the stack, must be recompiled and must set the
@@ -134,6 +193,12 @@ never bound, now check each <code>SELECT</code> separately and also check
 <code>UNION</code> alternatives and the templates of SPARQL updates.  This
 removes some warnings and adds others, so the exit status of
 <code>roqet(1)</code> can change for a query that has not.  Fixes <a href="https://github.com/dajobe/rasqal/issues/141">Issue #141</a></p>
+
+<p>A program that sets a log handler now receives a message at the trace
+level each time an expression is an error for a row, which is normal for
+queries such as a filter on an unbound variable.  Handlers should ignore
+that level if they do not want these.  Nothing is printed for them when
+no handler is set.</p>
 
 <p>HTML query results now make a link only from <code>http</code>,
 <code>https</code>, <code>ftp</code> and <code>mailto</code> IRIs, and show
@@ -176,6 +241,13 @@ extension function calls and casts.</p>
 <code>3 -1</code> and <code>1 +2 *3</code>, which gave wrong answers or
 wrote outside a buffer.</p>
 
+<p>Accepted a line break or comment after <code>PREFIX</code> and
+<code>AS</code>, and a comment at the end of a query with no newline after
+it.  Fixes <a href="https://github.com/dajobe/rasqal/issues/152">Issue #152</a> and <a href="https://github.com/dajobe/rasqal/issues/161">Issue #161</a></p>
+
+<p><code>DESCRIBE *</code> is rejected by the <code>sparql11-update</code>
+language, as other queries are.  Fixes <a href="https://github.com/dajobe/rasqal/issues/153">Issue #153</a></p>
+
 <p>Large triple blocks, object lists and predicate lists no longer
 overflow the parser stack.  Fixes <a href="https://github.com/dajobe/rasqal/issues/26">Issue #26</a> and <a href="https://github.com/dajobe/rasqal/issues/32">Issue #32</a></p>
 
@@ -208,6 +280,14 @@ Fixes <a href="https://github.com/dajobe/rasqal/issues/54">Issue #54</a>, <a hre
 <code>COUNT(DISTINCT *)</code> counts distinct rows.  Fixes <a href="https://github.com/dajobe/rasqal/issues/97">Issue #97</a></li>
 <li><code>GROUP_CONCAT</code> uses its <code>SEPARATOR</code> and keeps a
 language shared by all values.  Fixes <a href="https://github.com/dajobe/rasqal/issues/59">Issue #59</a></li>
+<li><code>GROUP BY</code> keeps apart groups that differ in a key after
+an unbound one, and keeps the rows where a key is an error.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/164">Issue #164</a> and <a href="https://github.com/dajobe/rasqal/issues/165">Issue #165</a></li>
+<li><code>AVG()</code> and <code>SUM()</code> have no value if their
+expression is an error or unbound for a row, or is not a number.  An
+empty group gives 0.  Fixes <a href="https://github.com/dajobe/rasqal/issues/169">Issue #169</a> and <a href="https://github.com/dajobe/rasqal/issues/171">Issue #171</a></li>
+<li><code>DISTINCT</code> in an aggregate no longer depends on the order
+of the rows when some are errors.  Fixes <a href="https://github.com/dajobe/rasqal/issues/170">Issue #170</a></li>
 </ul>
 
 <p>Fixed <code>GRAPH</code> with a variable losing the results of some
@@ -233,6 +313,40 @@ different spellings such as <code>1.0</code> and <code>01.0</code> are
 different terms, and plain literals match the same
 <code>xsd:string</code> literals.  Boolean literals keep their spelling.
 Fixes <a href="https://github.com/dajobe/rasqal/issues/40">Issue #40</a>, <a href="https://github.com/dajobe/rasqal/issues/66">Issue #66</a>, <a href="https://github.com/dajobe/rasqal/issues/86">Issue #86</a> and <a href="https://github.com/dajobe/rasqal/issues/87">Issue #87</a></p>
+
+<p><code>ORDER BY</code> now uses the keys after one that is unbound in
+both rows, and <code>DESC()</code> puts unbound values last.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/166">Issue #166</a> and <a href="https://github.com/dajobe/rasqal/issues/167">Issue #167</a></p>
+
+<p>Fixed expressions and functions:</p>
+<ul>
+<li><code>&amp;&amp;</code> with an error on its left side is false when
+the right side is false and otherwise an error.  It was the other way
+round.  Fixes <a href="https://github.com/dajobe/rasqal/issues/156">Issue #156</a></li>
+<li>A decimal can be used as a condition, and a double very close to zero
+is true.  Fixes <a href="https://github.com/dajobe/rasqal/issues/150">Issue #150</a> and <a href="https://github.com/dajobe/rasqal/issues/157">Issue #157</a></li>
+<li>Casting a decimal or double to <code>xsd:integer</code> removes the
+fraction, and no longer fails when there is one.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/154">Issue #154</a></li>
+<li>Comparing literals with the same unknown datatype no longer depends on
+their lengths, and <code>IN</code> and <code>NOT IN</code> look at the
+values after one that is an error.  Fixes <a href="https://github.com/dajobe/rasqal/issues/155">Issue #155</a></li>
+<li><code>SUBSTR()</code> follows XPath <code>fn:substring</code> for
+positions outside the string, fractional positions and lengths over
+2147483647, and is an error for a value that is not a string.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/151">Issue #151</a>, <a href="https://github.com/dajobe/rasqal/issues/158">Issue #158</a> and <a href="https://github.com/dajobe/rasqal/issues/159">Issue #159</a></li>
+<li><code>STRLEN()</code> of a string that is not valid UTF-8 is an
+error.  It returned -1.  Fixes <a href="https://github.com/dajobe/rasqal/issues/160">Issue #160</a></li>
+<li><code>REGEX()</code> and <code>REPLACE()</code> with a pattern or
+flags that are not strings are errors.  An IRI as the pattern could crash.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/162">Issue #162</a></li>
+<li><code>REPLACE()</code> no longer removes the language or datatype of
+the value it is given, which changed later uses of the same variable.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/168">Issue #168</a></li>
+<li><code>STRSTARTS()</code>, <code>STRENDS()</code> and
+<code>CONTAINS()</code> no longer free a value twice when their second
+argument is an error.  Fixes <a href="https://github.com/dajobe/rasqal/issues/149">Issue #149</a></li>
+</ul>
 
 <p>Fixed integer arithmetic outside the range of an <code>int</code>,
 which wrapped around, and division and <code>ABS()</code> of doubles
@@ -372,13 +486,21 @@ results such as <code>ntriples</code>.</p>
 
 <p>Added an example Model Context Protocol server that runs SPARQL
 queries, <code>rasqal-mcp-server</code>.  It is neither supported nor
-installed.</p>
+installed, and uses the 2024-11-05 revision of the protocol.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/147">Issue #147</a></p>
+
+<p>Removed the <code>testrunner</code> utility, which was never installed
+and no longer built.</p>
 
 
 <h3>Configuration and build changes</h3>
 
 <p>Added support for PCRE2, which is used in preference to PCRE.
 Fixes <a href="https://github.com/dajobe/rasqal/issues/12">Issue #12</a></p>
+
+<p>Raptor 2.0.17 or newer is recommended.  Raptor 2.0.16 and older have
+a heap buffer overflow, CVE-2025-71436, that Rasqal cannot guard
+against.</p>
 
 <p>Fixed Rasqal for changes in Raptor 2.0.17 that caused empty strings.
 Fixes <a href="https://github.com/dajobe/rasqal/issues/35">Issue #35</a> and <a href="https://github.com/dajobe/rasqal/issues/36">Issue #36</a></p>
@@ -411,6 +533,13 @@ in <a href="https://github.com/dajobe/rasqal/pull/6">Pull Request #6</a> by Mich
 parser, the query results readers and the query engine, many of them found
 by fuzzing.  Queries and results from untrusted sources could trigger
 some of these.</p>
+
+<p>Literals with a language longer than 255 bytes are now rejected where
+they are converted to Raptor terms, which could read outside the language
+string.</p>
+
+<p>Removed the remaining mentions of the LAQRS and RDQL query languages
+from the documentation, tests and build files.</p>
 
 <p>Fixed callbacks being called through incompatible function pointers,
 from <a href="https://github.com/dajobe/rasqal/pull/106">Pull Request #106</a> by Mike Kruskal, and made an internal table constant, from
