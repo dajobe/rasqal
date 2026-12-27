@@ -71,7 +71,7 @@ static rasqal_literal* rasqal_srj_create_literal(rasqal_world* world, const char
 static int rasqal_query_results_write_srj(rasqal_query_results_formatter* formatter, raptor_iostream *iostr, rasqal_query_results* results, raptor_uri *base_uri);
 static void rasqal_srj_write_head(raptor_iostream* iostr, rasqal_query_results* results);
 static void rasqal_srj_write_boolean(raptor_iostream* iostr, rasqal_query_results* results);
-static void rasqal_srj_write_results(raptor_iostream* iostr, rasqal_query_results* results, rasqal_query* query);
+static int rasqal_srj_write_results(raptor_iostream* iostr, rasqal_query_results* results, rasqal_query* query);
 static void rasqal_srj_write_uri(raptor_iostream* iostr, raptor_uri* uri);
 static void rasqal_srj_write_literal(raptor_iostream* iostr, rasqal_literal* literal);
 static void rasqal_srj_write_bnode(raptor_iostream* iostr, const unsigned char* bnode_id);
@@ -1144,7 +1144,7 @@ rasqal_srj_write_boolean(raptor_iostream* iostr, rasqal_query_results* results)
 }
 
 /* Write results section */
-static void
+static int
 rasqal_srj_write_results(raptor_iostream* iostr, rasqal_query_results* results, rasqal_query* query)
 {
   int row_comma = 0;
@@ -1209,14 +1209,19 @@ rasqal_srj_write_results(raptor_iostream* iostr, rasqal_query_results* results, 
           case RASQAL_LITERAL_DATETIME:
           case RASQAL_LITERAL_DATE:
           case RASQAL_LITERAL_UDT:
+          case RASQAL_LITERAL_INTEGER_SUBTYPE:
+            rasqal_srj_write_literal(iostr, l);
+            break;
           case RASQAL_LITERAL_PATTERN:
           case RASQAL_LITERAL_QNAME:
           case RASQAL_LITERAL_VARIABLE:
-          case RASQAL_LITERAL_INTEGER_SUBTYPE:
           case RASQAL_LITERAL_UNKNOWN:
           default:
-            rasqal_srj_write_literal(iostr, l);
-            break;
+            rasqal_log_error_simple(rasqal_query_results_get_world(results),
+                                    RAPTOR_LOG_LEVEL_ERROR, NULL,
+                                    "Cannot turn literal type %u into SRJ",
+                                    l->type);
+            return 1;
         }
 
         raptor_iostream_counted_string_write(" }", 2, iostr);
@@ -1232,6 +1237,7 @@ rasqal_srj_write_results(raptor_iostream* iostr, rasqal_query_results* results, 
 
   raptor_iostream_counted_string_write("\n    ]\n", 6, iostr);
   raptor_iostream_counted_string_write("  }", 3, iostr);
+  return 0;
 }
 
 /* Main writer function */
@@ -1270,7 +1276,8 @@ rasqal_query_results_write_srj(rasqal_query_results_formatter* formatter,
   }
 
   /* Write results section */
-  rasqal_srj_write_results(iostr, results, query);
+  if(rasqal_srj_write_results(iostr, results, query))
+    return 1;
 
 done:
   /* Write closing brace */

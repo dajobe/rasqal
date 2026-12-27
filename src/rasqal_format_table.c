@@ -56,9 +56,9 @@ rasqal_free_chararray(void* object)
   values = RASQAL_GOOD_CAST(char**, object);
   for(i = 0; values[i] != RASQAL_GOOD_CAST(char*, -1); i++) {
     if(values[i])
-      free(values[i]);
+      rasqal_free_memory(values[i]);
   }
-  free(values);
+  RASQAL_FREE(char**, values);
 }
 
 
@@ -136,6 +136,11 @@ rasqal_query_results_write_table_bindings(raptor_iostream *iostr,
       rc = 1;
       goto tidy;
     }
+    values[bindings_count] = RASQAL_GOOD_CAST(char*, -1);
+    if(raptor_sequence_push(seq, values)) {
+      rc = 1;
+      goto tidy;
+    }
 
     for(i = 0; i < bindings_count; i++) {
       rasqal_literal *l = rasqal_query_results_get_binding_value(results, i);
@@ -144,6 +149,14 @@ rasqal_query_results_write_table_bindings(raptor_iostream *iostr,
       
       if(!l)
         continue;
+
+      if(l->type <= RASQAL_LITERAL_UNKNOWN || l->type > RASQAL_LITERAL_LAST) {
+        rasqal_log_error_simple(world, RAPTOR_LOG_LEVEL_ERROR, NULL,
+                                "Cannot turn literal type %u into table data",
+                                l->type);
+        rc = 1;
+        goto tidy;
+      }
 
       str_iostr = raptor_new_iostream_to_string(world->raptor_world_ptr,
                                                 (void**)&values[i], &v_len,
@@ -158,9 +171,6 @@ rasqal_query_results_write_table_bindings(raptor_iostream *iostr,
       if(v_len > widths[i])
         widths[i] = v_len;
     }
-    values[i] = RASQAL_GOOD_CAST(char*, -1);
-
-    raptor_sequence_push(seq, values);
 
     rasqal_query_results_next(results);
   }

@@ -3173,9 +3173,14 @@ test_format_writes(rasqal_world* world)
   int failed = 0;
 
   for(i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-    char* expected = test_write_format(world, cases[i].name, NULL, NULL);
-    char* found = test_write_format(world, NULL, cases[i].uri,
-                                    cases[i].mime_type);
+    char* expected;
+    char* found;
+
+    if(!strcmp(cases[i].name, "rdfxml") &&
+       !raptor_world_is_serializer_name(world->raptor_world_ptr, "rdfxml-abbrev"))
+      continue;
+    expected = test_write_format(world, cases[i].name, NULL, NULL);
+    found = test_write_format(world, NULL, cases[i].uri, cases[i].mime_type);
 
     if(!expected || !*expected || !found || strcmp(expected, found)) {
       fprintf(stderr, "Format %s wrote '%s' expected '%s'\n", cases[i].name,
@@ -3405,7 +3410,11 @@ int
 main(int argc, char *argv[])
 {
   static const char* const write_error_formats[] = {
-    "rdfxml", "turtle", "xml", "json", "csv", "tsv", "html", NULL
+    "rdfxml", "turtle", "xml", "json", "csv", "tsv", "html", "table",
+#ifdef RASQAL_RESULT_FORMAT_SRJ
+    "srj",
+#endif
+    NULL
   };
   const char *program = rasqal_basename(argv[0]);
   rasqal_world* world = NULL;
