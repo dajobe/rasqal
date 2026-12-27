@@ -240,7 +240,10 @@ rasqal_query_results_rdf_write(rasqal_query_results_formatter* formatter,
   rasqal_query_results_format_rdf* formatter_context;
   int i;
   int size;
-  raptor_term* resultset_node;
+  /* statement.subject and statement.object share these terms */
+  raptor_term* resultset_node = NULL;
+  raptor_term* row_node = NULL;
+  raptor_term* binding_node = NULL;
   raptor_serializer* ser;
   raptor_statement statement;
   int rc = 0;
@@ -263,6 +266,8 @@ rasqal_query_results_rdf_write(rasqal_query_results_formatter* formatter,
   }
   
 
+  raptor_statement_init(&statement, raptor_world_ptr);
+
   /* Start serializing */
   ser = raptor_new_serializer(raptor_world_ptr,
                               formatter_context->write_format_name);
@@ -277,8 +282,6 @@ rasqal_query_results_rdf_write(rasqal_query_results_formatter* formatter,
                                   (const unsigned char *)"rs");
   raptor_serializer_set_namespace(ser, formatter_context->rdf_ns_uri,
                                   (const unsigned char *)"rdf");
-
-  raptor_statement_init(&statement, raptor_world_ptr);
 
   /* create a result set blank node term */
   resultset_node = raptor_new_term_from_blank(raptor_world_ptr, NULL);
@@ -318,7 +321,7 @@ rasqal_query_results_rdf_write(rasqal_query_results_formatter* formatter,
   /* data triples */
   size = rasqal_query_results_get_bindings_count(results);
   while(!rasqal_query_results_finished(results)) {
-    raptor_term* row_node = raptor_new_term_from_blank(raptor_world_ptr, NULL);
+    row_node = raptor_new_term_from_blank(raptor_world_ptr, NULL);
 
     /* Result row triples */
     statement.subject = resultset_node;
@@ -330,11 +333,10 @@ rasqal_query_results_rdf_write(rasqal_query_results_formatter* formatter,
 
     /* Binding triples */
     for(i = 0; i < size; i++) {
-      raptor_term* binding_node = raptor_new_term_from_blank(raptor_world_ptr,
-                                                             NULL);
       const unsigned char *name;
       rasqal_literal *l;
 
+      binding_node = raptor_new_term_from_blank(raptor_world_ptr, NULL);
       name = rasqal_query_results_get_binding_name(results, i);
       l = rasqal_query_results_get_binding_value(results, i);
 
@@ -392,39 +394,38 @@ rasqal_query_results_rdf_write(rasqal_query_results_formatter* formatter,
                                   NULL,
                                   "Cannot turn literal type %u into RDF",
                                   l->type);
+          rc = 1;
           goto tidy;
         }
 
         if(!statement.object) {
-          raptor_free_term(statement.predicate);
-          raptor_free_term(binding_node);
-          raptor_free_term(row_node);
-          raptor_free_term(resultset_node);
-          raptor_free_serializer(ser);
           rc = 1;
           goto tidy;
         }
 
         raptor_serializer_serialize_statement(ser, &statement);
-        raptor_free_term(statement.predicate);
-        raptor_free_term(statement.object);
+        raptor_free_term(statement.predicate); statement.predicate = NULL;
+        raptor_free_term(statement.object); statement.object = NULL;
       }
 
-      raptor_free_term(binding_node);
+      raptor_free_term(binding_node); binding_node = NULL;
     }
     
     rasqal_query_results_next(results);
 
-    raptor_free_term(row_node);
+    raptor_free_term(row_node); row_node = NULL;
   }
-
-  raptor_free_term(resultset_node);
 
   raptor_serializer_serialize_end(ser);
 
-  raptor_free_serializer(ser);
-
   tidy:
+  /* Here statement.object is NULL or one of the shared terms */
+  raptor_free_term(statement.predicate);
+  raptor_free_term(binding_node);
+  raptor_free_term(row_node);
+  raptor_free_term(resultset_node);
+  if(ser)
+    raptor_free_serializer(ser);
 
   return rc;
 }

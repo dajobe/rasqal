@@ -3148,6 +3148,62 @@ test_format_writes(rasqal_world* world)
 }
 
 
+/* Write results with a literal that cannot be an RDF term.  Reading a row
+ * makes its values RDF terms so change the row after that.  Run this with a
+ * memory checker to see that everything is freed. */
+static int
+test_rdf_write_error(rasqal_world* world)
+{
+  raptor_uri* base;
+  unsigned char* pattern;
+  rasqal_literal* l = NULL;
+  rasqal_query_results* results;
+  raptor_iostream* iostr;
+  void* output = NULL;
+  int errors = 0;
+  int rc = 0;
+
+  if(!raptor_world_is_serializer_name(world->raptor_world_ptr, "rdfxml"))
+    return 0;
+
+  base = raptor_new_uri(world->raptor_world_ptr,
+                        (const unsigned char*)"http://example.org/test.csv");
+  if(!base)
+    return 1;
+
+  results = rasqal_new_query_results_from_string(world,
+      RASQAL_QUERY_RESULTS_BINDINGS, base, "v,w\r\na,b\r\nc,d\r\n", 0);
+  iostr = raptor_new_iostream_to_string(world->raptor_world_ptr, &output,
+                                        NULL, NULL);
+  /* an empty pattern */
+  pattern = RASQAL_CALLOC(unsigned char*, 1, 1);
+  if(pattern)
+    l = rasqal_new_pattern_literal(world, pattern, NULL);
+
+  if(results && iostr && l &&
+     !rasqal_row_set_value_at(rasqal_query_results_get_current_row(results),
+                              1, l)) {
+    rasqal_world_set_log_handler(world, &errors, test_rdf_results_log_handler);
+    rc = rasqal_query_results_write(iostr, results, "rdfxml", NULL, NULL, base);
+    rasqal_world_set_log_handler(world, NULL, NULL);
+  }
+  if(!rc || errors != 1)
+    fprintf(stderr, "Writing a pattern as RDF returned %d with %d errors\n",
+            rc, errors);
+
+  if(l)
+    rasqal_free_literal(l);
+  if(iostr)
+    raptor_free_iostream(iostr);
+  if(output)
+    raptor_free_memory(output);
+  if(results)
+    rasqal_free_query_results(results);
+  raptor_free_uri(base);
+  return !rc || errors != 1;
+}
+
+
 static int
 test_format_lookups(rasqal_world* world)
 {
@@ -3338,6 +3394,11 @@ main(int argc, char *argv[])
 
   if(test_xml_results(world)) {
     fprintf(stderr, "%s: FAILED XML results test\n", program);
+    failures++;
+  }
+
+  if(test_rdf_write_error(world)) {
+    fprintf(stderr, "%s: FAILED RDF results write error test\n", program);
     failures++;
   }
 
