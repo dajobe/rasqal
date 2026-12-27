@@ -87,8 +87,8 @@ rasqal_query_results_write_json1(rasqal_query_results_formatter* formatter,
 
   if(type != RASQAL_QUERY_RESULTS_BINDINGS &&
      type != RASQAL_QUERY_RESULTS_BOOLEAN) {
-    rasqal_log_error_simple(query->world, RAPTOR_LOG_LEVEL_ERROR,
-                            &query->locator,
+    rasqal_log_error_simple(world, RAPTOR_LOG_LEVEL_ERROR,
+                            query ? &query->locator : NULL,
                             "Cannot write JSON for %s query result format",
                             rasqal_query_results_type_label(type));
     return 1;
@@ -227,8 +227,9 @@ rasqal_query_results_write_json1(rasqal_query_results_formatter* formatter,
           case RASQAL_LITERAL_UNKNOWN:
           default:
             rasqal_log_error_simple(world, RAPTOR_LOG_LEVEL_ERROR, NULL,
-                                    "Cannot turn literal type %u into XML",
+                                    "Cannot turn literal type %u into JSON",
                                     l->type);
+            return 1;
         }
       }
 

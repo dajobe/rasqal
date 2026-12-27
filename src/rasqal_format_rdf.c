@@ -1003,7 +1003,8 @@ rasqal_query_results_turtle_write(rasqal_query_results_formatter* formatter,
         raptor_iostream_counted_string_write("rs:variable   \"", 15, iostr);
         raptor_iostream_string_write(name, iostr);
         raptor_iostream_counted_string_write("\" ;\n                                      rs:value      ", 56, iostr);
-        rasqal_literal_write_turtle(l, iostr);
+        if(rasqal_literal_write_turtle(l, iostr))
+          return 1;
 
         raptor_iostream_counted_string_write("\n                                    ] ", 39, iostr);
         column_semicolon = 1;

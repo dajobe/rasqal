@@ -156,6 +156,7 @@ rasqal_query_results_write_sv(raptor_iostream *iostr,
                               const char* eol_str,
                               size_t eol_str_len)
 {
+  rasqal_world* world = rasqal_query_results_get_world(results);
   rasqal_query* query = rasqal_query_results_get_query(results);
   int i;
   int vars_count;
@@ -163,8 +164,8 @@ rasqal_query_results_write_sv(raptor_iostream *iostr,
   /* Handle both variable binding results (SELECT) and boolean results (ASK) */
   if(!rasqal_query_results_is_bindings(results) &&
      !rasqal_query_results_is_boolean(results)) {
-    rasqal_log_error_simple(query->world, RAPTOR_LOG_LEVEL_ERROR,
-                            &query->locator,
+    rasqal_log_error_simple(world, RAPTOR_LOG_LEVEL_ERROR,
+                            query ? &query->locator : NULL,
                             "Can only write %s format for variable binding or boolean results",
                             label);
     return 1;
@@ -175,8 +176,8 @@ rasqal_query_results_write_sv(raptor_iostream *iostr,
     int boolean_result = rasqal_query_results_get_boolean(results);
 
     if(boolean_result < 0) {
-      rasqal_log_error_simple(query->world, RAPTOR_LOG_LEVEL_ERROR,
-                              &query->locator,
+      rasqal_log_error_simple(world, RAPTOR_LOG_LEVEL_ERROR,
+                              query ? &query->locator : NULL,
                               "Failed to get boolean result for %s format",
                               label);
       return 1;
@@ -295,10 +296,11 @@ rasqal_query_results_write_sv(raptor_iostream *iostr,
 
           case RASQAL_LITERAL_UNKNOWN:
           default:
-            rasqal_log_error_simple(query->world, RAPTOR_LOG_LEVEL_ERROR,
-                                    &query->locator,
+            rasqal_log_error_simple(world, RAPTOR_LOG_LEVEL_ERROR,
+                                    query ? &query->locator : NULL,
                                     "Cannot turn literal type %u into %s",
                                     l->type, label);
+            return 1;
         }
       }
 

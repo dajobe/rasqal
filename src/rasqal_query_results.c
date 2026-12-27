@@ -3148,11 +3148,11 @@ test_format_writes(rasqal_world* world)
 }
 
 
-/* Write results with a literal that cannot be an RDF term.  Reading a row
+/* Write results with a literal that the format cannot write.  Reading a row
  * makes its values RDF terms so change the row after that.  Run this with a
  * memory checker to see that everything is freed. */
 static int
-test_rdf_write_error(rasqal_world* world)
+test_write_error(rasqal_world* world, const char* format)
 {
   raptor_uri* base;
   unsigned char* pattern;
@@ -3163,7 +3163,8 @@ test_rdf_write_error(rasqal_world* world)
   int errors = 0;
   int rc = 0;
 
-  if(!raptor_world_is_serializer_name(world->raptor_world_ptr, "rdfxml"))
+  if(!strcmp(format, "rdfxml") &&
+     !raptor_world_is_serializer_name(world->raptor_world_ptr, format))
     return 0;
 
   base = raptor_new_uri(world->raptor_world_ptr,
@@ -3183,13 +3184,16 @@ test_rdf_write_error(rasqal_world* world)
   if(results && iostr && l &&
      !rasqal_row_set_value_at(rasqal_query_results_get_current_row(results),
                               1, l)) {
+    /* HTML can show a pattern, but no format can write this type */
+    l->type = RASQAL_LITERAL_UNKNOWN;
     rasqal_world_set_log_handler(world, &errors, test_rdf_results_log_handler);
-    rc = rasqal_query_results_write(iostr, results, "rdfxml", NULL, NULL, base);
+    rc = rasqal_query_results_write(iostr, results, format, NULL, NULL, base);
     rasqal_world_set_log_handler(world, NULL, NULL);
+    l->type = RASQAL_LITERAL_PATTERN;
   }
   if(!rc || errors != 1)
-    fprintf(stderr, "Writing a pattern as RDF returned %d with %d errors\n",
-            rc, errors);
+    fprintf(stderr, "Writing a bad literal as %s returned %d with %d errors\n",
+            format, rc, errors);
 
   if(l)
     rasqal_free_literal(l);
@@ -3357,6 +3361,9 @@ print_bindings_results_simple(rasqal_query_results *results, FILE* output)
 int
 main(int argc, char *argv[])
 {
+  static const char* const write_error_formats[] = {
+    "rdfxml", "turtle", "xml", "json", "csv", "tsv", "html", NULL
+  };
   const char *program = rasqal_basename(argv[0]);
   rasqal_world* world = NULL;
   int failures = 0;
@@ -3397,9 +3404,12 @@ main(int argc, char *argv[])
     failures++;
   }
 
-  if(test_rdf_write_error(world)) {
-    fprintf(stderr, "%s: FAILED RDF results write error test\n", program);
-    failures++;
+  for(i = 0; write_error_formats[i]; i++) {
+    if(test_write_error(world, write_error_formats[i])) {
+      fprintf(stderr, "%s: FAILED %s results write error test\n", program,
+              write_error_formats[i]);
+      failures++;
+    }
   }
 
   if(test_format_lookups(world)) {

@@ -181,7 +181,8 @@ rasqal_query_results_write_html_bindings(raptor_iostream *iostr,
       rasqal_literal *l = rasqal_query_results_get_binding_value(results, i);
 
       raptor_iostream_counted_string_write("      <td>", 10, iostr);
-      rasqal_iostream_write_html_literal(world, iostr, l);
+      if(rasqal_iostream_write_html_literal(world, iostr, l))
+        return 1;
       raptor_iostream_counted_string_write("</td>\n", 6, iostr);
     }
 
@@ -235,6 +236,7 @@ rasqal_query_results_write_html(rasqal_query_results_formatter* formatter,
                                 rasqal_query_results* results,
                                 raptor_uri *base_uri)
 {
+  rasqal_world* world = rasqal_query_results_get_world(results);
   rasqal_query* query = rasqal_query_results_get_query(results);
   rasqal_query_results_type type;
 
@@ -242,8 +244,8 @@ rasqal_query_results_write_html(rasqal_query_results_formatter* formatter,
 
   if(type != RASQAL_QUERY_RESULTS_BINDINGS &&
      type != RASQAL_QUERY_RESULTS_BOOLEAN) {
-    rasqal_log_error_simple(query->world, RAPTOR_LOG_LEVEL_ERROR,
-                            &query->locator,
+    rasqal_log_error_simple(world, RAPTOR_LOG_LEVEL_ERROR,
+                            query ? &query->locator : NULL,
                             "Cannot write HTML Table for %s query result format",
                             rasqal_query_results_type_label(type));
     return 1;
@@ -265,8 +267,10 @@ rasqal_query_results_write_html(rasqal_query_results_formatter* formatter,
 
   if(rasqal_query_results_is_boolean(results))
     rasqal_query_results_write_html_boolean(iostr, results);
-  else if(rasqal_query_results_is_bindings(results))
-    rasqal_query_results_write_html_bindings(iostr, results);
+  else if(rasqal_query_results_is_bindings(results)) {
+    if(rasqal_query_results_write_html_bindings(iostr, results))
+      return 1;
+  }
 
   raptor_iostream_counted_string_write("</body>\n", 8, iostr);
   raptor_iostream_counted_string_write("</html>\n", 8, iostr);
