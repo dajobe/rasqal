@@ -1,10 +1,14 @@
 # Rasqal MCP Server
 
-A reference implementation of a Model Context Protocol (MCP) server that demonstrates how to expose SPARQL query capabilities to AI agents. This serves as both a practical learning exercise for MCP protocol implementation and a working example of integrating Rasqal with modern AI tooling.
+An example Model Context Protocol (MCP) server that demonstrates how to expose
+SPARQL query capabilities to AI agents. This serves as both a practical learning
+exercise for MCP protocol implementation and a working example of integrating
+Rasqal with modern AI tooling.
 
 ## Purpose & Scope
 
-This is designed as **educational example code** rather than a production utility:
+This is designed as **educational example code** rather than a production
+utility:
 
 **Learning Objectives:**
 
@@ -60,12 +64,13 @@ Parameters:
   * `type` (string): "background" or "named"
   * `name` (string, optional): Named graph URI
 * `result_format` (string, optional): Output format (json, xml, csv, etc.)
-* `query_language` (string, optional): Query language (sparql, defaults to sparql)
+* `query_language` (string, optional): Query language (sparql, defaults to
+  sparql)
 
 Returns:
 
 * JSON SPARQL results format for SELECT/ASK queries
-* RDF serialization for CONSTRUCT/DESCRIBE queries
+* An error for CONSTRUCT/DESCRIBE queries, which are not supported
 * Error details for query failures
 
 #### `validate_sparql_query`
@@ -80,13 +85,15 @@ Parameters:
 Returns:
 
 * `valid` (boolean): Whether query is syntactically valid
-* `errors` (array): Parse error details with locations
-* `query_type` (string): SELECT/CONSTRUCT/ASK/DESCRIBE
+* `errors` (array): A general message, without the details of the error
+* `query_type` (string): SELECT/ASK, or CONSTRUCT for both CONSTRUCT and
+  DESCRIBE
 * `variables` (array): Query variables found (including SELECT * variables)
 
 #### `list_formats`
 
-List supported RDF input formats and result output formats with detailed descriptions.
+List supported RDF input formats and result output formats with detailed
+descriptions.
 
 Returns:
 
@@ -102,7 +109,8 @@ Returns:
 
 ### Format Support
 
-The server dynamically discovers all supported formats from the underlying Raptor and Rasqal libraries:
+The server dynamically discovers all supported formats from the underlying
+Raptor and Rasqal libraries:
 
 1. RDF Input Formats
 2. Result Output Formats
@@ -110,13 +118,15 @@ The server dynamically discovers all supported formats from the underlying Rapto
 
 ## Building
 
-The MCP server is built as part of the standard Rasqal build process:
+The MCP server needs YAJL.  It is not built by default or installed, so it has
+to be built by name after Rasqal:
 
 ```bash
 # From the top-level directory
 ./autogen.sh
 ./configure
 make
+make -C utils rasqal-mcp-server
 ```
 
 The binary will be created as `utils/rasqal-mcp-server`.
@@ -125,7 +135,8 @@ The binary will be created as `utils/rasqal-mcp-server`.
 
 ### Basic Usage
 
-The MCP server communicates via stdin/stdout using JSON-RPC 2.0:
+The MCP server communicates via stdin/stdout using JSON-RPC 2.0.  Each request
+must be on a single line:
 
 ```bash
 # Launch the server
@@ -167,7 +178,7 @@ echo '{
       "result_format": "json"
     }
   }
-}' | ./utils/rasqal-mcp-server
+}' | tr -d '\n' | ./utils/rasqal-mcp-server
 ```
 
 ### Format Discovery
@@ -223,46 +234,60 @@ Then type requests like:
 
 ### ✅ Completed Features
 
-1. **MCP Server Framework**: Full JSON-RPC 2.0 implementation with MCP specification compliance
+1. **MCP Server Framework**: JSON-RPC 2.0 over stdin/stdout, without batching
 2. **Command-Line Interface**: Comprehensive option parsing and help system
 3. **Tool Discovery**: `tools/list` method working correctly
-4. **Enhanced Format Discovery**: Dynamic format detection with detailed descriptions
+4. **Enhanced Format Discovery**: Dynamic format detection with detailed
+   descriptions
 5. **SPARQL Execution**: Basic query execution with result formatting
-6. **Query Validation**: Syntax checking, query type detection, and variable extraction
+6. **Query Validation**: Syntax checking, query type detection, and variable
+   extraction
 7. **Error Handling**: Proper JSON-RPC error responses with correct ID handling
 8. **Memory Management**: Clean resource handling and cleanup
 9. **File Logging**: Comprehensive logging system with `--log-file` support
-10. **MCP Protocol Compliance**: Full support for initialize, notifications, and tool responses
-11. **Enhanced Tool Responses**: Rich output with both content and structuredContent
+10. **MCP Protocol**: The `initialize`, `ping`, `tools/list` and `tools/call`
+    methods of the 2024-11-05 revision
+11. **Enhanced Tool Responses**: Rich output with both content and
+    structuredContent
 
 ### 🎯 Current Capabilities
 
-* **Server Initialization**: Proper MCP protocol initialization with capabilities and instructions
+* **Server Initialization**: Proper MCP protocol initialization with
+  capabilities and instructions
 * **Tool Listing**: Complete tool catalog with input schemas (3 core tools)
-* **Enhanced Format Discovery**: Real-time format detection with human-readable descriptions
+* **Enhanced Format Discovery**: Real-time format detection with human-readable
+  descriptions
 * **SPARQL Execution**: Working query execution with multiple output formats
-* **Query Validation**: Syntax checking, query type detection, and variable extraction for SELECT * queries
-* **Error Reporting**: Comprehensive error handling and reporting with proper request ID matching
+* **Query Validation**: Syntax checking, query type detection, and variable
+  extraction for SELECT * queries
+* **Error Reporting**: Comprehensive error handling and reporting with proper
+  request ID matching
 * **Command-Line Options**: Full CLI with help, version, and debugging support
 * **File Logging**: Persistent logging with structured output and timestamps
-* **MCP Compliance**: Full Model Context Protocol specification compliance
-* **Code Quality**: Clean, maintainable C code following best practices
+* **MCP Revision**: Only 2024-11-05, which uses `initialize`. Clients that
+  support only the 2026-07-28 revision cannot use this server.
 
 ## Benefits
 
-1. **AI-Driven SPARQL Development**: Enable AI assistants to help write, validate, and test SPARQL queries
-2. **Automated Testing Integration**: Seamless integration with AI-powered testing workflows
+1. **AI-Driven SPARQL Development**: Enable AI assistants to help write,
+   validate, and test SPARQL queries
+2. **Automated Testing Integration**: Seamless integration with AI-powered
+   testing workflows
 3. **Educational Tool**: AI tutors could use this to teach SPARQL interactively
-4. **Quality Assurance**: Automated query validation in CI/CD pipelines via AI agents
+4. **Quality Assurance**: Automated query validation in CI/CD pipelines via AI
+   agents
 5. **Rapid Prototyping**: Quick SPARQL experimentation with immediate feedback
-6. **Rich Format Information**: Detailed descriptions help users choose appropriate formats
-7. **Professional Output**: Enhanced tool responses provide better user experience
+6. **Rich Format Information**: Detailed descriptions help users choose
+   appropriate formats
+7. **Professional Output**: Enhanced tool responses provide better user
+   experience
 
 ## Troubleshooting
 
 ### Common Issues
 
-1. **Build failures**: Ensure YAJL is available and Rasqal is built with JSON support
+1. **Build failures**: Ensure YAJL is available and Rasqal is built with JSON
+   support
 2. **Runtime errors**: Check that data files exist and are readable
 3. **Format errors**: Verify that input/output formats are supported
 

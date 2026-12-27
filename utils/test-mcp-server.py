@@ -16,7 +16,7 @@ import json
 import subprocess
 import sys
 import time
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Union
 
 
 class MCPServerTester:
@@ -65,9 +65,12 @@ class MCPServerTester:
                 self.server_process.wait()
 
     def send_request(
-        self, request: Dict[str, Any], timeout: float = 5.0
+        self, request: Union[Dict[str, Any], str], timeout: float = 5.0
     ) -> Optional[Dict[str, Any]]:
-        """Send a JSON-RPC request to the server and return the response"""
+        """Send a JSON-RPC request to the server and return the response
+
+        A string is sent as it is, to test requests that are not valid.
+        """
         if not self.server_process:
             return None
 
@@ -84,7 +87,10 @@ class MCPServerTester:
 
             try:
                 # Send request
-                request_str = json.dumps(request) + "\n"
+                if isinstance(request, str):
+                    request_str = request + "\n"
+                else:
+                    request_str = json.dumps(request) + "\n"
                 self.server_process.stdin.write(request_str)
                 self.server_process.stdin.flush()
 
@@ -99,7 +105,16 @@ class MCPServerTester:
                 response = self.server_process.stdout.readline()
                 if response:
                     try:
-                        return json.loads(response)
+                        reply = json.loads(response)
+                        if isinstance(request, dict) and not self.same_id(
+                            request.get("id"), reply.get("id")
+                        ):
+                            print(
+                                f"  ❌ Response id {reply.get('id')!r} is not"
+                                f" the request id {request.get('id')!r}"
+                            )
+                            return None
+                        return reply
                     except json.JSONDecodeError as e:
                         print(f"  ❌ Invalid JSON response: {e}")
                         print(f"  Raw response: {response[:100]}...")
@@ -114,6 +129,137 @@ class MCPServerTester:
         except Exception as e:
             print(f"Error sending request: {e}")
             return None
+
+    @staticmethod
+    def same_id(id1: Any, id2: Any) -> bool:
+        """Check that ids are equal and of the same type: 1 is not "1" """
+        return type(id1) is type(id2) and id1 == id2
+
+    @staticmethod
+    def execute_request(request_id: Any, **arguments) -> Dict[str, Any]:
+        """Make a request to call the execute_sparql_query tool"""
+        return {
+            "jsonrpc": "2.0",
+            "method": "tools/call",
+            "params": {"name": "execute_sparql_query", "arguments": arguments},
+            "id": request_id,
+        }
+
+    def test_ids(self) -> bool:
+        """Test that a response has the same id as the request"""
+        print("Testing ids...")
+
+        for request_id in (0, 1, -5, 2**70, "1", "", 'quote" and \\', "caf\u00e9"):
+            request = {"jsonrpc": "2.0", "method": "ping", "id": request_id}
+            response = self.send_request(request)
+            if not response:
+                print(f"  ❌ No valid response for id {request_id!r}")
+                return False
+            if response.get("result") != {}:
+                print(f"  ❌ Invalid ping response: {response}")
+                return False
+
+        print("  ✅ ids working")
+        return True
+
+    def test_errors(self) -> bool:
+        """Test the responses to requests that are not valid"""
+        print("Testing errors...")
+
+        query = "SELECT * WHERE { ?s ?p ?o }"
+        # Description, request, expected error code, expected id
+        tests = [
+            ("not JSON", "{oops", -32700, None),
+            ("not an object", "[1]", -32600, None),
+            ("no method", {"jsonrpc": "2.0", "id": 2}, -32600, 2),
+            ("null id", '{"jsonrpc":"2.0","method":"ping","id":null}', -32600, None),
+            ("array id", '{"jsonrpc":"2.0","method":"ping","id":[1]}', -32600, None),
+            (
+                "unknown method",
+                {"jsonrpc": "2.0", "method": "nope", "id": 3},
+                -32601,
+                3,
+            ),
+            (
+                "unknown tool",
+                {
+                    "jsonrpc": "2.0",
+                    "method": "tools/call",
+                    "params": {"name": "nope", "arguments": {}},
+                    "id": 4,
+                },
+                -32602,
+                4,
+            ),
+            ("no query", self.execute_request(5), -32602, 5),
+            ("bad query", self.execute_request("6", query="SELECT"), -32603, "6"),
+        ]
+        for name, graph in (
+            ("data graph that is not an object", 5),
+            ("data graph with no uri", {"type": "background"}),
+            ("data graph with no type", {"uri": "../data/animals.nt"}),
+            ("data graph with unknown type", {"uri": "x", "type": "nope"}),
+            ("named data graph with no name", {"uri": "x", "type": "named"}),
+        ):
+            request = self.execute_request(7, query=query, data_graphs=[graph])
+            tests.append((name, request, -32602, 7))
+
+        for name, request, code, response_id in tests:
+            response = self.send_request(request)
+            if not response:
+                print(f"  ❌ No valid response for {name}")
+                return False
+            if response.get("error", {}).get("code") != code or not self.same_id(
+                response.get("id"), response_id
+            ):
+                print(f"  ❌ Expected error {code} for {name}, got {response}")
+                return False
+
+        print(f"  ✅ errors working - {len(tests)} requests")
+        return True
+
+    def test_notifications(self) -> bool:
+        """Test that notifications get no response"""
+        print("Testing notifications...")
+
+        for method in ("notifications/initialized", "notifications/unknown"):
+            notification = {"jsonrpc": "2.0", "method": method}
+            self.server_process.stdin.write(json.dumps(notification) + "\n")
+
+        # Any response to a notification would be read here and have another id
+        response = self.send_request({"jsonrpc": "2.0", "method": "ping", "id": 8})
+        if not response or "result" not in response:
+            print("  ❌ Notification got a response")
+            return False
+
+        print("  ✅ notifications working")
+        return True
+
+    def test_long_messages(self) -> bool:
+        """Test a long request that has a long response"""
+        print("Testing long messages...")
+
+        literal = "x" * 200000
+        query = 'SELECT ?long WHERE { ?s ?p ?o BIND("%s" AS ?long) } LIMIT 1' % literal
+        graph = {
+            "uri": "../data/animals.nt",
+            "format": "ntriples",
+            "type": "background",
+        }
+        request = self.execute_request(
+            9, query=query, data_graphs=[graph], result_format="csv"
+        )
+        response = self.send_request(request)
+        if not response or "result" not in response:
+            print("  ❌ No valid response to a long request")
+            return False
+
+        if literal not in response["result"]["structuredContent"]["output"]:
+            print("  ❌ Long response is not complete")
+            return False
+
+        print("  ✅ long messages working")
+        return True
 
     def test_initialize(self) -> bool:
         """Test the initialize method"""
@@ -347,6 +493,10 @@ class MCPServerTester:
                 self.test_list_formats,
                 self.test_validate_sparql_query,
                 self.test_execute_sparql_query,
+                self.test_ids,
+                self.test_errors,
+                self.test_notifications,
+                self.test_long_messages,
             ]
 
             passed = 0

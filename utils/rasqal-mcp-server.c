@@ -49,18 +49,15 @@
 #include <yajl/yajl_tree.h>
 
 /* MCP Protocol constants */
-#define MCP_VERSION "2024-11-05"
-#define MCP_PROTOCOL_VERSION "1.0"
+#define MCP_PROTOCOL_VERSION "2024-11-05"
 
 /* JSON-RPC constants */
 #define JSONRPC_VERSION "2.0"
 
-/* Buffer sizes */
-#define JSON_BUFFER_SIZE 8192
-#define MAX_LINE_SIZE 65536
+/* Initial size of the buffer for reading a request; it grows as needed */
+#define LINE_BUFFER_SIZE 4096
 
 /* MCP Server constants */
-static const char* const MCP_PROTOCOL_VERSION_STRING = "2024-11-05";
 static const char* const MCP_SERVER_NAME = "rasqal-mcp-server";
 static const char* const MCP_SERVER_INSTRUCTIONS = "SPARQL query server for RDF data. Use execute_sparql_query to run queries, validate_sparql_query to check syntax, and list_formats to see supported formats.";
 
@@ -190,10 +187,10 @@ static const mcp_tool_t mcp_tools[] = {
 
 /* Data graph structure */
 typedef struct data_graph_t {
-  char* uri;
-  char* format;
-  char* type;
-  char* name;
+  const char* uri;
+  const char* format;
+  const char* type;
+  const char* name;
 } data_graph_t;
 
 /* JSON parsing context for MCP requests */
@@ -204,7 +201,7 @@ typedef struct {
   char* query;
   char* result_format;
   char* query_language;
-  data_graph_t** data_graphs;
+  data_graph_t* data_graphs;
   int data_graphs_count;
   int in_data_graphs;
   int in_arguments;
@@ -213,10 +210,108 @@ typedef struct {
 } mcp_json_context;
 
 
+/* Get the value of a member of a JSON object or NULL if there is none */
+static yajl_val
+get_member(yajl_val object, const char* name)
+{
+  const char* path[2];
+
+  path[0] = name;
+  path[1] = NULL;
+
+  return yajl_tree_get(object, path, yajl_t_any);
+}
+
+
+/*
+ * get_string_member:
+ * @object: JSON object
+ * @name: member name
+ *
+ * Get the string value of a member of a JSON object.
+ *
+ * Return value: shared string or NULL if there is none or it is not a string
+ */
+static const char*
+get_string_member(yajl_val object, const char* name)
+{
+  yajl_val val = get_member(object, name);
+
+  if(!val || !YAJL_IS_STRING(val))
+    return NULL;
+
+  return YAJL_GET_STRING(val);
+}
+
+
+/*
+ * write_json_id:
+ * @id: request id as JSON text, or NULL if it is not known
+ * @iostr: iostream to write to
+ *
+ * Write the id of a response.
+ *
+ * JSON-RPC requires the same value as in the request, so the id is kept as
+ * JSON text and not decoded: 1 and "1" are different ids.
+ */
+static void
+write_json_id(const char* id, raptor_iostream* iostr)
+{
+  raptor_iostream_string_write((const unsigned char*)(id ? id : "null"), iostr);
+}
+
+
+/*
+ * new_json_id:
+ * @id_val: parsed id: a string or a number
+ *
+ * Get the JSON text of a request id.
+ *
+ * Return value: new string to free with raptor_free_memory() or NULL if the
+ * id is not a string or number, or on failure
+ */
+static char*
+new_json_id(yajl_val id_val)
+{
+  unsigned char* output_string = NULL;
+  raptor_iostream* iostr;
+
+  if(!YAJL_IS_STRING(id_val) && !YAJL_IS_NUMBER(id_val))
+    return NULL;
+
+  iostr = raptor_new_iostream_to_string(raptor_world_ptr,
+                                        (void**)&output_string, NULL, 0);
+  if(!iostr)
+    return NULL;
+
+  if(YAJL_IS_STRING(id_val)) {
+    const char* str = YAJL_GET_STRING(id_val);
+
+    raptor_iostream_write_byte('"', iostr);
+    raptor_string_escaped_write((const unsigned char*)str, strlen(str), '"',
+                                RAPTOR_ESCAPED_WRITE_JSON_LITERAL, iostr);
+    raptor_iostream_write_byte('"', iostr);
+  } else {
+    /* The digits as sent, since the value may not fit a C type */
+    raptor_iostream_string_write((const unsigned char*)YAJL_GET_NUMBER(id_val),
+                                 iostr);
+  }
+
+  raptor_free_iostream(iostr);
+
+  return (char*)output_string;
+}
+
+
+/*
+ * All functions below with a @response_p argument return a response in it as
+ * a new string to free with raptor_free_memory(), and return non-0 on failure.
+ */
+
 /* Create JSON-RPC error response */
 static int
 create_error_response(int code, const char* message, const char* data,
-                      const char* id, char* buffer, size_t* len)
+                      const char* id, char** response_p)
 {
   unsigned char* output_string = NULL;
   raptor_iostream* iostr;
@@ -229,15 +324,9 @@ create_error_response(int code, const char* message, const char* data,
   raptor_iostream_string_write((const unsigned char*)JSONRPC_VERSION, iostr);
   raptor_iostream_string_write((const unsigned char*)"\",\"id\":", iostr);
 
-  if(id) {
-    raptor_iostream_write_byte('\"', iostr);
-    raptor_iostream_string_write((const unsigned char*)id, iostr);
-    raptor_iostream_write_byte('\"', iostr);
-  } else {
-    raptor_iostream_counted_string_write("null", 4, iostr);
-  }
+  write_json_id(id, iostr);
 
-  raptor_iostream_string_write((const unsigned char*)"\",\"error\":{\"code\":", iostr);
+  raptor_iostream_string_write((const unsigned char*)",\"error\":{\"code\":", iostr);
   raptor_iostream_decimal_write(code, iostr);
   raptor_iostream_string_write((const unsigned char*)",\"message\":\"", iostr);
   raptor_string_escaped_write((const unsigned char*)message, strlen(message), '\"', RAPTOR_ESCAPED_WRITE_JSON_LITERAL, iostr);
@@ -265,25 +354,17 @@ create_error_response(int code, const char* message, const char* data,
                 (const char*)output_string);
     log_message(RAPTOR_LOG_LEVEL_DEBUG, "Error response buffer length: %zu",
                 output_len);
-
-    if(output_len < *len) {
-      memcpy(buffer, (const char*)output_string, output_len + 1); /* +1 for NUL */
-      *len = output_len;
-    } else {
-      log_message(RAPTOR_LOG_LEVEL_ERROR, "Response buffer too small for error message (need %zu, have %zu)", output_len, *len);
-      *len = 0; /* Indicate no response should be sent */
-    }
-
-    raptor_free_memory(output_string);
   }
 
-  return 0;
+  *response_p = (char*)output_string;
+
+  return output_string ? 0 : 1;
 }
 
 
 /* Create MCP tool response with proper content format */
 static int
-create_mcp_tool_response(const char* id, const char* tool_result, char* buffer, size_t* len)
+create_mcp_tool_response(const char* id, const char* tool_result, char** response_p)
 {
   unsigned char* output_string = NULL;
   raptor_iostream* iostr;
@@ -296,13 +377,7 @@ create_mcp_tool_response(const char* id, const char* tool_result, char* buffer, 
   raptor_iostream_string_write((const unsigned char*)JSONRPC_VERSION, iostr);
   raptor_iostream_string_write((const unsigned char*)"\",\"id\":", iostr);
 
-  if(id) {
-    raptor_iostream_write_byte('\"', iostr);
-    raptor_iostream_string_write((const unsigned char*)id, iostr);
-    raptor_iostream_write_byte('\"', iostr);
-  } else {
-    raptor_iostream_counted_string_write("null", 4, iostr);
-  }
+  write_json_id(id, iostr);
 
   raptor_iostream_string_write((const unsigned char*)",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"", iostr);
   /* Escape the JSON string for the text field */
@@ -327,19 +402,11 @@ create_mcp_tool_response(const char* id, const char* tool_result, char* buffer, 
     log_message(RAPTOR_LOG_LEVEL_DEBUG, "MCP Response buffer length: %zu", output_len);
 
     /* Copy the response to the buffer */
-    if(output_len < *len) {
-      memcpy(buffer, (const char*)output_string, output_len + 1); /* +1 for NUL */
-      *len = output_len;
-    } else {
-      /* Buffer too small */
-      log_message(RAPTOR_LOG_LEVEL_ERROR, "Response buffer too small for tool response (need %zu, have %zu)", output_len, *len);
-      *len = 0; /* Indicate no response should be sent */
-    }
-
-    raptor_free_memory(output_string);
   }
 
-  return 0;
+  *response_p = (char*)output_string;
+
+  return output_string ? 0 : 1;
 }
 
 
@@ -396,7 +463,7 @@ mcp_server_init(void)
 
 /* Handle initialize method */
 static int
-handle_initialize(const char* id, char* response_buffer, size_t* response_len)
+handle_initialize(const char* id, char** response_p)
 {
   unsigned char* output_string = NULL;
   raptor_iostream* iostr;
@@ -406,22 +473,16 @@ handle_initialize(const char* id, char* response_buffer, size_t* response_len)
   if(!iostr)
     return create_error_response(-32603,
                                  "Failed to create output stream", NULL, id,
-                                 response_buffer, response_len);
+                                 response_p);
 
   /* Build JSON-RPC response with proper MCP structure */
   log_message(RAPTOR_LOG_LEVEL_DEBUG, "Building initialize response with id: '%s'", id ? id : "null");
 
   raptor_iostream_string_write((const unsigned char*)"{\"jsonrpc\":\"2.0\",\"id\":", iostr);
-  if(id) {
-    raptor_iostream_write_byte('"', iostr);
-    raptor_iostream_string_write((const unsigned char*)id, iostr);
-    raptor_iostream_write_byte('"', iostr);
-  } else {
-    raptor_iostream_counted_string_write("null", 4, iostr);
-  }
+  write_json_id(id, iostr);
   
   raptor_iostream_string_write((const unsigned char*)",\"result\":{\"protocolVersion\":\"", iostr);
-  raptor_iostream_string_write((const unsigned char*)MCP_PROTOCOL_VERSION_STRING, iostr);
+  raptor_iostream_string_write((const unsigned char*)MCP_PROTOCOL_VERSION, iostr);
   raptor_iostream_string_write((const unsigned char*)"\",\"capabilities\":{\"tools\":{\"listChanged\":true}},\"serverInfo\":{\"name\":\"", iostr);
   raptor_iostream_string_write((const unsigned char*)MCP_SERVER_NAME, iostr);
   raptor_iostream_string_write((const unsigned char*)"\",\"version\":\"", iostr);
@@ -434,26 +495,15 @@ handle_initialize(const char* id, char* response_buffer, size_t* response_len)
   /* Free iostream to get the string */
   raptor_free_iostream(iostr);
 
-  /* Copy to response buffer */
-  if(output_string) {
-    size_t output_len = strlen((const char*)output_string);
-    if(output_len < *response_len) {
-      memcpy(response_buffer, (const char*)output_string, output_len + 1);
-      *response_len = output_len;
-    } else {
-      log_message(RAPTOR_LOG_LEVEL_ERROR, "Response buffer too small for initialize response (need %zu, have %zu)", output_len, *response_len);
-      *response_len = 0;
-    }
-    raptor_free_memory(output_string);
-  }
+  *response_p = (char*)output_string;
 
-  return 0;
+  return output_string ? 0 : 1;
 }
 
 
 /* Handle list_tools method */
 static int
-handle_list_tools(const char* id, char* response_buffer, size_t* response_len)
+handle_list_tools(const char* id, char** response_p)
 {
   unsigned char* output_string = NULL;
   raptor_iostream* iostr;
@@ -463,17 +513,11 @@ handle_list_tools(const char* id, char* response_buffer, size_t* response_len)
   if(!iostr)
     return create_error_response(-32603,
                                  "Failed to create output stream", NULL, id,
-                                 response_buffer, response_len);
+                                 response_p);
 
   /* Build JSON-RPC response */
   raptor_iostream_string_write((const unsigned char*)"{\"jsonrpc\":\"2.0\",\"id\":", iostr);
-  if(id) {
-    raptor_iostream_write_byte('"', iostr);
-    raptor_iostream_string_write((const unsigned char*)id, iostr);
-    raptor_iostream_write_byte('"', iostr);
-  } else {
-    raptor_iostream_counted_string_write("null", 4, iostr);
-  }
+  write_json_id(id, iostr);
   raptor_iostream_string_write((const unsigned char*)",\"result\":{\"tools\":[", iostr);
 
   for(size_t i = 0; i < sizeof(mcp_tools) / sizeof(mcp_tools[0]); i++) {
@@ -494,27 +538,16 @@ handle_list_tools(const char* id, char* response_buffer, size_t* response_len)
   /* Free iostream to get the string */
   raptor_free_iostream(iostr);
 
-  /* Copy to response buffer */
-  if(output_string) {
-    size_t output_len = strlen((const char*)output_string);
-    if(output_len < *response_len) {
-      memcpy(response_buffer, (const char*)output_string, output_len + 1);
-      *response_len = output_len;
-    } else {
-      log_message(RAPTOR_LOG_LEVEL_ERROR, "Response buffer too small for list_tools response (need %zu, have %zu)", output_len, *response_len);
-      *response_len = 0;
-    }
-    raptor_free_memory(output_string);
-  }
+  *response_p = (char*)output_string;
 
-  return 0;
+  return output_string ? 0 : 1;
 }
 
 
 
 /* Handle execute_sparql_query method */
 static int
-handle_execute_sparql_query(mcp_json_context* ctx, char* response_buffer, size_t* response_len)
+handle_execute_sparql_query(mcp_json_context* ctx, char** response_p)
 {
   const char* result_format;
   const char* query_language;
@@ -533,36 +566,36 @@ handle_execute_sparql_query(mcp_json_context* ctx, char* response_buffer, size_t
 
   if(!ctx->query)
     return create_error_response(-32602, "Missing or invalid query parameter",
-                                 NULL, ctx->id, response_buffer, response_len);
+                                 NULL, ctx->id, response_p);
 
   result_format = ctx->result_format ? ctx->result_format : "json";
   query_language = ctx->query_language ? ctx->query_language : "sparql";
 
   if(strcmp(query_language, "sparql"))
     return create_error_response(-32602, "Only SPARQL query language supported",
-                                 NULL, ctx->id, response_buffer, response_len);
+                                 NULL, ctx->id, response_p);
 
   /* Create query */
   query_obj = rasqal_new_query(world, query_language, NULL);
   if(!query_obj)
     return create_error_response(-32603, "Failed to create query",
-                                 NULL, ctx->id, response_buffer, response_len);
+                                 NULL, ctx->id, response_p);
 
   /* Parse query */
   if(rasqal_query_prepare(query_obj, (const unsigned char*)ctx->query, NULL)) {
     rasqal_free_query(query_obj);
     return create_error_response(-32603, "Query parse error",
                                  "Failed to parse SPARQL query", ctx->id,
-                                 response_buffer, response_len);
+                                 response_p);
   }
 
   /* Load data graphs */
   if(ctx->data_graphs && ctx->data_graphs_count > 0) {
     for(i = 0; i < ctx->data_graphs_count; i++) {
-      const char* uri = ctx->data_graphs[i]->uri;
-      const char* graph_format = ctx->data_graphs[i]->format;
-      const char* type = ctx->data_graphs[i]->type;
-      const char* name = ctx->data_graphs[i]->name;
+      const char* uri = ctx->data_graphs[i].uri;
+      const char* graph_format = ctx->data_graphs[i].format;
+      const char* type = ctx->data_graphs[i].type;
+      const char* name = ctx->data_graphs[i].name;
 
       if(!strcmp(type, "background")) {
         /* Load as background graph */
@@ -573,7 +606,7 @@ handle_execute_sparql_query(mcp_json_context* ctx, char* response_buffer, size_t
           return create_error_response(-32603,
                                        "Failed to create URI for background graph",
                                        uri, ctx->id,
-                                       response_buffer, response_len);
+                                       response_p);
         }
 
         /* Create data graph without name URI */
@@ -585,7 +618,7 @@ handle_execute_sparql_query(mcp_json_context* ctx, char* response_buffer, size_t
           rasqal_free_query(query_obj);
           return create_error_response(-32603,
                                        "Failed to load background graph", uri,
-                                       ctx->id, response_buffer, response_len);
+                                       ctx->id, response_p);
         }
 
         /* Add the data graph to the query */
@@ -604,7 +637,7 @@ handle_execute_sparql_query(mcp_json_context* ctx, char* response_buffer, size_t
           return create_error_response(-32603,
                                        "Failed to create URI for named graph",
                                        uri, ctx->id,
-                                       response_buffer, response_len);
+                                       response_p);
         }
 
         /* Create data graph with name URI */
@@ -615,7 +648,7 @@ handle_execute_sparql_query(mcp_json_context* ctx, char* response_buffer, size_t
           rasqal_free_query(query_obj);
           return create_error_response(-32603,
                                        "Failed to load named graph", uri,
-                                       ctx->id, response_buffer, response_len);
+                                       ctx->id, response_p);
         }
 
         /* Add the data graph to the query */
@@ -634,7 +667,7 @@ handle_execute_sparql_query(mcp_json_context* ctx, char* response_buffer, size_t
     rasqal_free_query(query_obj);
     return create_error_response(-32603, "Query execution failed",
                                  "Failed to execute SPARQL query",
-                                 ctx->id, response_buffer, response_len);
+                                 ctx->id, response_p);
   }
 
   /* Format results */
@@ -644,7 +677,7 @@ handle_execute_sparql_query(mcp_json_context* ctx, char* response_buffer, size_t
     rasqal_free_query_results(results);
     rasqal_free_query(query_obj);
     return create_error_response(-32603, "Failed to create formatter",
-                                 NULL, ctx->id, response_buffer, response_len);
+                                 NULL, ctx->id, response_p);
   }
 
   /* Capture formatted output */
@@ -656,16 +689,17 @@ handle_execute_sparql_query(mcp_json_context* ctx, char* response_buffer, size_t
     rasqal_free_query_results(results);
     rasqal_free_query(query_obj);
     return create_error_response(-32603, "Failed to create output stream",
-                                 NULL, ctx->id, response_buffer, response_len);
+                                 NULL, ctx->id, response_p);
   }
 
   if(rasqal_query_results_formatter_write(iostr, formatter, results, NULL)) {
     raptor_free_iostream(iostr);
+    if(output_string) raptor_free_memory(output_string);
     rasqal_free_query_results_formatter(formatter);
     rasqal_free_query_results(results);
     rasqal_free_query(query_obj);
     return create_error_response(-32603, "Failed to format results",
-                                 NULL, ctx->id, response_buffer, response_len);
+                                 NULL, ctx->id, response_p);
   }
 
   /* Free iostream to get the formatted string */
@@ -681,7 +715,7 @@ handle_execute_sparql_query(mcp_json_context* ctx, char* response_buffer, size_t
     rasqal_free_query_results(results);
     rasqal_free_query(query_obj);
     return create_error_response(-32603, "Failed to create result stream",
-                                 NULL, ctx->id, response_buffer, response_len);
+                                 NULL, ctx->id, response_p);
   }
 
   raptor_iostream_counted_string_write("{\"output\":\"", 11, result_iostr);
@@ -700,7 +734,7 @@ handle_execute_sparql_query(mcp_json_context* ctx, char* response_buffer, size_t
 
   result = create_mcp_tool_response(ctx->id,
                                    (const char*)result_string,
-                                   response_buffer, response_len);
+                                   response_p);
 
   /* Cleanup */
   if(output_string) raptor_free_memory(output_string);
@@ -714,8 +748,7 @@ handle_execute_sparql_query(mcp_json_context* ctx, char* response_buffer, size_t
 
 /* Handle validate_sparql_query method */
 static int
-handle_validate_sparql_query(mcp_json_context* ctx, char* response_buffer,
-                             size_t* response_len)
+handle_validate_sparql_query(mcp_json_context* ctx, char** response_p)
 {
   const char* query_language;
   rasqal_query* query_obj;
@@ -728,19 +761,19 @@ handle_validate_sparql_query(mcp_json_context* ctx, char* response_buffer,
 
   if(!ctx->query)
     return create_error_response(-32602, "Missing or invalid query parameter",
-                                 NULL, ctx->id, response_buffer, response_len);
+                                 NULL, ctx->id, response_p);
 
   query_language = ctx->query_language ? ctx->query_language : "sparql";
 
   if(strcmp(query_language, "sparql"))
     return create_error_response(-32602, "Only SPARQL query language supported",
-                                 NULL, ctx->id, response_buffer, response_len);
+                                 NULL, ctx->id, response_p);
 
   /* Create query */
   query_obj = rasqal_new_query(world, query_language, NULL);
   if(!query_obj)
     return create_error_response(-32603, "Failed to create query",
-                                 NULL, ctx->id, response_buffer, response_len);
+                                 NULL, ctx->id, response_p);
 
   /* Parse query */
   parse_result = rasqal_query_prepare(query_obj,
@@ -753,7 +786,7 @@ handle_validate_sparql_query(mcp_json_context* ctx, char* response_buffer,
   if(!result_iostr) {
     rasqal_free_query(query_obj);
     return create_error_response(-32603, "Failed to create result stream",
-                                 NULL, ctx->id, response_buffer, response_len);
+                                 NULL, ctx->id, response_p);
   }
 
   if(parse_result != 0) {
@@ -810,7 +843,7 @@ handle_validate_sparql_query(mcp_json_context* ctx, char* response_buffer,
   raptor_free_iostream(result_iostr);
 
   result = create_mcp_tool_response(ctx->id, (const char*)result_string,
-                                   response_buffer, response_len);
+                                   response_p);
 
   /* Cleanup */
   if(result_string) raptor_free_memory(result_string);
@@ -822,11 +855,10 @@ handle_validate_sparql_query(mcp_json_context* ctx, char* response_buffer,
 
 /* Handle list_formats method */
 static int
-handle_list_formats(const char* id, char* response_buffer, size_t* response_len)
+handle_list_formats(const char* id, char** response_p)
 {
   unsigned char* output_string = NULL;
   raptor_iostream* iostr;
-  raptor_world* raptor_world;
   int parser_count;
   int first;
   int i;
@@ -836,26 +868,18 @@ handle_list_formats(const char* id, char* response_buffer, size_t* response_len)
                                         (void**)&output_string, NULL, 0);
   if(!iostr) {
     return create_error_response(-32603, "Failed to create output stream",
-                                 NULL, id, response_buffer, response_len);
-  }
-
-  /* Get Raptor world from Rasqal world */
-  raptor_world = rasqal_world_get_raptor(world);
-  if(!raptor_world) {
-    raptor_free_iostream(iostr);
-    return create_error_response(-32603, "Failed to get Raptor world",
-                                 NULL, id, response_buffer, response_len);
+                                 NULL, id, response_p);
   }
 
   /* Build comprehensive JSON with descriptions */
   raptor_iostream_string_write((const unsigned char*)"{\"rdf_formats\":[", iostr);
 
   /* Get supported RDF input formats from Raptor with descriptions */
-  parser_count = raptor_world_get_parsers_count(raptor_world);
+  parser_count = raptor_world_get_parsers_count(raptor_world_ptr);
   first = 1;
   for (i = 0; i < parser_count; i++) {
     const raptor_syntax_description* desc;
-    desc = raptor_world_get_parser_description(raptor_world, i);
+    desc = raptor_world_get_parser_description(raptor_world_ptr, i);
     if(desc && desc->names && desc->names[0]) {
       if(!first)
         raptor_iostream_string_write((const unsigned char*)",", iostr);
@@ -950,7 +974,7 @@ handle_list_formats(const char* id, char* response_buffer, size_t* response_len)
   /* Create proper MCP tool response */
   result = create_mcp_tool_response(id,
                                    (const char*)output_string,
-                                   response_buffer, response_len);
+                                   response_p);
 
   /* Cleanup */
   if(output_string)
@@ -987,7 +1011,7 @@ cleanup(void)
 
 /* Tool handler functions for tools/call */
 static int
-handle_execute_sparql_query_tool(const char* id, yajl_val arguments, char* response_buffer, size_t* response_len)
+handle_execute_sparql_query_tool(const char* id, yajl_val arguments, char** response_p)
 {
   yajl_val query_val;
   const char* query;
@@ -999,28 +1023,21 @@ handle_execute_sparql_query_tool(const char* id, yajl_val arguments, char* respo
   mcp_json_context ctx;
   size_t data_graphs_count;
   size_t i;
-  yajl_val graph_val;
-  data_graph_t* graph;
-  yajl_val uri_val;
-  yajl_val format_val;
-  yajl_val type_val;
-  yajl_val name_val;
   int result;
-  int cleanup_i;
 
   /* Extract query from arguments */
-  query_val = yajl_tree_get(arguments, (const char*[]){"query", 0}, yajl_t_any);
+  query_val = get_member(arguments, "query");
   if(!query_val || !YAJL_IS_STRING(query_val))
     return create_error_response(-32602, "Invalid params",
                                  "Missing query parameter", id,
-                                 response_buffer, response_len);
+                                 response_p);
 
   query = YAJL_GET_STRING(query_val);
 
   /* Extract optional parameters */
-  result_format_val = yajl_tree_get(arguments, (const char*[]){"result_format", 0}, yajl_t_any);
-  query_language_val = yajl_tree_get(arguments, (const char*[]){"query_language", 0}, yajl_t_any);
-  data_graphs_val = yajl_tree_get(arguments, (const char*[]){"data_graphs", 0}, yajl_t_any);
+  result_format_val = get_member(arguments, "result_format");
+  query_language_val = get_member(arguments, "query_language");
+  data_graphs_val = get_member(arguments, "data_graphs");
 
   result_format = result_format_val && YAJL_IS_STRING(result_format_val) ? YAJL_GET_STRING(result_format_val) : "json";
   query_language = query_language_val && YAJL_IS_STRING(query_language_val) ? YAJL_GET_STRING(query_language_val) : "sparql";
@@ -1034,65 +1051,56 @@ handle_execute_sparql_query_tool(const char* id, yajl_val arguments, char* respo
   ctx.result_format = (char*)result_format;
   ctx.query_language = (char*)query_language;
 
-  /* Parse data graphs if present */
-  if(data_graphs_val && YAJL_IS_ARRAY(data_graphs_val)) {
+  /* Parse data graphs if present.  The strings are owned by @arguments. */
+  if(data_graphs_val && YAJL_IS_ARRAY(data_graphs_val) &&
+     YAJL_GET_ARRAY(data_graphs_val)->len > 0) {
     data_graphs_count = YAJL_GET_ARRAY(data_graphs_val)->len;
-    if(data_graphs_count > 0) {
-      ctx.data_graphs = malloc(data_graphs_count * sizeof(data_graph_t*));
-      ctx.data_graphs_count = (int)data_graphs_count;
 
-      for (i = 0; i < data_graphs_count; i++) {
-        graph_val = YAJL_GET_ARRAY(data_graphs_val)->values[i];
-        if(graph_val && YAJL_IS_OBJECT(graph_val)) {
-          graph = malloc(sizeof(data_graph_t));
-          memset(graph, 0, sizeof(data_graph_t));
+    ctx.data_graphs = (data_graph_t*)calloc(data_graphs_count,
+                                            sizeof(data_graph_t));
+    if(!ctx.data_graphs)
+      return create_error_response(-32603, "Out of memory", NULL, id,
+                                   response_p);
+    ctx.data_graphs_count = (int)data_graphs_count;
 
-          /* Extract graph properties */
-          uri_val = yajl_tree_get(graph_val, (const char*[]){"uri", 0}, yajl_t_any);
-          format_val = yajl_tree_get(graph_val, (const char*[]){"format", 0}, yajl_t_any);
-          type_val = yajl_tree_get(graph_val, (const char*[]){"type", 0}, yajl_t_any);
-          name_val = yajl_tree_get(graph_val, (const char*[]){"name", 0}, yajl_t_any);
+    for(i = 0; i < data_graphs_count; i++) {
+      yajl_val graph_val = YAJL_GET_ARRAY(data_graphs_val)->values[i];
+      data_graph_t* graph = &ctx.data_graphs[i];
+      const char* error = NULL;
 
-          if(uri_val && YAJL_IS_STRING(uri_val))
-            graph->uri = strdup(YAJL_GET_STRING(uri_val));
+      graph->uri = get_string_member(graph_val, "uri");
+      graph->format = get_string_member(graph_val, "format");
+      graph->type = get_string_member(graph_val, "type");
+      graph->name = get_string_member(graph_val, "name");
 
-          if(format_val && YAJL_IS_STRING(format_val))
-            graph->format = strdup(YAJL_GET_STRING(format_val));
+      if(!graph->uri)
+        error = "Data graph has no uri";
+      else if(!graph->type ||
+              (strcmp(graph->type, "background") &&
+               strcmp(graph->type, "named")))
+        error = "Data graph type must be background or named";
+      else if(!strcmp(graph->type, "named") && !graph->name)
+        error = "Named data graph has no name";
 
-          if(type_val && YAJL_IS_STRING(type_val))
-            graph->type = strdup(YAJL_GET_STRING(type_val));
-
-          if(name_val && YAJL_IS_STRING(name_val))
-            graph->name = strdup(YAJL_GET_STRING(name_val));
-
-          ctx.data_graphs[i] = graph;
-        }
+      if(error) {
+        free(ctx.data_graphs);
+        return create_error_response(-32602, "Invalid params", error, id,
+                                     response_p);
       }
     }
   }
 
   /* Execute the query */
-  result = handle_execute_sparql_query(&ctx, response_buffer, response_len);
+  result = handle_execute_sparql_query(&ctx, response_p);
 
-  /* Clean up data graphs */
-  if(ctx.data_graphs) {
-    for (cleanup_i = 0; cleanup_i < ctx.data_graphs_count; cleanup_i++) {
-      if(ctx.data_graphs[cleanup_i]) {
-        if(ctx.data_graphs[cleanup_i]->uri) free(ctx.data_graphs[cleanup_i]->uri);
-        if(ctx.data_graphs[cleanup_i]->format) free(ctx.data_graphs[cleanup_i]->format);
-        if(ctx.data_graphs[cleanup_i]->type) free(ctx.data_graphs[cleanup_i]->type);
-        if(ctx.data_graphs[cleanup_i]->name) free(ctx.data_graphs[cleanup_i]->name);
-        free(ctx.data_graphs[cleanup_i]);
-      }
-    }
+  if(ctx.data_graphs)
     free(ctx.data_graphs);
-  }
 
   return result;
 }
 
 static int
-handle_validate_sparql_query_tool(const char* id, yajl_val arguments, char* response_buffer, size_t* response_len)
+handle_validate_sparql_query_tool(const char* id, yajl_val arguments, char** response_p)
 {
   yajl_val query_val;
   const char* query;
@@ -1100,11 +1108,11 @@ handle_validate_sparql_query_tool(const char* id, yajl_val arguments, char* resp
   int result;
 
   /* Extract query from arguments */
-  query_val = yajl_tree_get(arguments, (const char*[]){"query", 0}, yajl_t_any);
+  query_val = get_member(arguments, "query");
   if(!query_val || !YAJL_IS_STRING(query_val))
     return create_error_response(-32602, "Invalid params",
                                  "Missing query parameter",
-                                 id, response_buffer, response_len);
+                                 id, response_p);
 
   query = YAJL_GET_STRING(query_val);
 
@@ -1116,90 +1124,134 @@ handle_validate_sparql_query_tool(const char* id, yajl_val arguments, char* resp
   ctx.query = (char*)query;
 
   /* Validate the query */
-  result = handle_validate_sparql_query(&ctx, response_buffer, response_len);
+  result = handle_validate_sparql_query(&ctx, response_p);
 
   return result;
 }
 
 
-/* Handle JSON-RPC request */
+/* Handle ping method */
 static int
-handle_jsonrpc_request(yajl_val request, char* response_buffer, size_t* response_len)
+handle_ping(const char* id, char** response_p)
 {
-  yajl_val method_val;
-  const char* method;
-  yajl_val id_val;
-  const char* id;
+  unsigned char* output_string = NULL;
+  raptor_iostream* iostr;
+
+  iostr = raptor_new_iostream_to_string(raptor_world_ptr,
+                                        (void**)&output_string, NULL, 0);
+  if(!iostr)
+    return 1;
+
+  raptor_iostream_string_write((const unsigned char*)"{\"jsonrpc\":\"2.0\",\"id\":", iostr);
+  write_json_id(id, iostr);
+  raptor_iostream_string_write((const unsigned char*)",\"result\":{}}\n", iostr);
+
+  raptor_free_iostream(iostr);
+
+  *response_p = (char*)output_string;
+
+  return output_string ? 0 : 1;
+}
+
+
+/* Call the handler for the method of a JSON-RPC request */
+static int
+handle_method(yajl_val request, const char* method, const char* id,
+              char** response_p)
+{
   yajl_val params_val;
   yajl_val name_val;
   const char* tool_name;
   yajl_val arguments_val;
 
-  /* Extract method */
-  method_val = yajl_tree_get(request, (const char*[]){"method", 0}, yajl_t_any);
-  if(!method_val || !YAJL_IS_STRING(method_val))
-    return create_error_response(-32600, "Invalid Request", "Missing or invalid method", id, response_buffer, response_len);
-
-  method = YAJL_GET_STRING(method_val);
-
-  /* Extract ID */
-  id_val = yajl_tree_get(request, (const char*[]){"id", 0}, yajl_t_any);
-  id = NULL;
-  if(id_val && YAJL_IS_STRING(id_val)) {
-    id = YAJL_GET_STRING(id_val);
-  } else if(id_val && YAJL_IS_NUMBER(id_val)) {
-    /* Convert number to string for simplicity */
-    static char id_str[32];
-    raptor_snprintf(id_str, sizeof(id_str), "%lld", YAJL_GET_INTEGER(id_val));
-    id = id_str;
-  }
-
-  log_message(RAPTOR_LOG_LEVEL_DEBUG, "Handling method: %s, id: %s", method, id ? id : "null");
-
   /* Route to appropriate handler */
   if(!strcmp(method, "tools/list")) {
-    return handle_list_tools(id, response_buffer, response_len);
+    return handle_list_tools(id, response_p);
   } else if(!strcmp(method, "tools/call")) {
     /* Extract tool name and arguments */
-    params_val = yajl_tree_get(request, (const char*[]){"params", 0}, yajl_t_any);
+    params_val = get_member(request, "params");
     if(!params_val || !YAJL_IS_OBJECT(params_val))
-      return create_error_response(-32602, "Invalid params", "Missing or invalid params", id, response_buffer, response_len);
+      return create_error_response(-32602, "Invalid params", "Missing or invalid params", id, response_p);
 
-    name_val = yajl_tree_get(params_val, (const char*[]){"name", 0}, yajl_t_any);
+    name_val = get_member(params_val, "name");
     if(!name_val || !YAJL_IS_STRING(name_val))
-      return create_error_response(-32602, "Invalid params", "Missing tool name", id, response_buffer, response_len);
+      return create_error_response(-32602, "Invalid params", "Missing tool name", id, response_p);
 
     tool_name = YAJL_GET_STRING(name_val);
-    arguments_val = yajl_tree_get(params_val, (const char*[]){"arguments", 0}, yajl_t_any);
+    arguments_val = get_member(params_val, "arguments");
 
     log_message(RAPTOR_LOG_LEVEL_DEBUG, "Calling tool: %s", tool_name);
 
     if(!strcmp(tool_name, "execute_sparql_query"))
-      return handle_execute_sparql_query_tool(id, arguments_val, response_buffer, response_len);
+      return handle_execute_sparql_query_tool(id, arguments_val, response_p);
     else if(!strcmp(tool_name, "validate_sparql_query"))
-      return handle_validate_sparql_query_tool(id, arguments_val, response_buffer, response_len);
+      return handle_validate_sparql_query_tool(id, arguments_val, response_p);
 
     else if(!strcmp(tool_name, "list_formats"))
-      return handle_list_formats(id, response_buffer, response_len);
+      return handle_list_formats(id, response_p);
     else
-      return create_error_response(-32601, "Method not found", "Unknown tool", id, response_buffer, response_len);
+      return create_error_response(-32602, "Invalid params", "Unknown tool", id, response_p);
 
   } else if(!strcmp(method, "initialize")) {
     /* Send capabilities response with tool definitions */
-    return handle_initialize(id, response_buffer, response_len);
-  } else if(!strcmp(method, "notifications/initialized")) {
-    /* This is a notification, no response needed */
-    log_message(RAPTOR_LOG_LEVEL_DEBUG, "Received notifications/initialized notification");
-    *response_len = 0;  /* No response for notifications */
-    return 0;
-  } else if(!strcmp(method, "notifications/cancelled")) {
-    /* This is a notification, no response needed */
-    log_message(RAPTOR_LOG_LEVEL_DEBUG, "Received notifications/cancelled notification");
-    *response_len = 0;  /* No response for notifications */
-    return 0;
+    return handle_initialize(id, response_p);
+  } else if(!strcmp(method, "ping")) {
+    return handle_ping(id, response_p);
   } else {
-    return create_error_response(-32601, "Method not found", "Unknown method", id, response_buffer, response_len);
+    return create_error_response(-32601, "Method not found", "Unknown method", id, response_p);
   }
+}
+
+
+/*
+ * handle_jsonrpc_request:
+ * @request: parsed JSON
+ * @response_p: pointer to store the response, set to NULL if there is none
+ *
+ * Handle a JSON-RPC request or notification.
+ *
+ * Return value: non-0 on failure
+ */
+static int
+handle_jsonrpc_request(yajl_val request, char** response_p)
+{
+  const char* method;
+  yajl_val id_val;
+  char* id = NULL;
+  int result;
+
+  *response_p = NULL;
+
+  method = get_string_member(request, "method");
+  id_val = get_member(request, "id");
+
+  if(method && !id_val) {
+    /* A notification must not get a response, even if it is not known */
+    log_message(RAPTOR_LOG_LEVEL_DEBUG, "Received notification: %s", method);
+    return 0;
+  }
+
+  if(id_val)
+    id = new_json_id(id_val);
+
+  log_message(RAPTOR_LOG_LEVEL_DEBUG, "Handling method: %s, id: %s",
+              method ? method : "null", id ? id : "null");
+
+  if(!method)
+    result = create_error_response(-32600, "Invalid Request",
+                                   "Missing or invalid method", id,
+                                   response_p);
+  else if(!id)
+    result = create_error_response(-32600, "Invalid Request",
+                                   "The id must be a string or number", NULL,
+                                   response_p);
+  else
+    result = handle_method(request, method, id, response_p);
+
+  if(id)
+    raptor_free_memory(id);
+
+  return result;
 }
 
 
@@ -1322,28 +1374,58 @@ static void print_version(void)
 }
 
 
+/*
+ * read_line:
+ * @buffer_p: pointer to buffer allocated with malloc(), which may be replaced
+ * @size_p: pointer to size of buffer
+ * @len_p: pointer to store length of line
+ *
+ * Read a line of any length from stdin without the newline.
+ *
+ * Return value: <0 on failure, 0 at end of input, >0 if there is a line
+ */
+static int
+read_line(char** buffer_p, size_t* size_p, size_t* len_p)
+{
+  size_t len = 0;
+  int c;
+
+  while((c = getchar()) != EOF && c != '\n') {
+    /* Leave space for this byte and a NUL */
+    if(len + 2 > *size_p) {
+      size_t new_size = *size_p * 2;
+      char* new_buffer = (char*)realloc(*buffer_p, new_size);
+
+      if(!new_buffer)
+        return -1;
+      *buffer_p = new_buffer;
+      *size_p = new_size;
+    }
+    (*buffer_p)[len++] = (char)c;
+  }
+
+  if(ferror(stdin))
+    return -1;
+
+  (*buffer_p)[len] = '\0';
+  *len_p = len;
+
+  return (c != EOF || len > 0);
+}
+
+
 /* Main function */
 int main(int argc, char *argv[])
 {
   /* Variable declarations */
-  char* response_buffer;
   char* line_buffer;
-  char* result;
+  size_t line_size = LINE_BUFFER_SIZE;
   size_t len;
-  yajl_val request;
-  size_t response_len;
 
-  /* Allocate buffers on heap */
-  response_buffer = malloc(JSON_BUFFER_SIZE);
-  if(!response_buffer) {
-    fprintf(stderr, "Failed to allocate response buffer\n");
-    return 1;
-  }
-
-  line_buffer = malloc(4096);
+  line_buffer = (char*)malloc(line_size);
   if(!line_buffer) {
     fprintf(stderr, "Failed to allocate line buffer\n");
-    goto cleanup;
+    return 1;
   }
 
   /* Parse command line arguments first */
@@ -1395,22 +1477,20 @@ int main(int argc, char *argv[])
 
   /* Main MCP server loop */
   while(1) {
-    result = fgets(line_buffer, 4096, stdin);
+    yajl_val request;
+    char* response = NULL;
+    size_t response_len;
+    size_t written;
+    int rc;
 
-    if(!result) {
-      if(feof(stdin)) {
-        log_message(RAPTOR_LOG_LEVEL_INFO, "End of input, shutting down");
-        break;
-      }
-              log_message(RAPTOR_LOG_LEVEL_ERROR, "Error reading from stdin");
+    rc = read_line(&line_buffer, &line_size, &len);
+    if(rc < 0) {
+      log_message(RAPTOR_LOG_LEVEL_ERROR, "Error reading from stdin");
       break;
     }
-
-    /* Remove newline */
-    len = strlen(line_buffer);
-    if(len > 0 && line_buffer[len-1] == '\n') {
-      line_buffer[len-1] = '\0';
-      len--;
+    if(!rc) {
+      log_message(RAPTOR_LOG_LEVEL_INFO, "End of input, shutting down");
+      break;
     }
 
     if(!len)
@@ -1420,53 +1500,45 @@ int main(int argc, char *argv[])
 
     /* Parse JSON-RPC request */
     request = yajl_tree_parse(line_buffer, NULL, 0);
-    if(!request) {
-      log_message(RAPTOR_LOG_LEVEL_WARN, "Failed to parse JSON-RPC request");
-      continue;
-    }
-
-    /* Handle the request */
-    response_len = JSON_BUFFER_SIZE;
-
-    if(handle_jsonrpc_request(request, response_buffer, &response_len)) {
-      log_message(RAPTOR_LOG_LEVEL_ERROR, "Failed to handle JSON-RPC request");
+    if(request) {
+      rc = handle_jsonrpc_request(request, &response);
       yajl_tree_free(request);
+    } else {
+      log_message(RAPTOR_LOG_LEVEL_WARN, "Failed to parse JSON-RPC request");
+      rc = create_error_response(-32700, "Parse error", NULL, NULL, &response);
+    }
+
+    if(rc) {
+      log_message(RAPTOR_LOG_LEVEL_ERROR, "Failed to handle JSON-RPC request");
       continue;
     }
 
-    /* Send response (only if response_len > 0) */
-    if(response_len > 0) {
-      size_t written;
-      log_message(RAPTOR_LOG_LEVEL_DEBUG, "About to send response - length: %zu", response_len);
-      log_message(RAPTOR_LOG_LEVEL_DEBUG, "Response content: '%s'", response_buffer);
-
-      written = fwrite(response_buffer, 1, response_len, stdout);
-      if(written != response_len) {
-        log_message(RAPTOR_LOG_LEVEL_ERROR, "Failed to write response: wrote %zu of %zu bytes", written, response_len);
-        yajl_tree_free(request);
-        break;
-      }
-
-      log_message(RAPTOR_LOG_LEVEL_DEBUG, "Wrote %zu bytes to stdout", written);
-      fflush(stdout);
-
-      log_message(RAPTOR_LOG_LEVEL_DEBUG, "Response sent successfully to stdout");
-    } else {
+    if(!response) {
       log_message(RAPTOR_LOG_LEVEL_DEBUG, "No response needed (notification)");
+      continue;
     }
 
-    yajl_tree_free(request);
+    /* Send response */
+    response_len = strlen(response);
+    written = fwrite(response, 1, response_len, stdout);
+    raptor_free_memory(response);
+
+    if(written != response_len || fflush(stdout)) {
+      log_message(RAPTOR_LOG_LEVEL_ERROR, "Failed to write response of %zu bytes", response_len);
+      break;
+    }
+
+    log_message(RAPTOR_LOG_LEVEL_DEBUG, "Wrote %zu bytes to stdout", written);
   }
+
+  free(line_buffer);
 
   log_message(RAPTOR_LOG_LEVEL_INFO, "MCP server shutdown complete");
 
   return 0;
 
 cleanup:
-  if(line_buffer)
-    free(line_buffer);
-  if(response_buffer)
-    free(response_buffer);
+  free(line_buffer);
 
   return 1;
 }
