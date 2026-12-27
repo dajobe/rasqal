@@ -778,6 +778,22 @@ test_expression_values(rasqal_world* world)
     { "SUBSTR('12345', -2, 5)", "12" },
     { "SUBSTR('12345', -2147483647, 5)", "" },
     { "LANG(SUBSTR('abc'@en, 9))", "en" },
+    { "?u = 1", NULL },
+    { "!(?u = 1)", NULL },
+    { "1 != ?u", NULL },
+    { "!(?u < 1)", NULL },
+    { "!(?u >= 1)", NULL },
+    { "!STRSTARTS(?u, 'a')", NULL },
+    { "!CONTAINS('a', ?u)", NULL },
+    { "!REGEX(?u, 'a')", NULL },
+    { "!REGEX('a', ?u)", NULL },
+    { "!sameTerm(?u, 1)", NULL },
+    { "!(?u IN (1))", NULL },
+    { "?u NOT IN (1)", NULL },
+    { "COALESCE(?u = 1, 'error')", "error" },
+    { "REGEX('a', 'A', 'i')", "true" },
+    { "1 IN (2, 1)", "true" },
+    { "1 NOT IN (2, 3)", "true" },
     /* end of tests */
     { NULL, NULL }
   };

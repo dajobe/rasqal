@@ -401,19 +401,12 @@ rasqal_expression_evaluate_str_prefix_suffix(rasqal_expression *e,
   size_t len2 = 0;
   
   l1 = rasqal_expression_evaluate2(e->arg1, eval_context, error_p);
-  if((error_p && *error_p))
+  if((error_p && *error_p) || !l1)
     goto failed;
-  /* Unify unbound handling for comparisons: FALSE when unbound */
-  if(!l1)
-    return rasqal_new_boolean_literal(world, 0);
   
   l2 = rasqal_expression_evaluate2(e->arg2, eval_context, error_p);
-  if((error_p && *error_p))
+  if((error_p && *error_p) || !l2)
     goto failed;
-  if(!l2) {
-    rasqal_free_literal(l1);
-    return rasqal_new_boolean_literal(world, 0);
-  }
 
   if(!rasqal_literals_sparql11_compatible(l1, l2))
     goto failed;

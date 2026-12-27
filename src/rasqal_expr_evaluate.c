@@ -490,9 +490,12 @@ rasqal_expression_evaluate_sameterm(rasqal_expression *e,
   if(error_p && *error_p)
     goto tidy;
 
-  if(!rasqal_normalize_unbound_literal(l1) || !rasqal_normalize_unbound_literal(l2))
-    result = rasqal_new_boolean_literal(world, 0);
-  else
+  if(!rasqal_normalize_unbound_literal(l1) ||
+     !rasqal_normalize_unbound_literal(l2)) {
+    /* An unbound operand is an error */
+    if(error_p)
+      *error_p = 1;
+  } else
     result = rasqal_new_boolean_literal(world, rasqal_literal_same_term(l1, l2));
 
   tidy:
@@ -1104,15 +1107,13 @@ rasqal_expression_evaluate2(rasqal_expression* e,
       l1 = rasqal_normalize_unbound_literal(l1);
       l2 = rasqal_normalize_unbound_literal(l2);
 
-      /* SPARQL 1.1 semantics: If either operand is unbound, comparison fails
-       * and the solution should be filtered out (return FALSE) */
+      /* An unbound operand is an error */
       if(!l1 || !l2) {
         if(l1)
           rasqal_free_literal(l1);
         if(l2)
           rasqal_free_literal(l2);
-        result = rasqal_new_boolean_literal(world, 0); /* FALSE */
-        break;
+        goto failed;
       }
 
       /* FIXME - this should probably be checked at literal creation
@@ -1161,15 +1162,13 @@ rasqal_expression_evaluate2(rasqal_expression* e,
       l1 = rasqal_normalize_unbound_literal(l1);
       l2 = rasqal_normalize_unbound_literal(l2);
 
-      /* SPARQL 1.1 semantics: If either operand is unbound, comparison fails
-       * and the solution should be filtered out (return FALSE) */
+      /* An unbound operand is an error */
       if(!l1 || !l2) {
         if(l1)
           rasqal_free_literal(l1);
         if(l2)
           rasqal_free_literal(l2);
-        result = rasqal_new_boolean_literal(world, 0); /* FALSE */
-        break;
+        goto failed;
       }
 
       vars.b = (rasqal_literal_not_equals_flags(l1, l2, flags, &errs.e) != 0);
@@ -1197,15 +1196,13 @@ rasqal_expression_evaluate2(rasqal_expression* e,
       l1 = rasqal_normalize_unbound_literal(l1);
       l2 = rasqal_normalize_unbound_literal(l2);
 
-      /* SPARQL 1.1 semantics: If either operand is unbound, comparison fails
-       * and the solution should be filtered out (return FALSE) */
+      /* An unbound operand is an error */
       if(!l1 || !l2) {
         if(l1)
           rasqal_free_literal(l1);
         if(l2)
           rasqal_free_literal(l2);
-        result = rasqal_new_boolean_literal(world, 0); /* FALSE */
-        break;
+        goto failed;
       }
 
       vars.b = (rasqal_literal_compare(l1, l2, flags, &errs.e) < 0);
@@ -1233,15 +1230,13 @@ rasqal_expression_evaluate2(rasqal_expression* e,
       l1 = rasqal_normalize_unbound_literal(l1);
       l2 = rasqal_normalize_unbound_literal(l2);
 
-      /* SPARQL 1.1 semantics: If either operand is unbound, comparison fails
-       * and the solution should be filtered out (return FALSE) */
+      /* An unbound operand is an error */
       if(!l1 || !l2) {
         if(l1)
           rasqal_free_literal(l1);
         if(l2)
           rasqal_free_literal(l2);
-        result = rasqal_new_boolean_literal(world, 0); /* FALSE */
-        break;
+        goto failed;
       }
 
       vars.b = (rasqal_literal_compare(l1, l2, flags, &errs.e) > 0);
@@ -1269,15 +1264,13 @@ rasqal_expression_evaluate2(rasqal_expression* e,
       l1 = rasqal_normalize_unbound_literal(l1);
       l2 = rasqal_normalize_unbound_literal(l2);
 
-      /* SPARQL 1.1 semantics: If either operand is unbound, comparison fails
-       * and the solution should be filtered out (return FALSE) */
+      /* An unbound operand is an error */
       if(!l1 || !l2) {
         if(l1)
           rasqal_free_literal(l1);
         if(l2)
           rasqal_free_literal(l2);
-        result = rasqal_new_boolean_literal(world, 0); /* FALSE */
-        break;
+        goto failed;
       }
 
       vars.b = (rasqal_literal_compare(l1, l2, flags, &errs.e) <= 0);
@@ -1305,15 +1298,13 @@ rasqal_expression_evaluate2(rasqal_expression* e,
       l1 = rasqal_normalize_unbound_literal(l1);
       l2 = rasqal_normalize_unbound_literal(l2);
 
-      /* SPARQL 1.1 semantics: If either operand is unbound, comparison fails
-       * and the solution should be filtered out (return FALSE) */
+      /* An unbound operand is an error */
       if(!l1 || !l2) {
         if(l1)
           rasqal_free_literal(l1);
         if(l2)
           rasqal_free_literal(l2);
-        result = rasqal_new_boolean_literal(world, 0); /* FALSE */
-        break;
+        goto failed;
       }
 
       vars.b = (rasqal_literal_compare(l1, l2, flags, &errs.e) >= 0);
@@ -1537,7 +1528,7 @@ rasqal_expression_evaluate2(rasqal_expression* e,
         goto failed;
       }
 
-      /* Unify unbound handling: FALSE when any operand is unbound */
+      /* An unbound operand is an error */
       l1 = rasqal_normalize_unbound_literal(l1);
       l2 = rasqal_normalize_unbound_literal(l2);
       if(!l1 || !l2) {
@@ -1545,8 +1536,7 @@ rasqal_expression_evaluate2(rasqal_expression* e,
           rasqal_free_literal(l1);
         if(l2)
           rasqal_free_literal(l2);
-        result = rasqal_new_boolean_literal(world, 0);
-        break;
+        goto failed;
       }
 
       vars.b = (rasqal_literal_compare(l1, l2, flags | RASQAL_COMPARE_NOCASE,
@@ -1571,7 +1561,7 @@ rasqal_expression_evaluate2(rasqal_expression* e,
         goto failed;
       }
 
-      /* Unify unbound handling: FALSE when any operand is unbound */
+      /* An unbound operand is an error */
       l1 = rasqal_normalize_unbound_literal(l1);
       l2 = rasqal_normalize_unbound_literal(l2);
       if(!l1 || !l2) {
@@ -1579,8 +1569,7 @@ rasqal_expression_evaluate2(rasqal_expression* e,
           rasqal_free_literal(l1);
         if(l2)
           rasqal_free_literal(l2);
-        result = rasqal_new_boolean_literal(world, 0);
-        break;
+        goto failed;
       }
 
       vars.b = (rasqal_literal_compare(l1, l2, flags | RASQAL_COMPARE_NOCASE, 
@@ -1622,31 +1611,7 @@ rasqal_expression_evaluate2(rasqal_expression* e,
     case RASQAL_EXPR_STR_MATCH:
     case RASQAL_EXPR_STR_NMATCH:
     case RASQAL_EXPR_REGEX:
-      /* Pre-check for unbound operands to unify to FALSE */
-      {
-        int e1 = 0, e2 = 0, e3 = 0;
-        rasqal_literal* t1 = rasqal_expression_evaluate2(e->arg1, eval_context, &e1);
-        if(!e1 && !t1) { result = rasqal_new_boolean_literal(world, 0); break; }
-        if(t1) rasqal_free_literal(t1);
-        if(e->op == RASQAL_EXPR_REGEX) {
-          rasqal_literal* t2 = rasqal_expression_evaluate2(e->arg2, eval_context, &e2);
-          if(!e2 && !t2) { result = rasqal_new_boolean_literal(world, 0); if(t2) rasqal_free_literal(t2); break; }
-          if(t2) rasqal_free_literal(t2);
-          if(e->arg3) {
-            rasqal_literal* t3 = rasqal_expression_evaluate2(e->arg3, eval_context, &e3);
-            if(!e3 && !t3) { result = rasqal_new_boolean_literal(world, 0); if(t3) rasqal_free_literal(t3); break; }
-            if(t3) rasqal_free_literal(t3);
-          }
-        }
-        /* Delegate to strmatch; if it returns NULL without error, map to FALSE */
-        {
-          rasqal_literal* match_result = rasqal_expression_evaluate_strmatch(e, eval_context, error_p);
-          if(!match_result && !(error_p && *error_p))
-            result = rasqal_new_boolean_literal(world, 0);
-          else
-            result = match_result;
-        }
-      }
+      result = rasqal_expression_evaluate_strmatch(e, eval_context, error_p);
       break;
 
     case RASQAL_EXPR_LITERAL:
@@ -1742,30 +1707,7 @@ rasqal_expression_evaluate2(rasqal_expression* e,
       break;
       
     case RASQAL_EXPR_IN:
-      /* Evaluate LHS early to normalize unbound */
-      l1 = rasqal_expression_evaluate2(e->arg1, eval_context, error_p);
-      if(error_p && *error_p)
-        goto failed;
-      if(!l1) {
-        result = rasqal_new_boolean_literal(world, 0);
-        break;
-      }
-      /* Delegate full set evaluation when LHS is bound */
-      rasqal_free_literal(l1);
-      l1 = NULL;
-      result = rasqal_expression_evaluate_in_set(e, eval_context, error_p);
-      break;
-
     case RASQAL_EXPR_NOT_IN:
-      l1 = rasqal_expression_evaluate2(e->arg1, eval_context, error_p);
-      if(error_p && *error_p)
-        goto failed;
-      if(!l1) {
-        result = rasqal_new_boolean_literal(world, 0);
-        break;
-      }
-      rasqal_free_literal(l1);
-      l1 = NULL;
       result = rasqal_expression_evaluate_in_set(e, eval_context, error_p);
       break;
 

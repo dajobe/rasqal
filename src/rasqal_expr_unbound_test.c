@@ -35,14 +35,10 @@ print_result_prefix(const char* name)
 }
 
 static int
-expect_bool(rasqal_literal* l, int expected)
+expect_error(rasqal_literal* l, int error)
 {
-  if(!l)
-    return 1; /* failure */
-  /* boolean is an internal literal type; check directly */
-  if(l->type != RASQAL_LITERAL_BOOLEAN)
-    return 1;
-  return ((l->value.integer != 0) != (expected != 0));
+  /* failure if there is a value or no error */
+  return l || !error;
 }
 
 /* Helper to create a variable and its literal expression */
@@ -105,7 +101,7 @@ static int
 test_binary_ops_unbound(rasqal_world* world, rasqal_query* query,
                         const char* test_name, rasqal_op* ops, size_t num_ops,
                         rasqal_expression* var_expr, rasqal_expression* const_expr,
-                        int expect_null, int expected_bool)
+                        int is_error)
 {
   size_t i;
   int failures = 0;
@@ -127,17 +123,10 @@ test_binary_ops_unbound(rasqal_world* world, rasqal_query* query,
     init_eval_context(&ctx, world, query);
     r = rasqal_expression_evaluate2(e, &ctx, &err);
 
-    if(expect_null) {
-      if(r) {
-        failures++;
-        rasqal_free_literal(r);
-      }
-    } else {
-      if(expect_bool(r, expected_bool))
-        failures++;
-      if(r)
-        rasqal_free_literal(r);
-    }
+    if(is_error ? expect_error(r, err) : r != NULL)
+      failures++;
+    if(r)
+      rasqal_free_literal(r);
     rasqal_free_expression(e);
   }
 
@@ -198,8 +187,7 @@ test_unary_ops_unbound(rasqal_world* world, rasqal_query* query,
 static int
 test_specific_expressions_unbound(rasqal_world* world, rasqal_query* query,
                                  const char* test_name, 
-                                 rasqal_expression* var_expr, rasqal_expression* const_expr,
-                                 int expected_bool)
+                                 rasqal_expression* var_expr, rasqal_expression* const_expr)
 {
   int failures = 0;
   rasqal_expression* e1;
@@ -221,14 +209,14 @@ test_specific_expressions_unbound(rasqal_world* world, rasqal_query* query,
 
   err = 0;
   r = rasqal_expression_evaluate2(e1, &ctx, &err);
-  if(expect_bool(r, expected_bool))
+  if(expect_error(r, err))
     failures++;
   if(r)
     rasqal_free_literal(r);
 
   err = 0;
   r = rasqal_expression_evaluate2(e2, &ctx, &err);
-  if(expect_bool(r, expected_bool))
+  if(expect_error(r, err))
     failures++;
   if(r)
     rasqal_free_literal(r);
@@ -250,8 +238,7 @@ test_specific_expressions_unbound(rasqal_world* world, rasqal_query* query,
 static int
 test_in_expressions_unbound(rasqal_world* world, rasqal_query* query,
                            const char* test_name, 
-                           rasqal_expression* var_expr, rasqal_expression* const_expr,
-                           int expected_bool)
+                           rasqal_expression* var_expr, rasqal_expression* const_expr)
 {
   int failures = 0;
   raptor_sequence* args;
@@ -274,7 +261,7 @@ test_in_expressions_unbound(rasqal_world* world, rasqal_query* query,
 
   err = 0;
   r = rasqal_expression_evaluate2(in_e, &ctx, &err);
-  if(expect_bool(r, expected_bool))
+  if(expect_error(r, err))
     failures++;
   if(r)
     rasqal_free_literal(r);
@@ -286,8 +273,9 @@ test_in_expressions_unbound(rasqal_world* world, rasqal_query* query,
   notin_e = rasqal_new_set_expression(world, RASQAL_EXPR_NOT_IN,
                                       rasqal_new_expression_from_expression(var_expr), args2);
 
+  err = 0;
   r = rasqal_expression_evaluate2(notin_e, &ctx, &err);
-  if(expect_bool(r, expected_bool))
+  if(expect_error(r, err))
     failures++;
   if(r)
     rasqal_free_literal(r);
@@ -305,9 +293,9 @@ test_in_expressions_unbound(rasqal_world* world, rasqal_query* query,
 }
 
 static int
-test_numeric_comparisons_false_on_unbound(rasqal_world* world, rasqal_query* query)
+test_numeric_comparisons_error_on_unbound(rasqal_world* world, rasqal_query* query)
 {
-  const char* name = "Numeric comparisons FALSE on unbound";
+  const char* name = "Numeric comparisons error on unbound";
   rasqal_op ops[] = { RASQAL_EXPR_EQ, RASQAL_EXPR_NEQ, RASQAL_EXPR_LT, RASQAL_EXPR_LE, RASQAL_EXPR_GT, RASQAL_EXPR_GE };
   rasqal_expression* var_expr;
   rasqal_expression* const_expr;
@@ -318,7 +306,7 @@ test_numeric_comparisons_false_on_unbound(rasqal_world* world, rasqal_query* que
 
   result = test_binary_ops_unbound(world, query, name, ops, 
                                    sizeof(ops)/sizeof(ops[0]), 
-                                   var_expr, const_expr, 0, 0);
+                                   var_expr, const_expr, 1);
 
   rasqal_free_expression(var_expr);
   rasqal_free_expression(const_expr);
@@ -341,7 +329,7 @@ test_arithmetic_null_on_unbound(rasqal_world* world, rasqal_query* query)
   /* Test binary arithmetic operators */
   result = test_binary_ops_unbound(world, query, name, ops, 
                                    sizeof(ops)/sizeof(ops[0]), 
-                                   var_expr, const_expr, 1, 0);
+                                   var_expr, const_expr, 0);
 
   /* Test unary minus */
   if(result == 0) {
@@ -375,9 +363,9 @@ test_string_transforms_null_on_unbound(rasqal_world* world, rasqal_query* query)
 }
 
 static int
-test_string_comparisons_false_on_unbound(rasqal_world* world, rasqal_query* query)
+test_string_comparisons_error_on_unbound(rasqal_world* world, rasqal_query* query)
 {
-  const char* name = "String comparisons FALSE on unbound";
+  const char* name = "String comparisons error on unbound";
   rasqal_expression* var_expr;
   rasqal_expression* const_expr;
   int result;
@@ -385,7 +373,7 @@ test_string_comparisons_false_on_unbound(rasqal_world* world, rasqal_query* quer
   var_expr = create_variable_expression(world, query, "sc", 2);
   const_expr = create_string_expression(world, "x");
 
-  result = test_specific_expressions_unbound(world, query, name, var_expr, const_expr, 0);
+  result = test_specific_expressions_unbound(world, query, name, var_expr, const_expr);
 
   rasqal_free_expression(var_expr);
   rasqal_free_expression(const_expr);
@@ -394,9 +382,9 @@ test_string_comparisons_false_on_unbound(rasqal_world* world, rasqal_query* quer
 }
 
 static int
-test_string_predicates_false_on_unbound(rasqal_world* world, rasqal_query* query)
+test_string_predicates_error_on_unbound(rasqal_world* world, rasqal_query* query)
 {
-  const char* name = "String predicates FALSE on unbound";
+  const char* name = "String predicates error on unbound";
   rasqal_op ops[] = { RASQAL_EXPR_STRSTARTS, RASQAL_EXPR_STRENDS, RASQAL_EXPR_CONTAINS };
   rasqal_expression* var_expr;
   rasqal_expression* const_expr;
@@ -407,7 +395,7 @@ test_string_predicates_false_on_unbound(rasqal_world* world, rasqal_query* query
 
   result = test_binary_ops_unbound(world, query, name, ops, 
                                    sizeof(ops)/sizeof(ops[0]), 
-                                   var_expr, const_expr, 0, 0);
+                                   var_expr, const_expr, 1);
 
   rasqal_free_expression(var_expr);
   rasqal_free_expression(const_expr);
@@ -416,9 +404,9 @@ test_string_predicates_false_on_unbound(rasqal_world* world, rasqal_query* query
 }
 
 static int
-test_regex_false_on_unbound(rasqal_world* world, rasqal_query* query)
+test_regex_error_on_unbound(rasqal_world* world, rasqal_query* query)
 {
-  const char* name = "Regex FALSE on unbound";
+  const char* name = "Regex error on unbound";
   rasqal_op ops[] = { RASQAL_EXPR_REGEX };
   rasqal_expression* var_expr;
   rasqal_expression* const_expr;
@@ -428,7 +416,7 @@ test_regex_false_on_unbound(rasqal_world* world, rasqal_query* query)
   const_expr = create_string_expression(world, "x");
 
   result = test_binary_ops_unbound(world, query, name, ops, 1, 
-                                   var_expr, const_expr, 0, 0);
+                                   var_expr, const_expr, 1);
 
   rasqal_free_expression(var_expr);
   rasqal_free_expression(const_expr);
@@ -437,9 +425,9 @@ test_regex_false_on_unbound(rasqal_world* world, rasqal_query* query)
 }
 
 static int
-test_in_notin_false_on_unbound(rasqal_world* world, rasqal_query* query)
+test_in_notin_error_on_unbound(rasqal_world* world, rasqal_query* query)
 {
-  const char* name = "IN/NOT IN FALSE on unbound";
+  const char* name = "IN/NOT IN error on unbound";
   rasqal_expression* var_expr;
   rasqal_expression* const_expr;
   int result;
@@ -447,7 +435,7 @@ test_in_notin_false_on_unbound(rasqal_world* world, rasqal_query* query)
   var_expr = create_variable_expression(world, query, "in", 2);
   const_expr = create_integer_expression(world, 1);
 
-  result = test_in_expressions_unbound(world, query, name, var_expr, const_expr, 0);
+  result = test_in_expressions_unbound(world, query, name, var_expr, const_expr);
 
   rasqal_free_expression(var_expr);
   rasqal_free_expression(const_expr);
@@ -456,9 +444,9 @@ test_in_notin_false_on_unbound(rasqal_world* world, rasqal_query* query)
 }
 
 static int
-test_sameterm_false_on_unbound(rasqal_world* world, rasqal_query* query)
+test_sameterm_error_on_unbound(rasqal_world* world, rasqal_query* query)
 {
-  const char* name = "SAME TERM FALSE on unbound";
+  const char* name = "SAME TERM error on unbound";
   rasqal_op ops[] = { RASQAL_EXPR_SAMETERM };
   rasqal_expression* var_expr;
   rasqal_expression* const_expr;
@@ -468,7 +456,7 @@ test_sameterm_false_on_unbound(rasqal_world* world, rasqal_query* query)
   const_expr = create_integer_expression(world, 1);
 
   result = test_binary_ops_unbound(world, query, name, ops, 1, 
-                                   var_expr, const_expr, 0, 0);
+                                   var_expr, const_expr, 1);
 
   rasqal_free_expression(var_expr);
   rasqal_free_expression(const_expr);
@@ -508,14 +496,14 @@ main(int argc, char *argv[])
   if(verbose)
     printf("%s: Testing expression unbound handling\n", program);
 
-  failures += test_numeric_comparisons_false_on_unbound(world, query);
+  failures += test_numeric_comparisons_error_on_unbound(world, query);
   failures += test_arithmetic_null_on_unbound(world, query);
   failures += test_string_transforms_null_on_unbound(world, query);
-  failures += test_string_comparisons_false_on_unbound(world, query);
-  failures += test_string_predicates_false_on_unbound(world, query);
-  failures += test_regex_false_on_unbound(world, query);
-  failures += test_in_notin_false_on_unbound(world, query);
-  failures += test_sameterm_false_on_unbound(world, query);
+  failures += test_string_comparisons_error_on_unbound(world, query);
+  failures += test_string_predicates_error_on_unbound(world, query);
+  failures += test_regex_error_on_unbound(world, query);
+  failures += test_in_notin_error_on_unbound(world, query);
+  failures += test_sameterm_error_on_unbound(world, query);
 
   rasqal_free_query(query);
   rasqal_free_world(world);
