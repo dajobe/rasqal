@@ -1,5 +1,11 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* utils/rasqal-mcp-server.c, utils/test-mcp-server.py,
+	utils/README-mcp-server.md: Fixed replies that were invalid JSON, had
+	the wrong type of id or were missing for long messages, and crashes
+	on invalid data graphs, in the example rasqal-mcp-server.
+	Added the ping method.
+
 	* utils/Makefile.am (rasqal_mcp_server_LDADD): Fixed linking the
 	example rasqal-mcp-server, which uses YAJL itself
 
