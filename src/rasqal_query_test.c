@@ -1005,6 +1005,22 @@ test_expression_values(rasqal_world* world)
     { "'1'^^<urn:d> = '1'^^<urn:d>", "true" },
     { XSD_TYPED("a", "integer") " < " XSD_TYPED("b", "integer"), NULL },
     { "'a' < 'b'", "true" },
+    /* Ill-typed booleans and numbers are false (issue 180) */
+    { "IF(" XSD_TYPED("abc", "boolean") ", 'T', 'F')", "F" },
+    { "IF(" XSD_TYPED("abc", "integer") ", 'T', 'F')", "F" },
+    { "IF(" XSD_TYPED("abc", "decimal") ", 'T', 'F')", "F" },
+    { "IF(" XSD_TYPED("abc", "double") ", 'T', 'F')", "F" },
+    { "IF(" XSD_TYPED("abc", "float") ", 'T', 'F')", "F" },
+    { "IF(" XSD_TYPED("abc", "byte") ", 'T', 'F')", "F" },
+    { "IF(" XSD_TYPED("", "integer") ", 'T', 'F')", "F" },
+    { "!" XSD_TYPED("abc", "integer"), "true" },
+    { "!" XSD_TYPED("TRUE", "boolean"), "true" },
+    { XSD_TYPED("abc", "integer") " || true", "true" },
+    { XSD_TYPED("abc", "integer") " || false", "false" },
+    { XSD_TYPED("abc", "integer") " && true", "false" },
+    { "IF(" XSD_TYPED("abc", "dateTime") ", 'T', 'F')", NULL },
+    { "IF(" XSD_TYPED("abc", "date") ", 'T', 'F')", NULL },
+    { "IF('abc'^^<urn:d>, 'T', 'F')", NULL },
     /* end of tests */
     { NULL, NULL }
   };
@@ -1206,6 +1222,10 @@ test_result_rows(rasqal_world* world)
     { "SELECT (MIN(?a) AS ?min) (MAX(?a) AS ?max) "
       "{ VALUES ?a { 'b'^^<urn:d> 'a'^^<urn:d> 'c'^^<urn:d> } }",
       "a,c " },
+    /* Ill-typed numbers from data as a condition (issue 180) */
+    { "SELECT ?a { VALUES ?a { 1 " XSD_TYPED("abc", "integer") " 0 "
+      "'x'^^<urn:d> } FILTER(!?a) }",
+      "abc 0 " },
     /* end of row tests */
     { NULL, NULL }
   };

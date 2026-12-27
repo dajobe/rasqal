@@ -1519,6 +1519,8 @@ rasqal_double_is_zero(double d)
  * INTERNAL - Return a literal as a boolean value
  *
  * SPARQL Effective Boolean Value (EBV) rules:
+ *  - If the argument is a boolean or numeric type with an invalid lexical
+ *    form, the EBV is false.
  *  - If the argument is a typed literal with a datatype of xsd:boolean, the
  *    EBV is the value of that argument.
  *  - If the argument is a plain literal or a typed literal with a datatype of
@@ -1534,6 +1536,8 @@ rasqal_double_is_zero(double d)
 int
 rasqal_literal_as_boolean(rasqal_literal* l, int *error_p)
 {
+  rasqal_literal_type native_type;
+
   if(!l) {
     /* type error */
     if(error_p)
@@ -1567,9 +1571,18 @@ rasqal_literal_as_boolean(rasqal_literal* l, int *error_p)
     case RASQAL_LITERAL_QNAME:
     case RASQAL_LITERAL_DATE:
     case RASQAL_LITERAL_DATETIME:
-    case RASQAL_LITERAL_UDT:
       if(error_p)
         *error_p = 1;
+      return 0;
+
+    case RASQAL_LITERAL_UDT:
+      /* An ill-typed literal has this type but keeps its datatype URI */
+      native_type = rasqal_xsd_datatype_uri_to_type(l->world, l->datatype);
+      if(native_type != RASQAL_LITERAL_BOOLEAN &&
+         !rasqal_xsd_datatype_is_numeric(native_type)) {
+        if(error_p)
+          *error_p = 1;
+      }
       return 0;
 
     case RASQAL_LITERAL_INTEGER:
