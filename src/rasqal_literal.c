@@ -1540,7 +1540,6 @@ rasqal_literal_as_boolean(rasqal_literal* l, int *error_p)
     case RASQAL_LITERAL_BLANK:
     case RASQAL_LITERAL_PATTERN:
     case RASQAL_LITERAL_QNAME:
-    case RASQAL_LITERAL_DECIMAL:
     case RASQAL_LITERAL_DATE:
     case RASQAL_LITERAL_DATETIME:
     case RASQAL_LITERAL_UDT:
@@ -1552,6 +1551,9 @@ rasqal_literal_as_boolean(rasqal_literal* l, int *error_p)
     case RASQAL_LITERAL_BOOLEAN:
     case RASQAL_LITERAL_INTEGER_SUBTYPE:
       return l->value.integer != 0;
+
+    case RASQAL_LITERAL_DECIMAL:
+      return !rasqal_xsd_decimal_is_zero(l->value.decimal);
 
     case RASQAL_LITERAL_DOUBLE:
     case RASQAL_LITERAL_FLOAT: 

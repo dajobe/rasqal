@@ -736,6 +736,14 @@ test_expression_values(rasqal_world* world)
     { "STRENDS('abc', 1/0)", NULL },
     { "CONTAINS('abc', 1/0)", NULL },
     { "CONTAINS(1/0, 'abc')", NULL },
+    { "IF(1.5, 'yes', 'no')", "yes" },
+    { "IF(0.1, 'yes', 'no')", "yes" },
+    { "IF(-0.5, 'yes', 'no')", "yes" },
+    { "IF(0.0, 'yes', 'no')", "no" },
+    { "!0.0", "true" },
+    { "!1.5", "false" },
+    { "1.5 && true", "true" },
+    { "0.0 || false", "false" },
     /* end of tests */
     { NULL, NULL }
   };
