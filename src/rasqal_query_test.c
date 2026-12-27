@@ -1159,6 +1159,9 @@ test_expression_values(rasqal_world* world)
     { XSD_CAST("dateTime", XSD_TYPED("2026-01-02Z", "date")) " = "
       XSD_TYPED("2026-01-02T00:00:00Z", "dateTime"),
       "true" },
+    { XSD_CAST("dateTime", XSD_TYPED("0001-01-01+01:00", "date")) " = "
+      XSD_TYPED("0001-01-01T00:00:00+01:00", "dateTime"),
+      "true" },
     { XSD_CAST("string", XSD_TYPED("2026-01-02Z", "date")), "2026-01-02Z" },
     { XSD_CAST("integer", XSD_TYPED("2026-01-02", "date")), NULL },
     { XSD_CAST("dateTime",
@@ -1611,12 +1614,20 @@ test_date_result_formats(rasqal_world* world)
   int i;
 
   for(i = 0; formats[i]; i++) {
-    rasqal_query* query = rasqal_new_query(world, "sparql11", NULL);
+    rasqal_query* query;
     rasqal_query_results* results = NULL;
     raptor_iostream* iostr;
     void* output = NULL;
     int rc = 1;
 
+    if(!rasqal_query_results_formats_check2(world, formats[i], NULL, NULL,
+                                            RASQAL_QUERY_RESULTS_FORMAT_FLAG_WRITER))
+      continue;
+    if(!strcmp(formats[i], "rdfxml") &&
+       !raptor_world_is_serializer_name(world->raptor_world_ptr, "rdfxml-abbrev"))
+      continue;
+
+    query = rasqal_new_query(world, "sparql11", NULL);
     if(!query)
       return failures + 1;
     if(!rasqal_query_prepare(query, (const unsigned char*)

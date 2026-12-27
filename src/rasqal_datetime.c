@@ -669,6 +669,7 @@ rasqal_xsd_datetime*
 rasqal_new_xsd_datetime_from_xsd_date(rasqal_world* world, rasqal_xsd_date *date)
 {
   rasqal_xsd_datetime* dt;
+  rasqal_xsd_datetime normalized;
   
   dt = RASQAL_CALLOC(rasqal_xsd_datetime*, 1, sizeof(*dt));
   if(!dt)
@@ -679,9 +680,16 @@ rasqal_new_xsd_datetime_from_xsd_date(rasqal_world* world, rasqal_xsd_date *date
   dt->day = date->day;
   /* hour, minute, seconds, microseconds are all zero from calloc */
   dt->timezone_minutes = date->timezone_minutes;
-  /* a date is on the timeline at noon but this starts at midnight */
-  dt->time_on_timeline = date->time_on_timeline - 12 * 3600;
   dt->have_tz = date->have_tz;
+
+  /* Normalize midnight as for a parsed dateTime.  Subtracting twelve
+   * hours from noon misses the calendar transition across year zero. */
+  normalized = *dt;
+  if(rasqal_xsd_datetime_normalize(&normalized)) {
+    rasqal_free_xsd_datetime(dt);
+    return NULL;
+  }
+  dt->time_on_timeline = normalized.time_on_timeline;
   
   return dt;
 }
