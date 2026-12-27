@@ -2883,6 +2883,10 @@ HavingCondition: Constraint
 {
   $$ = $1;
 }
+| AggregateExpression
+{
+  $$ = $1;
+}
 ;
 
 /* NEW Grammar Term pulled out of SPARQL 1.1 [19] HavingClauseOpt */
@@ -3064,6 +3068,14 @@ OrderCondition: ASC BrackettedExpression
                                  RASQAL_EXPR_ORDER_COND_ASC, $1);
   if(!$$)
     YYERROR_MSG("OrderCondition 6: cannot create expr");
+}
+| AggregateExpression
+{
+  /* The direction of ordering is ascending by default */
+  $$ = rasqal_new_1op_expression(rq->world,
+                                 RASQAL_EXPR_ORDER_COND_ASC, $1);
+  if(!$$)
+    YYERROR_MSG("OrderCondition 7: cannot create expr");
 }
 ;
 

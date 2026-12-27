@@ -1327,6 +1327,34 @@ test_result_rows(rasqal_world* world)
     { "SELECT ?a ?i { VALUES (?a ?i) { (0.1 4) (1e0 3) (1.0 2) (01 1) "
       "(1e-1 0) (1 0) } } ORDER BY ?a ?i",
       "1e-1,0 0.1,4 1,0 01,1 1.0,2 1e0,3 " },
+    /* aggregates as ORDER BY and HAVING conditions (#178) */
+    { "SELECT ?p { VALUES (?p ?a) { (1 5) (2 1) (2 2) (3 3) (2 1) } } "
+      "GROUP BY ?p ORDER BY SUM(?a)",
+      "3 2 1 " },
+    { "SELECT ?p { VALUES (?p ?a) { (1 5) (2 1) (2 2) (3 3) (2 1) } } "
+      "GROUP BY ?p ORDER BY (SUM(?a))",
+      "3 2 1 " },
+    { "SELECT ?p { VALUES (?p ?a) { (1 5) (2 1) (2 2) (3 3) (2 1) } } "
+      "GROUP BY ?p ORDER BY DESC(SUM(?a))",
+      "1 2 3 " },
+    { "SELECT ?p { VALUES (?p ?a) { (1 5) (2 1) (2 2) (3 3) (2 1) } } "
+      "GROUP BY ?p ORDER BY COUNT(?a) DESC(?p)",
+      "3 1 2 " },
+    { "SELECT ?p { VALUES (?p ?a) { (1 5) (2 1) (2 2) (3 3) (2 1) } } "
+      "GROUP BY ?p ORDER BY COUNT(*) MAX(?a)",
+      "3 1 2 " },
+    { "SELECT ?p { VALUES (?p ?a) { (1 5) (2 1) (2 2) (3 3) (2 1) } } "
+      "GROUP BY ?p ORDER BY COUNT(DISTINCT ?a) MIN(?a) LIMIT 1",
+      "3 " },
+    { "SELECT ?p { VALUES (?p ?a) { (1 5) (2 1) (2 2) (3 3) (2 1) } } "
+      "GROUP BY ?p HAVING COUNT(?a) ORDER BY ?p",
+      "1 2 3 " },
+    { "SELECT ?p { VALUES (?p ?a) { (1 5) (2 1) (2 2) (3 3) (2 1) } } "
+      "GROUP BY ?p HAVING (SUM(?a) > 3) COUNT(?a) ORDER BY AVG(?a)",
+      "2 1 " },
+    { "SELECT ?p { VALUES (?p ?a) { (1 5) (2 1) (2 2) (3 3) (2 1) } } "
+      "GROUP BY ?p HAVING MIN(?a - 1) ORDER BY SAMPLE(?p)",
+      "1 3 " },
     /* end of row tests */
     { NULL, NULL }
   };
@@ -2641,6 +2669,13 @@ test_query_language_check(rasqal_world* world)
       "FROM_UNIXTIME()" },
     { NULL, "SELECT * { ?s ?p ?o FILTER(TO_UNIXTIME(?o + 1)) }",
       "TO_UNIXTIME()" },
+    /* aggregates as ORDER BY and HAVING conditions (#178) */
+    { "sparql10", "SELECT * { ?s ?p ?o } ORDER BY SUM(?o + 1)", NOT_10 },
+    { "sparql10", "SELECT * { ?s ?p ?o } HAVING COUNT(?o)", NOT_10 },
+    { "sparql11", "SELECT ?p { ?s ?p ?o } GROUP BY ?p ORDER BY SUM(?o) + 1",
+      "syntax error" },
+    { "sparql11", "SELECT ?p { ?s ?p ?o } GROUP BY ?p HAVING COUNT(?o) > 1",
+      "syntax error" },
     { NULL, NULL, NULL }
   };
   int failures = 0;
