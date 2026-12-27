@@ -82,7 +82,9 @@ rasqal_expression_evaluate_strlen(rasqal_expression *e,
     len = 0;
   else
     len = raptor_unicode_utf8_strlen(s, strlen(RASQAL_GOOD_CAST(const char*, s)));
-  
+  if(len < 0)
+    /* not UTF-8 */
+    goto failed;
 
   result = rasqal_new_numeric_literal_from_long(world, RASQAL_LITERAL_INTEGER,
                                                 len);

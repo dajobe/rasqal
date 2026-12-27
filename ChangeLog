@@ -1,5 +1,8 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* src/rasqal_expr_strings.c (rasqal_expression_evaluate_strlen):
+	Made STRLEN() of a string that is not UTF-8 an error.  Fixes #160
+
 	* src/rasqal_expr_strings.c (rasqal_expression_evaluate_substr):
 	Made SUBSTR() of a value that is not a string an error.  Fixes #159
 

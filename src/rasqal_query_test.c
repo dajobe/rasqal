@@ -853,6 +853,9 @@ test_expression_values(rasqal_world* world)
     { "SUBSTR('x'^^<http://www.w3.org/2001/XMLSchema#integer>, 1)", NULL },
     { "SUBSTR(STR(12345), 2)", "2345" },
     { "SUBSTR('abc'^^<http://www.w3.org/2001/XMLSchema#string>, 2)", "bc" },
+    { "STRLEN('')", "0" },
+    { "STRLEN('caf\xc3\xa9')", "4" },
+    { "STRLEN('ab\xff')", NULL },
     /* end of tests */
     { NULL, NULL }
   };
