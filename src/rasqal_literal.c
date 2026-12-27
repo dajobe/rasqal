@@ -2421,7 +2421,11 @@ rasqal_literal_string_compare(rasqal_literal* l1, rasqal_literal* l2,
  *   RASQAL_COMPARE_XQUERY: use XQuery comparison and type promotion rules
  *   RASQAL_COMPARE_RDF: use RDF term comparison
  *   RASQAL_COMPARE_URI: allow comparison of URIs (for SPARQL ORDER BY and GROUP BY)
- * 
+ *
+ * With RASQAL_COMPARE_XQUERY, comparing two literals with the same
+ * unknown datatype is an error unless RASQAL_COMPARE_URI is also set,
+ * when they are ordered by their strings.
+ *
  * If @error is not NULL, *error is set to non-0 on error
  *
  * Return value: <0, 0, or >0 as described above.
@@ -2510,6 +2514,13 @@ rasqal_literal_compare(rasqal_literal* l1, rasqal_literal* l2, int flags,
         if(!lits[0]->datatype || !lits[1]->datatype ||
            !raptor_uri_equals(lits[0]->datatype, lits[1]->datatype)) {
           /* Different datatypes - type error */
+          if(error_p)
+            *error_p = 1;
+          return 0;
+        }
+        /* The order of values of an unknown datatype is not known, but
+         * sorting needs some order */
+        if(!(flags & RASQAL_COMPARE_URI)) {
           if(error_p)
             *error_p = 1;
           return 0;

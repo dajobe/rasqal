@@ -993,6 +993,18 @@ test_expression_values(rasqal_world* world)
     { XSD_CAST("double", "false"), "0.0E0" },
     { XSD_CAST("float", "true"), "1.0E0" },
     { XSD_CAST("float", "false"), "0.0E0" },
+    /* Values of an unknown datatype have no known order (issue 180) */
+    { "'1'^^<urn:d> < '2'^^<urn:d>", NULL },
+    { "'b'^^<urn:d> < 'a'^^<urn:d>", NULL },
+    { "'1'^^<urn:d> > '2'^^<urn:d>", NULL },
+    { "'1'^^<urn:d> <= '2'^^<urn:d>", NULL },
+    { "'1'^^<urn:d> >= '2'^^<urn:d>", NULL },
+    { "'1'^^<urn:d> <= '1'^^<urn:d>", NULL },
+    { "'1'^^<urn:d> >= '1'^^<urn:d>", NULL },
+    { "'1'^^<urn:d> < '1'^^<urn:d>", NULL },
+    { "'1'^^<urn:d> = '1'^^<urn:d>", "true" },
+    { XSD_TYPED("a", "integer") " < " XSD_TYPED("b", "integer"), NULL },
+    { "'a' < 'b'", "true" },
     /* end of tests */
     { NULL, NULL }
   };
@@ -1184,6 +1196,16 @@ test_result_rows(rasqal_world* world)
     { "SELECT (SUM(?a) AS ?s) (DATATYPE(SUM(?a)) AS ?d) "
       "{ VALUES ?a { 99999999999 } }",
       "99999999999,http://www.w3.org/2001/XMLSchema#integer " },
+    /* but they are still put in order by text (issue 180) */
+    { "SELECT ?a { VALUES ?a { 'c'^^<urn:d> 'a'^^<urn:d> 'b'^^<urn:d> } } "
+      "ORDER BY ?a",
+      "a b c " },
+    { "SELECT ?a { VALUES ?a { 'c'^^<urn:d> 'a'^^<urn:d> 'b'^^<urn:d> } } "
+      "ORDER BY DESC(?a)",
+      "c b a " },
+    { "SELECT (MIN(?a) AS ?min) (MAX(?a) AS ?max) "
+      "{ VALUES ?a { 'b'^^<urn:d> 'a'^^<urn:d> 'c'^^<urn:d> } }",
+      "a,c " },
     /* end of row tests */
     { NULL, NULL }
   };
