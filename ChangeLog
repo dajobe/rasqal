@@ -1,5 +1,8 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* rasqal.rdf.in: Removed the Freshmeat categories, as the pages no
+	longer exist
+
 	* rasqal.rdf.in: Corrected the download page address and removed the
 	SourceForge category
 
