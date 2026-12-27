@@ -5,7 +5,8 @@
 	tests/engine/CMakeLists.txt, src/*config_cmake.h.in, Makefile.am,
 	configure.ac, rasqal.pc.in, INSTALL.html, .github/: Added CMake
 	builds from Git and release archives, installation and CTest tests.
-	Kept Autotools for making distributions.  Fixes #77
+	Kept Autotools for making distributions.  Recorded the Raptor
+	version needed by the built library in rasqal.pc.  Fixes #77
 
 	* src/rasqal_datetime.c, src/rasqal_expr_datetimes.c,
 	src/rasqal_literal.c, src/rasqal_xsd_datatypes.c: Fixed recognition,

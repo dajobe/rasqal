@@ -350,8 +350,9 @@ order mixed types consistently.  An aggregate can be used directly in
 <code>ORDER BY</code> or <code>HAVING</code>, for example
 <code>ORDER BY SUM(?price)</code>.  Fixes <a href="https://github.com/dajobe/rasqal/issues/178">Issue #178</a></p>
 
-<p><code>SUM()</code> of a single <code>xsd:byte</code> now gives an
-<code>xsd:integer</code>.  An integer sum that exceeds the range of an
+<p><code>SUM()</code> of a single integer subtype such as
+<code>xsd:byte</code> now gives an <code>xsd:integer</code>.
+An integer sum that exceeds the range of an
 <code>int</code> keeps its integer datatype.  Fixed rounding of numeric
 results when written as text.
 Fixes <a href="https://github.com/dajobe/rasqal/issues/174">Issue #174</a></p>
@@ -559,6 +560,10 @@ Fixes <a href="https://github.com/dajobe/rasqal/issues/12">Issue #12</a></p>
 <p>Raptor 2.0.17 or newer is recommended.  Raptor 2.0.16 and older have
 a heap buffer overflow, CVE-2025-71436, that Rasqal cannot guard
 against.</p>
+
+<p>Rasqal still builds with Raptor 2.0.15.  When Rasqal uses
+<code>raptor_parser_get_error_count()</code>, the installed
+<code>rasqal.pc</code> requires Raptor 2.0.17 or newer.</p>
 
 <p>Fixed Rasqal for changes in Raptor 2.0.17 that caused empty strings.
 Fixes <a href="https://github.com/dajobe/rasqal/issues/35">Issue #35</a> and <a href="https://github.com/dajobe/rasqal/issues/36">Issue #36</a></p>
