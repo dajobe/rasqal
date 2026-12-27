@@ -967,6 +967,15 @@ test_result_rows(rasqal_world* world)
       "0 " },
     { "SELECT (AVG(?a) AS ?v) { VALUES ?a { } }",
       "0 " },
+    /* DISTINCT must not depend on the order of the rows */
+    { "SELECT (AVG(DISTINCT ?a/1) AS ?v) "
+      "{ VALUES ?a { 'x' 1 2 'y' 1 3 } }",
+      "- " },
+    { "SELECT (AVG(DISTINCT ?a/1) AS ?v) "
+      "{ VALUES ?a { 1 'x' 2 'y' 1 3 } }",
+      "- " },
+    { "SELECT (AVG(DISTINCT ?a) AS ?v) { VALUES ?a { 1 2 1 3 } }",
+      "2.0 " },
     /* end of row tests */
     { NULL, NULL }
   };

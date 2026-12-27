@@ -1,5 +1,9 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* src/rasqal_literal.c (rasqal_literal_sequence_equals): Fixed
+	aggregates with DISTINCT to compare all the values, so that AVG()
+	does not depend on the order of the rows.  Fixes #170
+
 	* src/rasqal_rowsource_aggregation.c
 	(rasqal_builtin_agg_expression_execute_step,
 	rasqal_builtin_agg_expression_execute_result): Fixed AVG() giving a

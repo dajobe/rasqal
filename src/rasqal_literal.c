@@ -4822,6 +4822,11 @@ rasqal_literal_sequence_equals(raptor_sequence* values_a,
   int i;
   int error = 0;
   int size = raptor_sequence_size(values_a);
+  int size_b = raptor_sequence_size(values_b);
+
+  /* Walk maximum length of the values; a missing value is NULL */
+  if(size_b > size)
+    size = size_b;
 
   for(i = 0; i < size; i++) {
     rasqal_literal* literal_a = (rasqal_literal*)raptor_sequence_get_at(values_a, i);
