@@ -1,5 +1,8 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* rasqal.rdf.in: Removed the SourceForge mirror, which is no longer
+	updated
+
 	* src/rasqal_general.c (rasqal_log_error_varargs): Stopped printing
 	trace messages when there is no log handler
 
