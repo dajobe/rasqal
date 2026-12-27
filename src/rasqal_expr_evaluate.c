@@ -1041,8 +1041,9 @@ rasqal_expression_evaluate2(rasqal_expression* e,
         /* No type error, answer is A && B */
         vars.b = vars.bools.b1 && vars.bools.b2; /* don't need b1,b2 anymore */
       } else {
-        if((!vars.bools.b1 && errs.errs.e2) || (errs.errs.e1 && vars.bools.b2))
-          /* F && E => F.   E && F => F. */
+        /* F && E => F was handled above */
+        if(errs.errs.e1 && !errs.errs.e2 && !vars.bools.b2)
+          /* E && F => F */
           vars.b = 0;
         else
           /* Otherwise E */

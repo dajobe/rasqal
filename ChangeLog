@@ -1,5 +1,8 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* src/rasqal_expr_evaluate.c (rasqal_expression_evaluate2): Fixed
+	&& when the left side is an error.  Fixes #156
+
 	* src/rasqal_xsd_datatypes.c (rasqal_xsd_check_decimal_format),
 	src/rasqal_literal.c (rasqal_literal_set_typed_value): Made
 	xsd:decimal literals with no digits ill-typed rather than an error
