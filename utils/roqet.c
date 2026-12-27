@@ -743,6 +743,8 @@ void roqet_print_query(rasqal_query* rq,
 }
 
 
+/* Default query language */
+#define DEFAULT_QUERY_LANGUAGE_NAME "sparql"
 /* Default parser for input graphs */
 #define DEFAULT_DATA_GRAPH_FORMAT "guess"
 /* Default serializer for output graphs */
@@ -784,7 +786,7 @@ print_help(rasqal_world* world, raptor_world* raptor_world_ptr)
       break;
     
     printf("    %-15s         %s", desc->names[0], desc->label);
-    if(!i)
+    if(!strcmp(desc->names[0], DEFAULT_QUERY_LANGUAGE_NAME))
       puts(" (default)");
     else
       putchar('\n');
@@ -889,7 +891,7 @@ main(int argc, char *argv[])
   unsigned char *base_uri_string = NULL;
   rasqal_query *rq = NULL;
   rasqal_query_results *results;
-  const char *ql_name = "sparql";
+  const char *ql_name = DEFAULT_QUERY_LANGUAGE_NAME;
   char *ql_uri = NULL;
   int rc = 0;
   raptor_uri *uri = NULL;

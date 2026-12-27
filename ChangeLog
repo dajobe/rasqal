@@ -1,5 +1,8 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* utils/roqet.c: Corrected the default query language in the help,
+	which is sparql and not sparql10
+
 	* src/rasqal_internal.h (rasqal_init_query_language_laqrs),
 	tests/, win32/: Removed leftover LAQRS and RDQL declarations, tests
 	and project file entries that nothing used
