@@ -412,6 +412,10 @@ rasqal_query_results_test_LDADD = librasqal.la
 rasqal_service_alloc_test_SOURCES = rasqal_service_alloc_test.c \
 rasqal_service.c rasqal_query_results.c rasqal_general.c
 rasqal_service_alloc_test_CPPFLAGS = -DRASQAL_SERVICE_ALLOC_TEST
+if BUILD_STATIC_LIBRARY
+# Do not also load the shared library since it has the same objects
+rasqal_service_alloc_test_LDFLAGS = -static
+endif
 rasqal_service_alloc_test_LDADD = librasqal.la
 
 # Tests query results compare internal (rasqal_internal.h) APIs

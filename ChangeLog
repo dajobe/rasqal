@@ -1,5 +1,8 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* configure.ac, src/Makefile.am: Linked rasqal_service_alloc_test with
+	-static only when the static library is built
+
 	* src/rasqal_literal.c (rasqal_literal_sequence_equals): Fixed
 	aggregates with DISTINCT to compare all the values, so that AVG()
 	does not depend on the order of the rows.  Fixes #170

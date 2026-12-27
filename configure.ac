@@ -62,6 +62,7 @@ AC_MSG_RESULT($CC_IS_CLANG)
 
 dnl Initialize libtool
 LT_INIT
+AM_CONDITIONAL(BUILD_STATIC_LIBRARY, test "x$enable_static" = xyes)
 
 AC_PROG_INSTALL
 AC_PROG_LN_S
