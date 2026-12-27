@@ -158,10 +158,20 @@ rasqal_expression_evaluate_substr(rasqal_expression *e,
   if(!new_s)
     goto failed;
 
-  /* adjust starting index to xsd fn:substring initial offset 1 */
-  if(!raptor_unicode_utf8_substr(new_s, /* dest_length_p */ NULL,
-                                 s, len, startingLoc - 1, length))
-    goto failed;
+  /* positions before the first character count towards the length */
+  if(startingLoc < 1) {
+    if(length > 0)
+      length = length + startingLoc - 1;
+    startingLoc = 1;
+  }
+
+  /* adjust starting index to xsd fn:substring initial offset 1.
+   * The result may be empty: raptor returns 0 for that and takes a
+   * length < 1 to mean the rest of the string */
+  *new_s = '\0';
+  if(!e->arg3 || length > 0)
+    raptor_unicode_utf8_substr(new_s, /* dest_length_p */ NULL,
+                               s, len, startingLoc - 1, length);
 
   if(l1->language) {
     len = strlen(RASQAL_GOOD_CAST(const char*, l1->language));
@@ -197,6 +207,8 @@ rasqal_expression_evaluate_substr(rasqal_expression *e,
     rasqal_free_literal(l2);
   if(l3)
     rasqal_free_literal(l3);
+  if(new_s)
+    RASQAL_FREE(char*, new_s);
 
   return NULL;
 }
