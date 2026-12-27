@@ -1,5 +1,8 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* src/rasqal_general.c (rasqal_log_error_varargs): Stopped printing
+	trace messages when there is no log handler
+
 	* src/rasqal_expr_strings.c (rasqal_expression_evaluate_strmatch,
 	rasqal_expression_evaluate_replace): Made a REGEX() or REPLACE()
 	pattern or flags that is not a string an error, as an IRI passed NULL

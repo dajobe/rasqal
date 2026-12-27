@@ -664,6 +664,11 @@ rasqal_log_error_varargs(rasqal_world* world, raptor_log_level level,
   if(level == RAPTOR_LOG_LEVEL_NONE)
     return;
 
+  /* Trace messages are for normal events such as an expression that is an
+   * error for a row, so do not print them if nobody asked for them */
+  if(level == RAPTOR_LOG_LEVEL_TRACE && !handler)
+    return;
+
   buffer = NULL;
   if(raptor_vasprintf(&buffer, message, arguments) < 0)
     buffer = NULL;
