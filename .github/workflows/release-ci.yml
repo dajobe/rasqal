@@ -132,8 +132,8 @@ jobs:
           LINKAGE: ${{ matrix.linkage }}
         run: |
           ctest --test-dir build-cmake --output-on-failure --parallel 4
-          cmake --install build-cmake --prefix "$PWD/stage"
-          bash .github/scripts/check-cmake-install.sh stage "$LINKAGE"
+          cmake --install build-cmake --prefix "$PWD/stage with spaces"
+          bash .github/scripts/check-cmake-install.sh 'stage with spaces' "$LINKAGE"
 
   oldest-raptor:
     name: GCC, oldest supported Raptor

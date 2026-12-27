@@ -33,6 +33,12 @@ IF(CMAKE_CURRENT_BINARY_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   MESSAGE(FATAL_ERROR "Use a separate build directory, for example: cmake -S . -B build-cmake")
 ENDIF()
 
+IF(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/rasqal.h")
+  MESSAGE(FATAL_ERROR
+    "The source tree already contains src/rasqal.h from an in-source build. "
+    "Use a clean Git checkout or a fresh extraction of the release archive for CMake.")
+ENDIF()
+
 # configure.ac is the one place the version numbers are written.
 SET_PROPERTY(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS configure.ac)
 FUNCTION(RASQAL_CONFIGURE_AC_VALUE OUTPUT REGEX)
@@ -283,6 +289,9 @@ ENDIF()
 
 # Third-party libraries/dependencies
 
+IF(POLICY CMP0144)
+  CMAKE_POLICY(SET CMP0144 NEW)
+ENDIF()
 FIND_PACKAGE(Raptor2 ${RAPTOR_MIN_VERSION} REQUIRED)
 
 STRING(REPLACE "." ";" RAPTOR_VERSION_LIST "${RAPTOR2_VERSION}")
@@ -293,6 +302,27 @@ MATH(EXPR RAPTOR_VERSION_DEC "${RAPTOR_VERSION_MAJOR} * 10000 + ${RAPTOR_VERSION
 
 CMAKE_PUSH_CHECK_STATE()
 LIST(APPEND CMAKE_REQUIRED_LIBRARIES ${RAPTOR2_LIBRARIES})
+IF(RAPTOR2_USE_STATIC_LIBS)
+  LIST(APPEND CMAKE_REQUIRED_INCLUDES ${RAPTOR2_INCLUDE_DIRS})
+  LIST(APPEND CMAKE_REQUIRED_DEFINITIONS -DRAPTOR_STATIC)
+  UNSET(RASQAL_STATIC_RAPTOR_LINKS CACHE)
+  CHECK_C_SOURCE_COMPILES("
+#include <raptor2.h>
+int main(void) {
+  raptor_world* world = raptor_new_world();
+  if(!world)
+    return 1;
+  raptor_free_world(world);
+  return 0;
+}"
+    RASQAL_STATIC_RAPTOR_LINKS
+  )
+  IF(NOT RASQAL_STATIC_RAPTOR_LINKS)
+    MESSAGE(FATAL_ERROR
+      "Could not link the static Raptor library at ${RAPTOR2_LIBRARY} with its pkg-config dependencies. "
+      "Install the private dependencies listed by pkg-config --static --libs raptor2.")
+  ENDIF()
+ENDIF()
 CHECK_FUNCTION_EXISTS(raptor_parser_get_error_count
   HAVE_RAPTOR_PARSER_GET_ERROR_COUNT)
 CMAKE_POP_CHECK_STATE()
@@ -303,8 +333,7 @@ INCLUDE(RasqalDependencies)
 
 # Generated headers
 #
-# Both are written to the build tree, which comes first on the include
-# path, so headers left in src/ by an Autotools build are not used.
+# Both are written to the build tree, which comes first on the include path.
 
 SET(RASQAL_QUERY_SPARQL 1)
 

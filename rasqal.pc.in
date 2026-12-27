@@ -10,7 +10,7 @@ Description: Rasqal RDF Query parsing and execution library
 Requires: raptor2 >= @RAPTOR_MIN_VERSION@
 Requires.private: @PKGCONFIG_REQUIRES@
 Version: @VERSION@
-Libs: -L${libdir} -lrasqal
+Libs: -L"${libdir}" -lrasqal
 Libs.private: @LIBS@ @PKGCONFIG_LIBS@ @RASQAL_EXTERNAL_LIBS@
-Cflags: -I${includedir}@RASQAL_PC_CFLAGS@
+Cflags: -I"${includedir}"@RASQAL_PC_CFLAGS@
 

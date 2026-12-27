@@ -159,9 +159,18 @@ jobs:
         run: ctest --test-dir build-cmake --output-on-failure --parallel 4
 
   cmake-windows:
-    name: CMake (Visual Studio, Raptor master)
+    name: CMake (Visual Studio, ${{ matrix.linkage }}, Raptor master)
     runs-on: windows-2022
     timeout-minutes: 35
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - linkage: shared
+            shared: 'ON'
+          - linkage: static
+            shared: 'OFF'
 
     steps:
       - name: Checkout repository
@@ -188,7 +197,7 @@ jobs:
 
       - name: Build and install Raptor
         run: |
-          $prefix = "$env:RUNNER_TEMP/raptor"
+          $prefix = Join-Path $env:RUNNER_TEMP raptor
           cmake -S raptor-source -B raptor-build -G 'Visual Studio 17 2022' -A x64 `
             "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows `
@@ -201,9 +210,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --install raptor-build --config Release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "$prefix/bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          Join-Path $prefix bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - name: Configure and build Rasqal
+        env:
+          BUILD_SHARED: ${{ matrix.shared }}
         run: |
           cmake -S . -B build-cmake -G 'Visual Studio 17 2022' -A x64 `
             "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
@@ -211,7 +222,7 @@ jobs:
             "-DBISON_EXECUTABLE=$((Get-Command win_bison.exe).Source)" `
             "-DFLEX_EXECUTABLE=$((Get-Command win_flex.exe).Source)" `
             "-DRAPTOR2_ROOT=$env:RUNNER_TEMP/raptor" `
-            -DBUILD_SHARED_LIBS=OFF -DRASQAL_REGEX=pcre2
+            "-DBUILD_SHARED_LIBS=$env:BUILD_SHARED" -DRASQAL_REGEX=pcre2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build-cmake --config Release --parallel
 
@@ -220,10 +231,15 @@ jobs:
         run: ctest --test-dir build-cmake -C Release -L 'unit|utils' --output-on-failure --parallel 4
 
       - name: Install and run roqet
+        env:
+          BUILD_SHARED: ${{ matrix.shared }}
         run: |
           $prefix = "$env:GITHUB_WORKSPACE/stage"
           cmake --install build-cmake --config Release --prefix "$prefix"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($env:BUILD_SHARED -eq 'ON' -and !(Test-Path "$prefix/bin/rasqal.dll")) {
+            throw 'Installed Rasqal DLL was not found'
+          }
           & "$prefix/bin/roqet.exe" -q -r json -e 'ASK {}'
 
   minimal:

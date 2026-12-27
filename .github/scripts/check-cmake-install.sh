@@ -20,9 +20,16 @@ test "$(pkg-config --variable=prefix rasqal)" = "$prefix"
 raptor_libdir=$(pkg-config --variable=libdir raptor2)
 export LD_LIBRARY_PATH="$prefix/lib:$raptor_libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
-# shellcheck disable=SC2046
-"${CC:-cc}" "$script_dir/check-cmake-install.c" \
-  $(pkg-config "${flags[@]}" rasqal) -o "$scratch/client"
+# pkg-config escapes spaces in paths. Parse its flags without shell expansion.
+compiler_flags=$(pkg-config "${flags[@]}" rasqal)
+python3 -c '
+import shlex
+import subprocess
+import sys
+
+compiler, source, output, flags = sys.argv[1:]
+subprocess.run([compiler, source, *shlex.split(flags), "-o", output], check=True)
+' "${CC:-cc}" "$script_dir/check-cmake-install.c" "$scratch/client" "$compiler_flags"
 "$scratch/client"
 "$prefix/bin/roqet" -q -r json -e 'ASK {}' |
   grep -E '"boolean"[[:space:]]*:[[:space:]]*true'

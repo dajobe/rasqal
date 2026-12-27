@@ -76,7 +76,7 @@ and x86 OSX but is also tested on other systems occasionally.
 <p><b>Required</b> (Rasqal will not build without these):</p>
 <ul>
 <li>The <a href="http://librdf.org/raptor/">Raptor RDF Syntax Library</a>
-version 2.0.4 or later for parsing RDF, retrieving WWW content from
+version 2.0.15 or later for parsing RDF, retrieving WWW content from
 URIs and other utility classes.
 </li>
 </ul>
@@ -316,7 +316,8 @@ a system directory such as /usr.  In that case you may have to do
 <p>Rasqal can also be built with <a href="https://cmake.org/">CMake</a>
 3.17 or later.  It requires a C compiler and Raptor 2.0.15 or later.
 The build uses <code>pkg-config</code> when available to discover
-Raptor and optional libraries.  Use a separate build directory:</p>
+Raptor and optional libraries.  Start from a clean source tree and use
+a separate build directory:</p>
 <pre>
   cmake -S . -B build-cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib
   cmake --build build-cmake --config Release
@@ -344,7 +345,10 @@ For a Git build using WinFlexBison, set <code>-DBISON_EXECUTABLE</code>
 and <code>-DFLEX_EXECUTABLE</code> to the paths of
 <code>win_bison.exe</code> and <code>win_flex.exe</code>.
 Add the directories containing dependency DLLs and the Rasqal DLL, if
-building it, to <code>PATH</code> before running the tests or tools.</p>
+building it, to <code>PATH</code> before running the tests or tools.
+Use <code>ctest --test-dir build-cmake -C Release -L "unit|utils"</code>
+for C unit and CLI tests.  The SPARQL manifest tests assume Unix file
+paths.</p>
 
 <p>These options correspond to those of <code>configure</code>
 described above, and are given to the first <code>cmake</code>
@@ -389,7 +393,10 @@ needs the YAJL library, or <code>OFF</code>.  The default is
 
 <dt><code>RAPTOR2_USE_STATIC_LIBS</code></dt>
 <dd><p><code>ON</code> when Raptor is a static library, to also link
-the libraries that it uses.  The default is <code>OFF</code>.</p></dd>
+the libraries that it uses.  This requires <code>pkg-config</code> and
+the matching <code>raptor2.pc</code> file.  If it is installed outside
+Raptor's <code>lib/pkgconfig</code> directory, add its directory to
+<code>PKG_CONFIG_PATH</code>.  The default is <code>OFF</code>.</p></dd>
 </dl>
 
 <p>If Raptor is not found, add the directory of its

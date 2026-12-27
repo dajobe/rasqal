@@ -28,13 +28,13 @@ FOREACH(rasqal_definition IN LISTS RAPTOR2_DEFINITIONS)
   ADD_DEFINITIONS(-D${rasqal_definition})
 ENDFOREACH()
 
-# As in the Autotools build, the utilities see the internal API, which
-# gives roqet its --store-results option.  A Windows DLL does not export
-# the internal functions, so there they use the public API only.
-IF(NOT BUILD_SHARED_LIBS)
-  ADD_DEFINITIONS(-DRASQAL_INTERNAL=1 -DRASQAL_STATIC)
-ELSEIF(NOT WIN32)
-  ADD_DEFINITIONS(-DRASQAL_INTERNAL=1)
+# The utilities use the internal API, for example roqet's --store-results.
+# Windows DLLs do not export those functions, so use the same private
+# archive as the tests for a Windows shared build.
+ADD_DEFINITIONS(-DRASQAL_INTERNAL=1)
+SET(rasqal_cli_library rasqal)
+IF(WIN32 AND BUILD_SHARED_LIBS)
+  SET(rasqal_cli_library ${rasqal_test_library})
 ENDIF()
 
 IF(NOT HAVE_GETOPT AND NOT HAVE_GETOPT_LONG)
@@ -52,13 +52,13 @@ ADD_LIBRARY(rasqalcmdline STATIC
   results.c
   rasqalcmdline.h
 )
-TARGET_LINK_LIBRARIES(rasqalcmdline rasqal)
+TARGET_LINK_LIBRARIES(rasqalcmdline ${rasqal_cli_library})
 
 ADD_EXECUTABLE(roqet roqet.c ${getopt_sources})
-TARGET_LINK_LIBRARIES(roqet rasqalcmdline rasqal)
+TARGET_LINK_LIBRARIES(roqet rasqalcmdline)
 
 ADD_EXECUTABLE(rasqal-compare rasqal-compare.c ${getopt_sources})
-TARGET_LINK_LIBRARIES(rasqal-compare rasqalcmdline rasqal)
+TARGET_LINK_LIBRARIES(rasqal-compare rasqalcmdline)
 
 # Used by the SPARQL test suites to read RDF graph results
 ADD_EXECUTABLE(to-ntriples to-ntriples.c)
