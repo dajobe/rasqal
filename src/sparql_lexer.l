@@ -770,6 +770,9 @@ EXPONENT [eE][+-]?[0-9]+
         	rqe->lineno++;
                 }
 
+\#[^\r\n]*	{ /* # comment ended by the end of the query */
+                }
+
 .         	{ if(!*yytext)
                     return EOF;
 

@@ -774,7 +774,8 @@ test_expression_values(rasqal_world* world)
 
     if(!query)
       return failures + 1;
-    sprintf(text, "SELECT (%s AS ?x) {}", tests[i].expression);
+    /* A comment may end at the end of the query */
+    sprintf(text, "SELECT (%s AS ?x) {} # comment", tests[i].expression);
     if(!rasqal_query_prepare(query, (const unsigned char*)text, NULL))
       results = rasqal_query_execute(query);
     if(results && !rasqal_query_results_finished(results)) {
