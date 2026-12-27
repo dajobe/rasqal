@@ -5069,6 +5069,44 @@ rasqal_new_literal_sequence_of_sequence_from_data(rasqal_world* world,
 
 
 
+/* Raptor terms record the length of a language in an unsigned char */
+#define RASQAL_TERM_LANGUAGE_MAX_LEN 255
+
+static void
+rasqal_literal_log_language_too_long(rasqal_world* world)
+{
+  rasqal_log_error_simple(world, RAPTOR_LOG_LEVEL_ERROR, NULL,
+                          "Literal language is longer than %d bytes",
+                          RASQAL_TERM_LANGUAGE_MAX_LEN);
+}
+
+
+/*
+ * rasqal_new_term_from_string_literal:
+ * @world: rasqal world
+ * @l: literal with a string, and optionally a datatype or language
+ *
+ * INTERNAL - create a new #raptor_term literal from a literal
+ *
+ * Use this rather than calling raptor_new_term_from_literal() with the
+ * language of a literal, which may be too long for a #raptor_term.
+ *
+ * Return value: new term or NULL on failure
+*/
+raptor_term*
+rasqal_new_term_from_string_literal(rasqal_world* world, rasqal_literal* l)
+{
+  if(l->language && strlen(l->language) > RASQAL_TERM_LANGUAGE_MAX_LEN) {
+    rasqal_literal_log_language_too_long(world);
+    return NULL;
+  }
+
+  return raptor_new_term_from_literal(world->raptor_world_ptr,
+                                      l->string, l->datatype,
+                                      RASQAL_GOOD_CAST(const unsigned char*, l->language));
+}
+
+
 /*
  * rasqal_new_literal_from_term:
  * @world: rasqal world
@@ -5101,11 +5139,18 @@ rasqal_new_literal_from_term(rasqal_world* world, raptor_term* term)
 
     if(term->value.literal.language) {
       len = term->value.literal.language_len;
+      if(term->value.literal.language[len]) {
+        /* The recorded length is not the length of the language */
+        rasqal_literal_log_language_too_long(world);
+        goto fail;
+      }
+
       language = RASQAL_MALLOC(char*, len + 1);
       if(!language)
         goto fail;
 
-      memcpy(language, term->value.literal.language, len + 1);
+      memcpy(language, term->value.literal.language, len);
+      language[len] = '\0';
     }
 
     if(term->value.literal.datatype)
@@ -5137,6 +5182,28 @@ rasqal_new_literal_from_term(rasqal_world* world, raptor_term* term)
 }
 
 
+/* Check the length of any language in an N-Triples format literal.  This
+ * counts all that follows the '@' since escapes only make it shorter and
+ * nothing else is allowed there. */
+static int
+rasqal_ntriples_language_is_too_long(const unsigned char* string, size_t length)
+{
+  size_t i;
+
+  if(!length || *string != '"')
+    return 0;
+
+  for(i = 1; i < length && string[i] != '"'; i++) {
+    if(string[i] == '\\')
+      i++;
+  }
+
+  /* i is at the closing quote or past the end */
+  return i + 1 < length && string[i + 1] == '@' &&
+         length - (i + 2) > RASQAL_TERM_LANGUAGE_MAX_LEN;
+}
+
+
 /*
  * rasqal_new_literal_from_ntriples_counted_string:
  * @world: rasqal world
@@ -5154,6 +5221,14 @@ rasqal_new_literal_from_ntriples_counted_string(rasqal_world* world,
 {
   raptor_term* term;
   rasqal_literal* l;
+
+  if(!length)
+    length = strlen(RASQAL_GOOD_CAST(const char*, string));
+
+  if(rasqal_ntriples_language_is_too_long(string, length)) {
+    rasqal_literal_log_language_too_long(world);
+    return NULL;
+  }
 
   term = raptor_new_term_from_counted_string(world->raptor_world_ptr,
                                              string, length);
@@ -5244,6 +5319,44 @@ static const struct {
 };
 
 
+/* A term is only converted when its language has the recorded length */
+static int
+test_term_language(rasqal_world* world, const char* program)
+{
+  raptor_term* term;
+  rasqal_literal* l;
+  int failures = 0;
+
+  term = raptor_new_term_from_literal(rasqal_world_get_raptor(world),
+                                      RASQAL_GOOD_CAST(const unsigned char*, "x"),
+                                      NULL,
+                                      RASQAL_GOOD_CAST(const unsigned char*, "en-gb"));
+  if(!term)
+    return 1;
+
+  l = rasqal_new_literal_from_term(world, term);
+  if(!l || !l->language || strcmp(l->language, "en-gb")) {
+    fprintf(stderr, "%s: failed to convert a term with a language\n", program);
+    failures++;
+  }
+  if(l)
+    rasqal_free_literal(l);
+
+  term->value.literal.language_len = 2;
+  l = rasqal_new_literal_from_term(world, term);
+  if(l) {
+    fprintf(stderr, "%s: converted a term with a bad language length\n",
+            program);
+    failures++;
+    rasqal_free_literal(l);
+  }
+
+  raptor_free_term(term);
+
+  return failures;
+}
+
+
 int
 main(int argc, char *argv[]) 
 {
@@ -5331,7 +5444,8 @@ main(int argc, char *argv[])
       failures++;
     }
   }
-  
+
+  failures += test_term_language(world, program);
 
   tidy:
   rasqal_free_world(world);

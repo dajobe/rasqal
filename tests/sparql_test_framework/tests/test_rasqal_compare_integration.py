@@ -220,6 +220,39 @@ class TestRoqetResults(CommandLineTest):
                 }
                 self.assertEqual(bindings, expected)
 
+    def test_language_tag_length(self):
+        for length, status in ((255, 0), (256, 1), (300, 1), (600, 1)):
+            literal = '"x"@' + "a" * length
+            query = 'SELECT ?v WHERE { BIND(%s AS ?v) }' % literal
+            construct = 'CONSTRUCT { <urn:s> <urn:p> ?v } WHERE { BIND(%s AS ?v) }' % literal
+            with self.subTest(length=length, source="tsv"):
+                result = self.read_results("tsv", f"?v\n{literal}\n")
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertNotIn("Sanitizer", result.stderr)
+                self.assertEqual(result.stdout, "" if status else f"?v\n{literal}\n")
+            if status:
+                with self.subTest(length=length, source="tsv escaped"):
+                    result = self.read_results(
+                        "tsv", '?v\n"x\\"@"@a\\u0061' + "a" * (length - 2) + "\n")
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertNotIn("Sanitizer", result.stderr)
+            for args in (["-r", "rdfxml", "-e", query], ["-r", "ntriples", "-e", construct]):
+                with self.subTest(length=length, args=args[:2]):
+                    result = subprocess.run([self.tool, "-q", *args],
+                                            capture_output=True, text=True)
+                    self.assertIn(result.returncode, (1, 2) if status else (0,),
+                                  result.stderr)
+                    self.assertNotIn("Sanitizer", result.stderr)
+                    self.assertEqual("a" * 255 in result.stdout, not status)
+            # Formats written without using RDF terms have no limit
+            for format_name in ("tsv", "turtle"):
+                with self.subTest(length=length, output=format_name):
+                    result = subprocess.run([self.tool, "-q", "-r", format_name, "-e", query],
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertNotIn("Sanitizer", result.stderr)
+                    self.assertIn(literal, result.stdout)
+
     def test_csv_fields_remain_strings(self):
         result = self.read_results("csv", 'uri,number,quoted,missing\r\n<urn:x>,7,"chat, ""hi""",\r\n')
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -984,10 +984,7 @@ rasqal_query_results_compare_literal_to_term(rasqal_literal* literal,
       break;
 
     case RASQAL_LITERAL_STRING:
-      term = raptor_new_term_from_literal(world->raptor_world_ptr,
-                                         literal->string,
-                                         literal->datatype,
-                                         (const unsigned char*)literal->language);
+      term = rasqal_new_term_from_string_literal(world, literal);
       break;
 
     case RASQAL_LITERAL_XSD_STRING:

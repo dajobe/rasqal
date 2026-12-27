@@ -371,10 +371,7 @@ rasqal_query_results_rdf_write(rasqal_query_results_formatter* formatter,
             break;
         case RASQAL_LITERAL_STRING:
         case RASQAL_LITERAL_UDT:
-            statement.object = raptor_new_term_from_literal(raptor_world_ptr,
-                                                            l->string,
-                                                            l->datatype,
-                                                            RASQAL_GOOD_CAST(const unsigned char*, l->language));
+            statement.object = rasqal_new_term_from_string_literal(world, l);
             break;
         case RASQAL_LITERAL_PATTERN:
         case RASQAL_LITERAL_QNAME:
@@ -397,7 +394,17 @@ rasqal_query_results_rdf_write(rasqal_query_results_formatter* formatter,
                                   l->type);
           goto tidy;
         }
-        
+
+        if(!statement.object) {
+          raptor_free_term(statement.predicate);
+          raptor_free_term(binding_node);
+          raptor_free_term(row_node);
+          raptor_free_term(resultset_node);
+          raptor_free_serializer(ser);
+          rc = 1;
+          goto tidy;
+        }
+
         raptor_serializer_serialize_statement(ser, &statement);
         raptor_free_term(statement.predicate);
         raptor_free_term(statement.object);

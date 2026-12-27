@@ -1391,10 +1391,7 @@ rasqal_literal_to_result_term(rasqal_query_results* query_results,
       break;
       
     case RASQAL_LITERAL_STRING:
-      t = raptor_new_term_from_literal(query_results->world->raptor_world_ptr,
-                                       nodel->string,
-                                       nodel->datatype,
-                                       RASQAL_GOOD_CAST(const unsigned char*, nodel->language));
+      t = rasqal_new_term_from_string_literal(query_results->world, nodel);
       break;
       
     case RASQAL_LITERAL_QNAME:

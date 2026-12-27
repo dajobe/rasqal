@@ -1802,6 +1802,7 @@ int rasqal_literal_array_compare_by_order(rasqal_literal** values_a, rasqal_lite
 rasqal_map* rasqal_new_literal_sequence_sort_map(int is_distinct, int compare_flags);
 int rasqal_literal_sequence_sort_map_add_literal_sequence(rasqal_map* map, raptor_sequence* literals_sequence);
 raptor_sequence* rasqal_new_literal_sequence_of_sequence_from_data(rasqal_world* world, const char* const row_data[], int width);
+raptor_term* rasqal_new_term_from_string_literal(rasqal_world* world, rasqal_literal* l);
 rasqal_literal* rasqal_new_literal_from_term(rasqal_world* world, raptor_term* term);
 rasqal_literal* rasqal_new_literal_from_ntriples_counted_string(rasqal_world* world, unsigned char* string, size_t length);
 int rasqal_literal_string_datatypes_compare(rasqal_literal* l1, rasqal_literal* l2);
