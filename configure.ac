@@ -481,6 +481,7 @@ fi
 
 # raptor V2 is REQUIRED; --enable-raptor2 option was removed
 RAPTOR2_MIN_VERSION=2.0.15
+RAPTOR2_PARSER_ERROR_COUNT_VERSION=2.0.17
 
 # used in this file to substitute a variable
 RAPTOR_MIN_VERSION="$RAPTOR2_MIN_VERSION"
@@ -505,6 +506,11 @@ rasqal_save_LIBS="$LIBS"
 LIBS="$RAPTOR2_LIBS $LIBS"
 AC_CHECK_FUNCS([raptor_parser_get_error_count])
 LIBS="$rasqal_save_LIBS"
+
+RAPTOR_PC_MIN_VERSION="$RAPTOR_MIN_VERSION"
+AS_IF([test "x$ac_cv_func_raptor_parser_get_error_count" = xyes],
+  [RAPTOR_PC_MIN_VERSION="$RAPTOR2_PARSER_ERROR_COUNT_VERSION"])
+AC_SUBST(RAPTOR_PC_MIN_VERSION)
 
 RAPTOR_VERSION_DEC=`echo $RAPTOR_VERSION | $AWK -F. '{printf("%d\n", 10000*$1 + 100*$2 + $3)};'`
 AC_SUBST(RAPTOR_VERSION_DEC)

@@ -7,7 +7,7 @@ have_raptor2_api=1
 
 Name: Rasqal RDF Query Library
 Description: Rasqal RDF Query parsing and execution library
-Requires: raptor2 >= @RAPTOR_MIN_VERSION@
+Requires: raptor2 >= @RAPTOR_PC_MIN_VERSION@
 Requires.private: @PKGCONFIG_REQUIRES@
 Version: @VERSION@
 Libs: -L"${libdir}" -lrasqal

@@ -59,6 +59,8 @@ RASQAL_CONFIGURE_AC_VALUE(RASQAL_LIBTOOL_VERSION
   "^RASQAL_LIBTOOL_VERSION=([0-9]+:[0-9]+:[0-9]+)$")
 RASQAL_CONFIGURE_AC_VALUE(RAPTOR_MIN_VERSION
   "^RAPTOR2_MIN_VERSION=([0-9]+\\.[0-9]+\\.[0-9]+)$")
+RASQAL_CONFIGURE_AC_VALUE(RAPTOR2_PARSER_ERROR_COUNT_VERSION
+  "^RAPTOR2_PARSER_ERROR_COUNT_VERSION=([0-9]+\\.[0-9]+\\.[0-9]+)$")
 
 STRING(REPLACE "." ";" RASQAL_VERSION_LIST "${VERSION}")
 LIST(GET RASQAL_VERSION_LIST 0 RASQAL_VERSION_MAJOR)
@@ -320,12 +322,18 @@ int main(void) {
   IF(NOT RASQAL_STATIC_RAPTOR_LINKS)
     MESSAGE(FATAL_ERROR
       "Could not link the static Raptor library at ${RAPTOR2_LIBRARY} with its pkg-config dependencies. "
-      "Install the private dependencies listed by pkg-config --static --libs raptor2.")
+      "Check that the archive and the libraries listed in its raptor2.pc support this toolchain.")
   ENDIF()
 ENDIF()
+UNSET(HAVE_RAPTOR_PARSER_GET_ERROR_COUNT CACHE)
 CHECK_FUNCTION_EXISTS(raptor_parser_get_error_count
   HAVE_RAPTOR_PARSER_GET_ERROR_COUNT)
 CMAKE_POP_CHECK_STATE()
+
+SET(RAPTOR_PC_MIN_VERSION ${RAPTOR_MIN_VERSION})
+IF(HAVE_RAPTOR_PARSER_GET_ERROR_COUNT)
+  SET(RAPTOR_PC_MIN_VERSION ${RAPTOR2_PARSER_ERROR_COUNT_VERSION})
+ENDIF()
 
 INCLUDE(RasqalDependencies)
 
