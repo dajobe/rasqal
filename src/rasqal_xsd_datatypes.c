@@ -144,8 +144,9 @@ static int
 rasqal_xsd_check_decimal_format(const unsigned char* string, int flags) 
 {
   const char* p;
-  
-  /* This should be correct according to 
+  int digits = 0;
+
+  /* This should be correct according to
    * http://www.w3.org/TR/xmlschema-2/#decimal
    */
   p = RASQAL_GOOD_CAST(const char*, string);
@@ -153,22 +154,27 @@ rasqal_xsd_check_decimal_format(const unsigned char* string, int flags)
     ADVANCE_OR_DIE(p);
   }
 
-  while(*p && isdigit(RASQAL_GOOD_CAST(int, *p)))
+  while(*p && isdigit(RASQAL_GOOD_CAST(int, *p))) {
     p++;
+    digits = 1;
+  }
+  /* Digits are required before or after any '.' */
   if(!*p)
-    return 1;
+    return digits;
   /* Fail if first non-digit is not '.' */
   if(*p != '.')
     return 0;
   p++;
-  
-  while(*p && isdigit(RASQAL_GOOD_CAST(int, *p)))
+
+  while(*p && isdigit(RASQAL_GOOD_CAST(int, *p))) {
     p++;
+    digits = 1;
+  }
   /* Fail if anything other than a digit seen before NUL */
   if(*p)
     return 0;
 
-  return 1;
+  return digits;
 }
 
 
@@ -925,6 +931,14 @@ const char *double_invalid_tests[N_INVALID_TESTS+1] = {
   NULL
 };
 
+static const char* const decimal_valid_tests[] = {
+  "0", "+0", "-0", "12", "-12.34", "+12.34", "12.", ".5", "-.5", NULL
+};
+
+static const char* const decimal_invalid_tests[] = {
+  "", "+", "-", ".", "+.", "-.", "1.2.3", "1e4", " 1", "1 ", "x", NULL
+};
+
 int
 main(int argc, char *argv[])
 {
@@ -967,8 +981,30 @@ main(int argc, char *argv[])
 #endif
     if(rasqal_xsd_check_double_format(str, 0 /* flags */)) {
       fprintf(stderr,
-              "%s: Invalid Test %3d value: %s PASSED (expected failure)\n", 
+              "%s: Invalid Test %3d value: %s PASSED (expected failure)\n",
               program, test, str);
+      failures++;
+    }
+  }
+
+  for(test = 0; decimal_valid_tests[test]; test++) {
+    const unsigned char* str;
+    str = RASQAL_GOOD_CAST(const unsigned char*, decimal_valid_tests[test]);
+
+    if(!rasqal_xsd_datatype_check(RASQAL_LITERAL_DECIMAL, str, 0)) {
+      fprintf(stderr, "%s: Valid decimal '%s' FAILED\n",
+              program, decimal_valid_tests[test]);
+      failures++;
+    }
+  }
+
+  for(test = 0; decimal_invalid_tests[test]; test++) {
+    const unsigned char* str;
+    str = RASQAL_GOOD_CAST(const unsigned char*, decimal_invalid_tests[test]);
+
+    if(rasqal_xsd_datatype_check(RASQAL_LITERAL_DECIMAL, str, 0)) {
+      fprintf(stderr, "%s: Invalid decimal '%s' PASSED (expected failure)\n",
+              program, decimal_invalid_tests[test]);
       failures++;
     }
   }

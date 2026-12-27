@@ -700,17 +700,20 @@ rasqal_literal_set_typed_value(rasqal_literal* l, rasqal_literal_type type,
         size_t slen = 0;
         rasqal_xsd_decimal* new_d;
 
-        new_d = rasqal_new_xsd_decimal(l->world);
-        if(!new_d)
-          return 1;
-
         if(!string)
           /* use existing literal decimal object (SHARED) string */
           string = l->string;
 
-        if(rasqal_xsd_decimal_set_string(new_d,
+        new_d = rasqal_new_xsd_decimal(l->world);
+        if(!new_d ||
+           rasqal_xsd_decimal_set_string(new_d,
                                          RASQAL_GOOD_CAST(const char*, string))) {
-          rasqal_free_xsd_decimal(new_d);
+          if(new_d)
+            rasqal_free_xsd_decimal(new_d);
+          /* l->string is still owned by the literal, not by a decimal */
+          if(l->type == RASQAL_LITERAL_DECIMAL &&
+             original_type != RASQAL_LITERAL_DECIMAL)
+            l->type = RASQAL_LITERAL_UDT;
           return 1;
         }
         if(original_type == RASQAL_LITERAL_DECIMAL && l->value.decimal) {

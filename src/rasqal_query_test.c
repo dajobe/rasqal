@@ -2036,6 +2036,9 @@ test_folded_constants(rasqal_world* world)
   static const char* const expressions[] = {
     "YEAR(1)", "MONTH(true)", "DAY(\"x\")", "HOURS(1.5)", "MINUTES(<urn:x>)",
     "SECONDS(1)", "TIMEZONE(1)", "TZ(1)",
+    "\"\"^^<http://www.w3.org/2001/XMLSchema#decimal>",
+    "\".\"^^<http://www.w3.org/2001/XMLSchema#decimal>",
+    "\"+.\"^^<http://www.w3.org/2001/XMLSchema#decimal>",
     NULL
   };
   int failures = 0;
