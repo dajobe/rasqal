@@ -2026,6 +2026,38 @@ test_query_language_check(rasqal_world* world)
 }
 
 
+/*
+ * Constant expressions that fail or are ill-typed do not make the query
+ * fail. Run this with a memory checker as above.
+ */
+static int
+test_folded_constants(rasqal_world* world)
+{
+  static const char* const expressions[] = {
+    "YEAR(1)", "MONTH(true)", "DAY(\"x\")", "HOURS(1.5)", "MINUTES(<urn:x>)",
+    "SECONDS(1)", "TIMEZONE(1)", "TZ(1)",
+    NULL
+  };
+  int failures = 0;
+  int i;
+
+  for(i = 0; expressions[i]; i++) {
+    char string[200];
+    rasqal_query* query = rasqal_new_query(world, "sparql", NULL);
+
+    if(!query)
+      return failures + 1;
+    sprintf(string, "SELECT * { BIND(%s AS ?x) }", expressions[i]);
+    if(rasqal_query_prepare(query, (const unsigned char*)string, NULL)) {
+      fprintf(stderr, "%s\nfailed to prepare\n", string);
+      failures++;
+    }
+    rasqal_free_query(query);
+  }
+  return failures;
+}
+
+
 static int
 check_boolean_terms(rasqal_query* query)
 {
@@ -3974,6 +4006,12 @@ main(int argc, char **argv) {
 
   if(test_query_language_check(world)) {
     fprintf(stderr, "%s: Query language check test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_folded_constants(world)) {
+    fprintf(stderr, "%s: Folded constants test failed\n", program);
     rc = 1;
     goto tidy;
   }
