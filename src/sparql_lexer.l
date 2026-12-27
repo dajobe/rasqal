@@ -147,6 +147,7 @@ static int rasqal_sparql_name_check(unsigned char *string, size_t length, sparql
 static unsigned char *sparql_copy_name(rasqal_query *rq, const unsigned char *text, size_t len, sparql_name_check_flags check_flags);
 static raptor_uri* sparql_copy_qname(rasqal_query *rq, const unsigned char *text, size_t len);
 static int sparql_check_iri_chars(rasqal_query *rq, const unsigned char *string, size_t len);
+static int sparql_check_utf8(rasqal_query* rq);
 static unsigned char *sparql_copy_string_token(rasqal_query* rq, unsigned char *text, size_t len, int delim);
 static int sparql_stringbuffer_append_sparql_string(rasqal_query* rq, raptor_stringbuffer* stringbuffer, const unsigned char *text, size_t len, int delim);
 
@@ -1189,11 +1190,106 @@ sparql_lexer_fatal(const char* msg, yyscan_t yyscanner)
 
 
 /*
+ * sparql_utf8_char_length:
+ * @string: string
+ * @len: length of @string, at least 1
+ *
+ * INTERNAL - Get the length of the UTF-8 character at the start of a string.
+ *
+ * This is stricter than raptor_unicode_utf8_string_get_char(), which
+ * allows surrogates and does not check the continuation bytes.
+ *
+ * Return value: length or 0 if it is not valid UTF-8
+ */
+static size_t
+sparql_utf8_char_length(const unsigned char* string, size_t len)
+{
+  unsigned char c = string[0];
+  /* range of the second byte, which excludes overlong forms, surrogates and
+   * code points above U+10FFFF */
+  unsigned char low = 0x80;
+  unsigned char high = 0xbf;
+  size_t size;
+  size_t i;
+
+  if(c < 0x80)
+    return 1;
+
+  if(c < 0xc2 || c > 0xf4)
+    return 0;
+
+  size = (c < 0xe0) ? 2 : (c < 0xf0) ? 3 : 4;
+  if(size > len)
+    return 0;
+
+  if(c == 0xe0)
+    low = 0xa0;
+  else if(c == 0xed)
+    high = 0x9f;
+  else if(c == 0xf0)
+    low = 0x90;
+  else if(c == 0xf4)
+    high = 0x8f;
+
+  if(string[1] < low || string[1] > high)
+    return 0;
+
+  for(i = 2; i < size; i++) {
+    if((string[i] & 0xc0) != 0x80)
+      return 0;
+  }
+
+  return size;
+}
+
+
+/*
+ * sparql_check_utf8:
+ * @rq: query
+ *
+ * INTERNAL - Check that the query string is UTF-8.
+ *
+ * The lexer rules match bytes above 0x7f without decoding them, so this
+ * checks all of the query at once, including the comments.
+ *
+ * Return value: non-0 if it is not, after reporting a syntax error
+ */
+static int
+sparql_check_utf8(rasqal_query* rq)
+{
+  rasqal_sparql_query_language* rqe = (rasqal_sparql_query_language*)rq->context;
+  const unsigned char* s = rq->query_string;
+  size_t len = rq->query_string_length;
+  int lineno = rqe->lineno;
+
+  while(len > 0) {
+    size_t size = sparql_utf8_char_length(s, len);
+
+    if(!size) {
+      rqe->lineno = lineno;
+      sparql_syntax_error(rq, "UTF-8 encoding error at byte 0x%02X", *s);
+      return 1;
+    }
+
+    /* \r\n is one line break */
+    if(*s == '\n' || (*s == '\r' && (len == 1 || s[1] != '\n')))
+      lineno++;
+
+    s += size;
+    len -= size;
+  }
+
+  return 0;
+}
+
+
+/*
  * sparql_lexer_start:
  * @rq: query with two trailing NULs in its input buffer
  *
- * Set up the scanner before entering Bison.  Flex can raise a fatal
- * error while installing the buffer, before the first call to yylex.
+ * Check the encoding of the query and set up the scanner before entering
+ * Bison.  Flex can raise a fatal error while installing the buffer, before
+ * the first call to yylex.
  *
  * Return value: non-zero on failure, with the scanner released.
  */
@@ -1201,6 +1297,9 @@ int
 sparql_lexer_start(rasqal_query* rq)
 {
   rasqal_sparql_query_language* rqe = (rasqal_sparql_query_language*)rq->context;
+
+  if(sparql_check_utf8(rq))
+    return 1;
 
   if(sparql_lexer_lex_init(&rqe->scanner)) {
     rq->failed = 1;

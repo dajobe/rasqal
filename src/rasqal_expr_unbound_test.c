@@ -466,6 +466,33 @@ test_sameterm_error_on_unbound(rasqal_world* world, rasqal_query* query)
 
 /* no skipped tests */
 
+/* A query cannot contain a string that is not UTF-8, but data can */
+static int
+test_strlen_error_on_invalid_utf8(rasqal_world* world, rasqal_query* query)
+{
+  rasqal_expression* e;
+  rasqal_evaluation_context ctx;
+  rasqal_literal* r;
+  int err = 0;
+  int failed;
+
+  print_result_prefix("STRLEN(invalid UTF-8)");
+
+  e = rasqal_new_1op_expression(world, RASQAL_EXPR_STRLEN,
+                                create_string_expression(world, "ab\xff"));
+  init_eval_context(&ctx, world, query);
+  r = rasqal_expression_evaluate2(e, &ctx, &err);
+  failed = expect_error(r, err);
+  if(r)
+    rasqal_free_literal(r);
+  rasqal_free_expression(e);
+
+  if(verbose)
+    printf("%s\n", failed ? "FAIL" : "PASS");
+  return failed;
+}
+
+
 int
 main(int argc, char *argv[])
 {
@@ -504,6 +531,7 @@ main(int argc, char *argv[])
   failures += test_regex_error_on_unbound(world, query);
   failures += test_in_notin_error_on_unbound(world, query);
   failures += test_sameterm_error_on_unbound(world, query);
+  failures += test_strlen_error_on_invalid_utf8(world, query);
 
   rasqal_free_query(query);
   rasqal_free_world(world);

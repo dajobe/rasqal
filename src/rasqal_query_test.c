@@ -863,7 +863,6 @@ test_expression_values(rasqal_world* world)
     { "SUBSTR('abc'^^<http://www.w3.org/2001/XMLSchema#string>, 2)", "bc" },
     { "STRLEN('')", "0" },
     { "STRLEN('caf\xc3\xa9')", "4" },
-    { "STRLEN('ab\xff')", NULL },
     { "REGEX('a', <urn:x>)", NULL },
     { "REGEX('a', 'A', <urn:x>)", NULL },
     { "REGEX('1', 1)", NULL },
@@ -1358,6 +1357,17 @@ test_result_rows(rasqal_world* world)
     /* Issue #179: white space and comments around a variable after AS */
     { "SELECT (1 AS # c\n ?x # d\n) (2 AS\n$y) {}",
       "1,2 " },
+    /* Issue #179: the first and last code points of each UTF-8 length */
+    { "SELECT ('\x7f\xc2\x80\xdf\xbf' AS ?a) "
+      "(\"\xe0\xa0\x80\xef\xbf\xbf\" AS ?b) ('''\xed\x9f\xbf\xee\x80\x80''' AS ?c) "
+      "(\"\"\"\xf0\x90\x80\x80\xf4\x8f\xbf\xbf\"\"\" AS ?d) {} # \xc3\xa9",
+      "\x7f\xc2\x80\xdf\xbf,\xe0\xa0\x80\xef\xbf\xbf,"
+      "\xed\x9f\xbf\xee\x80\x80,\xf0\x90\x80\x80\xf4\x8f\xbf\xbf " },
+    { "PREFIX \xc3\xa9: <http://example.org/\xe2\x82\xac/> "
+      "SELECT (\xc3\xa9:\xc3\xa0 AS ?\xc3\xa9) (<urn:\xc3\xa9> AS ?b) "
+      "('\\u00e9\\U0001F600' AS ?c) {}",
+      "http://example.org/\xe2\x82\xac/\xc3\xa0,urn:\xc3\xa9,"
+      "\xc3\xa9\xf0\x9f\x98\x80 " },
     /* end of row tests */
     { NULL, NULL }
   };
@@ -2632,6 +2642,7 @@ test_query_language_check(rasqal_world* world)
 #define FROM_G "FROM <http://example.org/g> "
 #define NO_NAME "missing variable name after ?"
 #define NO_VAR "missing variable after AS"
+#define NOT_UTF8 "UTF-8 encoding error"
   static const struct {
     const char* language;
     const char* query;
@@ -2698,6 +2709,28 @@ test_query_language_check(rasqal_world* world)
     { NULL, "SELECT (1 AS x) { ?s ?p ?o }", NO_VAR },
     { NULL, "SELECT (1 AS) { ?s ?p ?o }", NO_VAR },
     { NULL, "PREFIX #c", "syntax error" },
+    /* Issue #179: a query must be UTF-8 */
+    { NULL, "SELECT * { ?s ?p 'a\xff\xfe' }", NOT_UTF8 },
+    { NULL, "SELECT * { ?s ?p \"a\xc3\" }", NOT_UTF8 },
+    { NULL, "SELECT * { ?s ?p '''a\xa9''' }", NOT_UTF8 },
+    { NULL, "SELECT * { ?s ?p \"\"\"a\nb\xe2\x82\"\"\" }", NOT_UTF8 },
+    { NULL, "SELECT * { ?s ?p <http://example.org/\xc3\x28> }", NOT_UTF8 },
+    { NULL, "PREFIX e: <http://e.org/\xff> SELECT * { ?s ?p e:a }", NOT_UTF8 },
+    { NULL, "PREFIX e\xff: <http://e.org/> SELECT * { ?s ?p 1 }", NOT_UTF8 },
+    { NULL, "PREFIX e: <http://e.org/> SELECT * { ?s ?p e:a\xe9 }", NOT_UTF8 },
+    { NULL, "SELECT * { ?s ?p _:a\xe9 }", NOT_UTF8 },
+    { NULL, "SELECT * { ?s ?p 'a'@en\xe9 }", NOT_UTF8 },
+    { NULL, "SELECT * { ?s ?p ?o\xe9 }", NOT_UTF8 },
+    { NULL, "SELECT * { ?s ?p ?o } # \xe9", NOT_UTF8 },
+    { NULL, "SELECT * # \xe9\n{ ?s ?p ?o }", NOT_UTF8 },
+    /* overlong, a surrogate, above U+10FFFF and five bytes */
+    { NULL, "SELECT * { ?s ?p '\xc0\xaf' }", NOT_UTF8 },
+    { NULL, "SELECT * { ?s ?p '\xe0\x9f\xbf' }", NOT_UTF8 },
+    { NULL, "SELECT * { ?s ?p '\xf0\x8f\xbf\xbf' }", NOT_UTF8 },
+    { NULL, "SELECT * { ?s ?p '\xed\xa0\x80' }", NOT_UTF8 },
+    { NULL, "SELECT * { ?s ?p '\xf4\x90\x80\x80' }", NOT_UTF8 },
+    { NULL, "SELECT * { ?s ?p '\xf8\x88\x80\x80\x80' }", NOT_UTF8 },
+    { "sparql11-update", "INSERT DATA { <urn:s> <urn:p> '\xff' }", NOT_UTF8 },
     /* end of issue #179 */
     { NULL, NULL, NULL }
   };
@@ -2714,6 +2747,7 @@ test_query_language_check(rasqal_world* world)
 #undef FROM_G
 #undef NO_NAME
 #undef NO_VAR
+#undef NOT_UTF8
 }
 
 
