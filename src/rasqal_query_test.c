@@ -1296,9 +1296,9 @@ test_result_rows(rasqal_world* world)
     { "SELECT ?g (AVG(?a) AS ?v) { VALUES (?g ?a) "
       "{ (1 'x') (1 1) (2 3) (2 5) } } GROUP BY ?g",
       "1,- 2,4.0 " },
-    /* no values to count */
     { "SELECT (AVG(?a) AS ?v) { VALUES ?a { UNDEF } }",
-      "0 " },
+      "- " },
+    /* no values to count */
     { "SELECT (AVG(?a) AS ?v) { VALUES ?a { } }",
       "0 " },
     /* DISTINCT must not depend on the order of the rows */
@@ -1537,6 +1537,16 @@ test_result_rows(rasqal_world* world)
       "MINUS { VALUES ?a { " XSD_TYPED("2026-01-02Z", "date") " } } }",
       "2026-01-02+00:00 2026-01-03Z " },
 #undef DATE_SET
+    /* AVG is an error if every row is an error (issue 184) */
+    { "SELECT (AVG(?a/0) AS ?v) { VALUES ?a { 1 2 } }",
+      "- " },
+    { "SELECT (AVG(DISTINCT ?a) AS ?v) { VALUES ?a { UNDEF UNDEF } }",
+      "- " },
+    { "SELECT ?g (AVG(?a) AS ?v) { VALUES (?g ?a) "
+      "{ (1 UNDEF) (1 UNDEF) (2 4) } } GROUP BY ?g",
+      "1,- 2,4.0 " },
+    { "SELECT (AVG(DISTINCT ?a) AS ?v) { VALUES ?a { } }",
+      "0 " },
     /* end of row tests */
     { NULL, NULL }
   };

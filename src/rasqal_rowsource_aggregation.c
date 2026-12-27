@@ -395,10 +395,6 @@ rasqal_builtin_agg_expression_execute_result(void* user_data)
     return result;
   }
     
-  /* The average of no values is 0 even if there were errors */
-  if(b->expr->op == RASQAL_EXPR_AVG && !b->count)
-    return rasqal_new_integer_literal(b->world, RASQAL_LITERAL_INTEGER, 0);
-
   /* An error among the values is an error except that SAMPLE may skip it */
   if(b->missing && b->expr->op != RASQAL_EXPR_SAMPLE)
     return NULL;
@@ -435,6 +431,11 @@ rasqal_builtin_agg_expression_execute_result(void* user_data)
   }
   
     
+  /* The total and the average of no values are 0 */
+  if((b->expr->op == RASQAL_EXPR_SUM || b->expr->op == RASQAL_EXPR_AVG) &&
+     !b->count)
+    return rasqal_new_integer_literal(b->world, RASQAL_LITERAL_INTEGER, 0);
+
   if(b->expr->op == RASQAL_EXPR_AVG) {
     rasqal_literal* count_l = NULL;
     rasqal_literal* result = NULL;
@@ -449,10 +450,6 @@ rasqal_builtin_agg_expression_execute_result(void* user_data)
     return result;
   }
     
-  /* The total of no values is 0 */
-  if(b->expr->op == RASQAL_EXPR_SUM && !b->count)
-    return rasqal_new_integer_literal(b->world, RASQAL_LITERAL_INTEGER, 0);
-
   return rasqal_new_literal_from_literal(b->l);
 }
 
