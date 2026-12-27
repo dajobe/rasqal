@@ -1786,7 +1786,6 @@ test_result_rows(rasqal_world* world)
       "{ (3 1e0) (2 1.0000000000000002) (1 1.0000000000000004e0) } } "
       "ORDER BY ?x ?i",
       "3 2 1 " },
-#if defined(RASQAL_DECIMAL_MPFR) || defined(RASQAL_DECIMAL_GMP)
     /* two decimals that differ may be the same double */
     { "SELECT ?a { VALUES ?a { 1.00000000000000000002 1e0 "
       "1.00000000000000000001 } } ORDER BY ?a",
@@ -1805,7 +1804,6 @@ test_result_rows(rasqal_world* world)
 #undef HUGE_DECIMAL
 #undef ZEROES_100
 #undef ZEROES_10
-#endif
     /* one dateTime has no timezone so < cannot compare them */
     { "SELECT ?i { VALUES (?i ?a) { "
       "(1 '2020-01-01T05:00:00'^^<http://www.w3.org/2001/XMLSchema#dateTime>) "
@@ -1919,6 +1917,160 @@ test_result_rows(rasqal_world* world)
       "1,- 2,4.0 " },
     { "SELECT (AVG(DISTINCT ?a) AS ?v) { VALUES ?a { } }",
       "0 " },
+#define INTEGER_URI "http://www.w3.org/2001/XMLSchema#integer"
+    /* Integer sums are exact in any order (#185) */
+#define SUM_TYPE(values) \
+  "SELECT (SUM(?x) AS ?s) (DATATYPE(SUM(?x)) AS ?d) { VALUES ?x { " values " } }"
+    { SUM_TYPE("9223372036854775807 2 -9223372036854775807"),
+      "2," INTEGER_URI " " },
+    { SUM_TYPE("-9223372036854775807 2 9223372036854775807"),
+      "2," INTEGER_URI " " },
+    { SUM_TYPE("9223372036854775807 -9223372036854775807 2"),
+      "2," INTEGER_URI " " },
+    { SUM_TYPE("10000000000000000000000 1 -10000000000000000000000"),
+      "1," INTEGER_URI " " },
+    { SUM_TYPE("-10000000000000000000000 1 10000000000000000000000"),
+      "1," INTEGER_URI " " },
+    { SUM_TYPE("10000000000000000000000 -10000000000000000000000 1"),
+      "1," INTEGER_URI " " },
+    { SUM_TYPE("10000000000000000000000 -10000000000000000000000"),
+      "0," INTEGER_URI " " },
+    /* carry and borrow through every digit, and signs of the result */
+    { SUM_TYPE("99999999999999999999999999999999 1"),
+      "100000000000000000000000000000000," INTEGER_URI " " },
+    { SUM_TYPE("-1 -99999999999999999999999999999999"),
+      "-100000000000000000000000000000000," INTEGER_URI " " },
+    { SUM_TYPE("-1 100000000000000000000000000000000"),
+      "99999999999999999999999999999999," INTEGER_URI " " },
+    { SUM_TYPE("1 -100000000000000000000000000000000"),
+      "-99999999999999999999999999999999," INTEGER_URI " " },
+    { SUM_TYPE("-9223372036854775808 -1"),
+      "-9223372036854775809," INTEGER_URI " " },
+    { SUM_TYPE("0010000000000000000000001 -0 +0000"),
+      "10000000000000000000001," INTEGER_URI " " },
+    { SUM_TYPE(XSD_TYPED("18446744073709551615", "unsignedLong") " 1 "
+               XSD_TYPED("-18446744073709551615", "negativeInteger")),
+      "1," INTEGER_URI " " },
+#undef SUM_TYPE
+    { "SELECT (AVG(?x) AS ?a) { VALUES ?x "
+      "{ 10000000000000000000000 4 -10000000000000000000000 0 } }",
+      "1.0 " },
+    /* Wide integers keep their order in any input order (#186) */
+#define ORDERED(values, low, high) \
+    { "SELECT (MIN(?x) AS ?lo) (MAX(?x) AS ?hi) { VALUES ?x { " values " } }", \
+      low "," high " " }, \
+    { "SELECT ?x { VALUES ?x { " values " } } ORDER BY ?x", \
+      low " " high " " }, \
+    { "SELECT ?x { VALUES ?x { " values " } } ORDER BY DESC(?x)", \
+      high " " low " " }
+#define ORDERED_BOTH(low, high) \
+    ORDERED(low " " high, low, high), ORDERED(high " " low, low, high)
+    ORDERED_BOTH("9007199254740992", "9007199254740993"),
+    ORDERED_BOTH("-9007199254740993", "-9007199254740992"),
+    ORDERED_BOTH("10000000000000000000000", "10000000000000000000001"),
+    ORDERED_BOTH("-10000000000000000000001", "-10000000000000000000000"),
+    ORDERED_BOTH("9999999999999999999999", "10000000000000000000000"),
+    ORDERED_BOTH("-10000000000000000000000", "2147483647"),
+    /* against other numeric types */
+    ORDERED_BOTH("9007199254740992e0", "9007199254740993"),
+    ORDERED_BOTH("9007199254740991", "9007199254740992e0"),
+    ORDERED_BOTH("10000000000000000000000.5", "10000000000000000000001"),
+    ORDERED_BOTH("-10000000000000000000000.5", "-10000000000000000000000"),
+    ORDERED_BOTH("1e22", "10000000000000000000000.000000000000000000000001"),
+#undef ORDERED_BOTH
+#undef ORDERED
+    /* Calculated decimals have more digits than their string form (#186) */
+#define COMPUTED(value1, value2, rows) \
+    { "SELECT ?i { VALUES ?i { 1 2 } BIND(IF(?i=1, " value1 ", " value2 \
+      ") AS ?x) } ORDER BY ?x ?i", \
+      rows }, \
+    { "SELECT ?i { VALUES ?i { 2 1 } BIND(IF(?i=1, " value1 ", " value2 \
+      ") AS ?x) } ORDER BY ?x ?i", \
+      rows }
+#ifdef RASQAL_DECIMAL_NONE
+#define THIRD_BELOW "0.3333333333333331"
+#define THIRD_ABOVE "0.3333333333333334"
+#else
+#define THIRD_BELOW "0.3333333333333333332"
+#define THIRD_ABOVE "0.3333333333333333334"
+#endif
+    COMPUTED("1.0/3.0", THIRD_BELOW, "2 1 "),
+    COMPUTED("1.0/3.0", THIRD_ABOVE, "1 2 "),
+    COMPUTED("-1.0/3.0", "-" THIRD_BELOW, "1 2 "),
+    COMPUTED("-1.0/3.0", "-" THIRD_ABOVE, "2 1 "),
+    COMPUTED("1.0/3.0", "333333333333333/1000000000000000.0", "2 1 "),
+    { "SELECT (MIN(?x) = " THIRD_BELOW " AS ?lo) (MAX(?x) > " THIRD_BELOW
+      " AS ?hi) { VALUES ?i { 1 2 } "
+      "BIND(IF(?i=1, 1.0/3.0, " THIRD_BELOW ") AS ?x) }",
+      "true,true " },
+#undef THIRD_ABOVE
+#undef THIRD_BELOW
+    /* The native value is first: GMP has more digits than MPFR, where these
+     * have the same native value as 1.0/3.0 so the digits decide. */
+#ifdef RASQAL_DECIMAL_GMP
+#define THIRD_ROWS "2 1 "
+#else
+#define THIRD_ROWS "1 2 "
+#endif
+#define THREES_10 "3333333333"
+#define THREES_40 THREES_10 THREES_10 THREES_10 THREES_10
+    COMPUTED("1.0/3.0", "0." THREES_40 "2", THIRD_ROWS),
+    COMPUTED("1.0/3.0", "0." THREES_40 THREES_10 "33333332", THIRD_ROWS),
+    COMPUTED("1.0/3.0", "0." THREES_40 "4", "1 2 "),
+    COMPUTED("1.0/3.0", "0." THREES_40 THREES_10 "33333334", "1 2 "),
+    /* The order agrees with the < operator whatever the precision */
+#define AGREES(a, b) \
+    { "SELECT (MIN(?x) = IF(" a " < " b ", " a ", " b ") AS ?lo) " \
+      "(MAX(?x) = IF(" a " < " b ", " b ", " a ") AS ?hi) " \
+      "{ VALUES ?i { 1 2 } BIND(IF(?i=1, " a ", " b ") AS ?x) }", \
+      "true,true " }
+    AGREES("0." THREES_40 "2", "1.0/3.0"),
+    AGREES("1.0/3.0", "0." THREES_40 "2"),
+    AGREES("0.1", "1.0/10.0"),
+    AGREES("1.0/10.0", "0.1"),
+    AGREES("19.99", "19.99*1.0"),
+    AGREES("1234.56*1.0", "1234.56"),
+#undef AGREES
+#undef THREES_40
+#undef THREES_10
+#undef THIRD_ROWS
+    /* but those equal to another number are still equal */
+#ifndef RASQAL_DECIMAL_GMP
+    /* GMP truncates so these are different values */
+    COMPUTED("0.1", "1.0/10.0", "1 2 "),
+    COMPUTED("1.0/10.0", "0.1", "1 2 "),
+    COMPUTED("19.99", "19.99*1.0", "1 2 "),
+    COMPUTED("19.99*1.0", "19.99", "1 2 "),
+    COMPUTED("1234.56", "1234.56*1.0", "1 2 "),
+    COMPUTED("1234.56*1.0", "1234.56", "1 2 "),
+#endif
+    COMPUTED("2", "4.0/2.0", "1 2 "),
+    COMPUTED("4.0/2.0", "2", "1 2 "),
+    COMPUTED("5e-1", "1.0/2.0", "1 2 "),
+    COMPUTED("1.0/2.0", "5e-1", "1 2 "),
+    COMPUTED("0", "1.0-1.0", "1 2 "),
+    COMPUTED("1.0-1.0", "0", "1 2 "),
+#undef COMPUTED
+    /* Rows are numbered in order.  Equal values are ordered by ?i. */
+#define MIXED(a, b, c, d) \
+    { "SELECT ?i { VALUES (?i ?x) { " a b c d " } } ORDER BY ?x ?i", \
+      "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 " }
+#define MIXED_A "(1 " XSD_TYPED("-INF", "float") ") " \
+  "(2 -10000000000000000000001) (3 -10000000000000000000000.5) (4 -1e22) "
+#define MIXED_B "(5 -0.0) (6 0) (7 -0e0) (8 00.10) (9 1e-1) "
+#define MIXED_C "(10 9007199254740992) (11 9007199254740992e0) " \
+  "(12 9007199254740992.0) (13 9007199254740992.5) (14 9007199254740993) "
+#define MIXED_D "(15 " XSD_TYPED("INF", "double") ") " \
+  "(16 " XSD_TYPED("NaN", "double") ") "
+    MIXED(MIXED_A, MIXED_B, MIXED_C, MIXED_D),
+    MIXED(MIXED_D, MIXED_C, MIXED_B, MIXED_A),
+    MIXED(MIXED_C, MIXED_A, MIXED_D, MIXED_B),
+#undef MIXED_D
+#undef MIXED_C
+#undef MIXED_B
+#undef MIXED_A
+#undef MIXED
+#undef INTEGER_URI
     /* end of row tests */
     { NULL, NULL }
   };

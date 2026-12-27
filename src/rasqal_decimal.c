@@ -104,6 +104,8 @@ struct rasqal_xsd_decimal_s {
   RASQAL_DECIMAL_ROUNDING rounding;
   char* string;
   size_t string_len;
+  /* non-0 if string was supplied, not formatted from raw */
+  int string_is_lexical;
 };
 
 
@@ -180,6 +182,7 @@ rasqal_xsd_decimal_init(rasqal_xsd_decimal* dec)
 
   dec->string = NULL;
   dec->string_len = 0;
+  dec->string_is_lexical = 0;
 }
 
 
@@ -191,6 +194,7 @@ rasqal_xsd_decimal_clear_string(rasqal_xsd_decimal* dec)
     dec->string=NULL;
   }
   dec->string_len=0;
+  dec->string_is_lexical = 0;
 }  
 
 
@@ -242,6 +246,7 @@ rasqal_xsd_decimal_set_string(rasqal_xsd_decimal* dec, const char* string)
 
   memcpy(dec->string, string, len + 1);
   dec->string_len = len;
+  dec->string_is_lexical = 1;
 
 #ifndef RASQAL_DECIMAL_MPFR
   if(rasqal_xsd_localize_number(string, &localized))
@@ -910,22 +915,94 @@ rasqal_xsd_decimal_floor(rasqal_xsd_decimal* result, rasqal_xsd_decimal* a)
 }
 
 
+/*
+ * rasqal_xsd_decimal_is_lexical:
+ * @dec: XSD Decimal
+ *
+ * INTERNAL - Test if the string form was supplied rather than calculated
+ *
+ * A supplied string is the exact value.  Otherwise the native value is and
+ * rasqal_xsd_decimal_as_string() may round it.
+ *
+ * Return value: non-0 if the string form was supplied
+ */
+int
+rasqal_xsd_decimal_is_lexical(rasqal_xsd_decimal* dec)
+{
+  return dec->string_is_lexical;
+}
+
+
 #if defined(RASQAL_DECIMAL_MPFR) || defined(RASQAL_DECIMAL_GMP)
-/* Classify the native value without narrowing finite decimals to double. */
-rasqal_numeric_order_class
-rasqal_xsd_decimal_order_class(rasqal_xsd_decimal* decimal)
+/*
+ * rasqal_new_xsd_decimal_order_key:
+ * @world: rasqal world object
+ * @dec: finite calculated XSD Decimal
+ *
+ * INTERNAL - Copy a decimal to compare with rasqal_xsd_decimal_compare() first
+ *
+ * The copy has exactly the same native value.  Its string form, which only
+ * decides between equal native values, has as many significant digits as every
+ * value of this precision can hold.  Fewer would lose digits of a literal with
+ * the same value and more would show the binary rounding error.
+ *
+ * Return value: new decimal or NULL on failure
+ */
+rasqal_xsd_decimal*
+rasqal_new_xsd_decimal_order_key(rasqal_world* world, rasqal_xsd_decimal* dec)
+{
+  char scientific[128];
+  const char* exponent_text;
+  rasqal_xsd_decimal* key;
+  long exponent;
+  int digits;
+  int written;
+
+  key = rasqal_new_xsd_decimal(world);
+  if(!key)
+    return NULL;
+
+  /* log10(2) = 0.30103 */
+#ifdef RASQAL_DECIMAL_MPFR
+  mpfr_set(key->raw, dec->raw, dec->rounding);
+  digits = RASQAL_GOOD_CAST(int, (mpfr_get_prec(key->raw) - 1) * 0.30103);
+#else
+  mpf_set(key->raw, dec->raw);
+  digits = RASQAL_GOOD_CAST(int, (mpf_get_prec(key->raw) - 1) * 0.30103);
+#endif
+
+  written = DECIMAL_SNPRINTF(scientific, sizeof(scientific),
+                             DECIMAL_EXPONENT_FMT, digits - 1, key->raw);
+  exponent_text = (written > 0 &&
+                   RASQAL_GOOD_CAST(size_t, written) < sizeof(scientific)) ?
+                  strrchr(scientific, 'e') : NULL;
+  if(!exponent_text) {
+    rasqal_free_xsd_decimal(key);
+    return NULL;
+  }
+
+  /* Digits before '.' count too.  Those of small fractions are handled by
+   * rasqal_xsd_decimal_fractional_digits() */
+  exponent = strtol(exponent_text + 1, NULL, 10);
+  if(exponent >= digits - 1)
+    digits = 1;
+  else if(exponent >= 0)
+    digits -= RASQAL_GOOD_CAST(int, exponent) + 1;
+  key->precision_digits = RASQAL_GOOD_CAST(unsigned int, digits);
+
+  return key;
+}
+
+
+/* Compare a decimal to a long exactly without allocating. */
+int
+rasqal_xsd_decimal_compare_long(rasqal_xsd_decimal* dec, long l)
 {
 #ifdef RASQAL_DECIMAL_MPFR
-  if(mpfr_nan_p(decimal->raw))
-    return RASQAL_NUMERIC_NAN;
-  if(mpfr_inf_p(decimal->raw))
-    return mpfr_sgn(decimal->raw) < 0 ? RASQAL_NUMERIC_NEGATIVE_INFINITY :
-                                      RASQAL_NUMERIC_POSITIVE_INFINITY;
+  return mpfr_cmp_si(dec->raw, l);
 #else
-  /* GMP decimal values are always finite. */
-  (void)decimal;
+  return mpf_cmp_si(dec->raw, l);
 #endif
-  return RASQAL_NUMERIC_FINITE;
 }
 #endif
 

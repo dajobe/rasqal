@@ -1649,15 +1649,11 @@ void rasqal_query_end_bound_variables_index(rasqal_query* query);
 int rasqal_double_approximately_compare(double a, double b);
 int rasqal_double_approximately_equal(double a, double b);
 
+/* rasqal_decimal.c */
+int rasqal_xsd_decimal_is_lexical(rasqal_xsd_decimal* dec);
 #if defined(RASQAL_DECIMAL_MPFR) || defined(RASQAL_DECIMAL_GMP)
-typedef enum {
-  RASQAL_NUMERIC_NEGATIVE_INFINITY,
-  RASQAL_NUMERIC_FINITE,
-  RASQAL_NUMERIC_POSITIVE_INFINITY,
-  RASQAL_NUMERIC_NAN
-} rasqal_numeric_order_class;
-
-rasqal_numeric_order_class rasqal_xsd_decimal_order_class(rasqal_xsd_decimal* decimal);
+rasqal_xsd_decimal* rasqal_new_xsd_decimal_order_key(rasqal_world* world, rasqal_xsd_decimal* dec);
+int rasqal_xsd_decimal_compare_long(rasqal_xsd_decimal* dec, long l);
 #endif
 
 /* rasqal_expr.c */

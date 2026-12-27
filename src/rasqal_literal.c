@@ -3990,6 +3990,150 @@ rasqal_literal_integer_as_long_long(rasqal_literal* l, long long* value)
 }
 
 
+/* The digits of a finite xsd:decimal or xsd:integer lexical form, without
+ * copying it. */
+typedef struct {
+  /* -1, 0 or 1 */
+  int sign;
+  /* digits before any '.' with no leading zeros */
+  const char* whole;
+  size_t whole_len;
+  /* NUL-terminated digits after any '.' */
+  const char* fraction;
+} rasqal_decimal_digits;
+
+
+static void
+rasqal_decimal_digits_init(rasqal_decimal_digits* digits, const char* string)
+{
+  int negative = (*string == '-');
+
+  if(*string == '-' || *string == '+')
+    string++;
+  string += strspn(string, "0");
+
+  digits->whole = string;
+  digits->whole_len = strspn(string, "0123456789");
+  string += digits->whole_len;
+  if(*string == '.')
+    string++;
+  digits->fraction = string;
+
+  if(digits->whole_len || string[strspn(string, "0")])
+    digits->sign = negative ? -1 : 1;
+  else
+    digits->sign = 0;
+}
+
+
+/* Compare absolute values exactly.  Missing fraction digits are zeros. */
+static int
+rasqal_decimal_digits_compare_magnitude(const rasqal_decimal_digits* a,
+                                        const rasqal_decimal_digits* b)
+{
+  const char* fraction_a = a->fraction;
+  const char* fraction_b = b->fraction;
+  int rc;
+
+  if(a->whole_len != b->whole_len)
+    return (a->whole_len < b->whole_len) ? -1 : 1;
+
+  rc = memcmp(a->whole, b->whole, a->whole_len);
+  if(rc)
+    return (rc < 0) ? -1 : 1;
+
+  while(*fraction_a || *fraction_b) {
+    char digit_a = *fraction_a ? *fraction_a++ : '0';
+    char digit_b = *fraction_b ? *fraction_b++ : '0';
+
+    if(digit_a != digit_b)
+      return (digit_a < digit_b) ? -1 : 1;
+  }
+
+  return 0;
+}
+
+
+/*
+ * rasqal_new_integer_literal_from_sum:
+ * @world: rasqal world object
+ * @string1: lexical form of first integer
+ * @string2: lexical form of second integer
+ *
+ * INTERNAL - Add two integers of any size exactly
+ *
+ * The decimal backends round, so the digits are added instead.
+ *
+ * Return value: new xsd:integer literal or NULL on failure
+ */
+static rasqal_literal*
+rasqal_new_integer_literal_from_sum(rasqal_world* world,
+                                    const unsigned char* string1,
+                                    const unsigned char* string2)
+{
+  rasqal_decimal_digits large;
+  rasqal_decimal_digits small;
+  rasqal_literal* result;
+  unsigned char* buffer;
+  unsigned char* p;
+  int subtract;
+  int carry = 0;
+  size_t i;
+
+  rasqal_decimal_digits_init(&large, RASQAL_GOOD_CAST(const char*, string1));
+  rasqal_decimal_digits_init(&small, RASQAL_GOOD_CAST(const char*, string2));
+  if(rasqal_decimal_digits_compare_magnitude(&large, &small) < 0) {
+    rasqal_decimal_digits tmp = large;
+    large = small;
+    small = tmp;
+  }
+  subtract = (large.sign != small.sign);
+
+  /* space for a sign, a carry digit and NUL */
+  buffer = RASQAL_MALLOC(unsigned char*, large.whole_len + 3);
+  if(!buffer)
+    return NULL;
+
+  p = buffer + large.whole_len + 2;
+  *p = '\0';
+  for(i = 1; i <= large.whole_len; i++) {
+    int digit = large.whole[large.whole_len - i] - '0';
+    int other = carry;
+
+    if(i <= small.whole_len)
+      other += small.whole[small.whole_len - i] - '0';
+
+    if(subtract) {
+      digit -= other;
+      carry = (digit < 0);
+      if(carry)
+        digit += 10;
+    } else {
+      digit += other;
+      carry = (digit > 9);
+      if(carry)
+        digit -= 10;
+    }
+    *--p = RASQAL_GOOD_CAST(unsigned char, '0' + digit);
+  }
+  /* The larger magnitude is first so only an addition can carry out. */
+  if(carry)
+    *--p = '1';
+
+  while(*p == '0')
+    p++;
+  if(!*p)
+    *--p = '0';
+  else if(large.sign < 0)
+    *--p = '-';
+
+  result = rasqal_new_typed_literal(world, RASQAL_LITERAL_INTEGER, p);
+  RASQAL_FREE(unsigned char*, buffer);
+
+  return result;
+}
+
+
 rasqal_literal*
 rasqal_literal_add(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
 {
@@ -4015,11 +4159,15 @@ rasqal_literal_add(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
       long long left;
       long long right;
 
-      if(integer_result &&
-         rasqal_literal_integer_as_long_long(l1, &left) &&
-         rasqal_literal_integer_as_long_long(l2, &right) &&
-         (right < 0 ? left >= LLONG_MIN - right : left <= LLONG_MAX - right)) {
-        result = rasqal_new_integer_literal_from_long_long(l1->world, left + right);
+      if(integer_result) {
+        if(rasqal_literal_integer_as_long_long(l1, &left) &&
+           rasqal_literal_integer_as_long_long(l2, &right) &&
+           (right < 0 ? left >= LLONG_MIN - right : left <= LLONG_MAX - right))
+          result = rasqal_new_integer_literal_from_long_long(l1->world,
+                                                             left + right);
+        else
+          result = rasqal_new_integer_literal_from_sum(l1->world, l1->string,
+                                                       l2->string);
         break;
       }
 
@@ -4035,18 +4183,6 @@ rasqal_literal_add(rasqal_literal* l1, rasqal_literal* l2, int *error_p)
           else
             result = rasqal_new_decimal_literal_from_decimal(l1->world, NULL, dec);
         }
-      }
-
-      if(result && integer_result) {
-        rasqal_literal* decimal_result = result;
-        raptor_uri* datatype = rasqal_xsd_datatype_type_to_uri(l1->world,
-                                                              RASQAL_LITERAL_INTEGER);
-
-        result = NULL;
-        if(datatype && rasqal_xsd_datatype_check(RASQAL_LITERAL_DECIMAL,
-                                                decimal_result->string, 0))
-          result = rasqal_literal_cast(decimal_result, datatype, flags, &error);
-        rasqal_free_literal(decimal_result);
       }
       break;
     }
@@ -4977,22 +5113,80 @@ rasqal_literal_order_rank(rasqal_literal* l)
 }
 
 
-#if defined(RASQAL_DECIMAL_MPFR) || defined(RASQAL_DECIMAL_GMP)
+/* Order of the kinds of number with NaN after every other number. */
+typedef enum {
+  RASQAL_NUMERIC_NEGATIVE_INFINITY,
+  RASQAL_NUMERIC_FINITE,
+  RASQAL_NUMERIC_POSITIVE_INFINITY,
+  RASQAL_NUMERIC_NAN
+} rasqal_numeric_order_class;
+
+
 static rasqal_numeric_order_class
 rasqal_literal_numeric_order_class(rasqal_literal* l)
 {
   double value;
 
-  if(l->type == RASQAL_LITERAL_DECIMAL)
-    return rasqal_xsd_decimal_order_class(l->value.decimal);
+  if(l->type == RASQAL_LITERAL_INTEGER ||
+     l->type == RASQAL_LITERAL_INTEGER_SUBTYPE)
+    return RASQAL_NUMERIC_FINITE;
+
+  if(l->type == RASQAL_LITERAL_DECIMAL) {
+    const char* string = RASQAL_GOOD_CAST(const char*, l->string);
+    int negative = (*string == '-');
+
+    /* A calculated decimal may have overflowed.  Use the lexical form since
+     * the native value may also be infinite for a valid wide decimal. */
+    if(*string == '-' || *string == '+')
+      string++;
+    if((*string >= '0' && *string <= '9') || *string == '.')
+      return RASQAL_NUMERIC_FINITE;
+    if(*string != 'i' && *string != 'I')
+      return RASQAL_NUMERIC_NAN;
+    return negative ? RASQAL_NUMERIC_NEGATIVE_INFINITY :
+                      RASQAL_NUMERIC_POSITIVE_INFINITY;
+  }
 
   value = l->value.floating;
   if(isnan(value))
     return RASQAL_NUMERIC_NAN;
+  if(!isinf(value))
+    return RASQAL_NUMERIC_FINITE;
   return value < 0.0 ? RASQAL_NUMERIC_NEGATIVE_INFINITY :
                        RASQAL_NUMERIC_POSITIVE_INFINITY;
 }
+
+
+/* Make a decimal key for a finite floating point or calculated decimal value,
+ * whose string form may be rounded. */
+static rasqal_literal*
+rasqal_new_literal_order_key(rasqal_literal* l)
+{
+  rasqal_literal* key;
+  unsigned char* string;
+  size_t length;
+  double d;
+
+  if(l->type == RASQAL_LITERAL_DECIMAL) {
+#if defined(RASQAL_DECIMAL_MPFR) || defined(RASQAL_DECIMAL_GMP)
+    rasqal_xsd_decimal* dec;
+
+    dec = rasqal_new_xsd_decimal_order_key(l->world, l->value.decimal);
+    return dec ? rasqal_new_decimal_literal_from_decimal(l->world, NULL, dec) :
+                 NULL;
+#else
+    d = rasqal_xsd_decimal_get_double(l->value.decimal);
 #endif
+  } else
+    d = l->value.floating;
+
+  string = rasqal_double_as_decimal_string(d, &length);
+  if(!string)
+    return NULL;
+  key = rasqal_new_decimal_literal(l->world, string);
+  RASQAL_FREE(unsigned char*, string);
+  return key;
+}
 
 
 /*
@@ -5003,8 +5197,10 @@ rasqal_literal_numeric_order_class(rasqal_literal* l)
  * INTERNAL - Prepare an ORDER BY key before the row enters the sort.
  *
  * Prepared keys are owned by the caller. Typed RDF strings are promoted in a
- * private copy. With MPFR or GMP, all finite numeric keys use decimal storage
- * to keep the same ordering for every pair, including mixed numeric types.
+ * private copy. Finite floating point values and calculated decimals become
+ * decimals with a string that has their significant digits, so that every pair
+ * of numbers, including mixed numeric types, is compared in the same way and
+ * without converting values during the sort.
  *
  * Return value: non-0 on failure
  */
@@ -5052,49 +5248,89 @@ rasqal_literal_prepare_order_key(rasqal_literal* literal, rasqal_literal** key_p
     return 1;
   }
 
-#if defined(RASQAL_DECIMAL_MPFR) || defined(RASQAL_DECIMAL_GMP)
-  if(rasqal_literal_order_rank(key) == 3 && key->type != RASQAL_LITERAL_DECIMAL) {
-    double d = rasqal_literal_as_double(key, NULL);
-    if(!isinf(d) && !isnan(d)) {
-      size_t length;
-      unsigned char* string = rasqal_double_as_decimal_string(d, &length);
-      rasqal_literal* decimal_key = string ?
-        rasqal_new_decimal_literal(key->world, string) : NULL;
-      RASQAL_FREE(unsigned char*, string);
-      rasqal_free_literal(key);
-      if(!decimal_key)
-        return 1;
-      key = decimal_key;
-    }
+  if((key->type == RASQAL_LITERAL_FLOAT || key->type == RASQAL_LITERAL_DOUBLE ||
+      (key->type == RASQAL_LITERAL_DECIMAL &&
+       !rasqal_xsd_decimal_is_lexical(key->value.decimal))) &&
+     rasqal_literal_numeric_order_class(key) == RASQAL_NUMERIC_FINITE) {
+    rasqal_literal* decimal_key = rasqal_new_literal_order_key(key);
+
+    rasqal_free_literal(key);
+    if(!decimal_key)
+      return 1;
+    key = decimal_key;
   }
-#endif
 
   *key_p = key;
   return 0;
 }
 
 
+#if defined(RASQAL_DECIMAL_MPFR) || defined(RASQAL_DECIMAL_GMP)
+/* Compare the native values of two finite keys, at least one a decimal. */
+static int
+rasqal_literal_order_compare_native(rasqal_literal* l1, rasqal_literal* l2)
+{
+  int rc;
+
+  if(l2->type != RASQAL_LITERAL_DECIMAL)
+    rc = rasqal_xsd_decimal_compare_long(l1->value.decimal, l2->value.integer);
+  else if(l1->type != RASQAL_LITERAL_DECIMAL) {
+    rc = rasqal_xsd_decimal_compare_long(l2->value.decimal, l1->value.integer);
+    return (rc < 0) - (rc > 0);
+  } else
+    rc = rasqal_xsd_decimal_compare(l1->value.decimal, l2->value.decimal);
+
+  return (rc > 0) - (rc < 0);
+}
+#endif
+
+
 /*
  * Compare prepared numeric keys. NaN sorts after every other number.
+ *
+ * Finite keys are integers or decimals.  MPFR and GMP values are compared
+ * first so the order agrees with the < operator, including for calculated
+ * values that no reasonable string identifies.  Different numbers can have
+ * the same native value, so the digits then decide.  Using the same two steps
+ * for every pair keeps the order transitive.
+ *
+ * Without a decimal library only the digits are used.  The digits of a
+ * calculated value always identify the double, so they cannot disagree.
  */
 static int
 rasqal_literal_order_compare_numerics(rasqal_literal* l1, rasqal_literal* l2)
 {
-#if defined(RASQAL_DECIMAL_MPFR) || defined(RASQAL_DECIMAL_GMP)
-  rasqal_numeric_order_class class1 = rasqal_literal_numeric_order_class(l1);
-  rasqal_numeric_order_class class2 = rasqal_literal_numeric_order_class(l2);
+  rasqal_numeric_order_class class1;
+  rasqal_numeric_order_class class2;
+  rasqal_decimal_digits digits1;
+  rasqal_decimal_digits digits2;
+  int rc;
 
+  if(l1->type != RASQAL_LITERAL_DECIMAL && l1->type != RASQAL_LITERAL_FLOAT &&
+     l1->type != RASQAL_LITERAL_DOUBLE &&
+     l2->type != RASQAL_LITERAL_DECIMAL && l2->type != RASQAL_LITERAL_FLOAT &&
+     l2->type != RASQAL_LITERAL_DOUBLE)
+    return (l1->value.integer > l2->value.integer) -
+           (l1->value.integer < l2->value.integer);
+
+  class1 = rasqal_literal_numeric_order_class(l1);
+  class2 = rasqal_literal_numeric_order_class(l2);
   if(class1 != RASQAL_NUMERIC_FINITE || class2 != RASQAL_NUMERIC_FINITE)
     return (class1 > class2) - (class1 < class2);
-  return rasqal_xsd_decimal_compare(l1->value.decimal, l2->value.decimal);
-#else
-  double d1 = rasqal_literal_as_double(l1, NULL);
-  double d2 = rasqal_literal_as_double(l2, NULL);
 
-  if(isnan(d1) || isnan(d2))
-    return (isnan(d1) ? 1 : 0) - (isnan(d2) ? 1 : 0);
-  return (d1 > d2) - (d1 < d2);
+#if defined(RASQAL_DECIMAL_MPFR) || defined(RASQAL_DECIMAL_GMP)
+  rc = rasqal_literal_order_compare_native(l1, l2);
+  if(rc)
+    return rc;
 #endif
+
+  rasqal_decimal_digits_init(&digits1, RASQAL_GOOD_CAST(const char*, l1->string));
+  rasqal_decimal_digits_init(&digits2, RASQAL_GOOD_CAST(const char*, l2->string));
+  if(digits1.sign != digits2.sign)
+    return digits1.sign - digits2.sign;
+
+  rc = rasqal_decimal_digits_compare_magnitude(&digits1, &digits2);
+  return (digits1.sign < 0) ? -rc : rc;
 }
 
 
