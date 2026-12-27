@@ -105,16 +105,7 @@ SELECT ?p ?v ?w \
 } \
 "
 #else
-#ifdef RASQAL_QUERY_RDQL
-#define QUERY_LANGUAGE "rdql"
-#define QUERY_FORMAT "SELECT ?p, ?v, ?w \
-         WHERE \
-         (?p, ?v, ?w) USING \
-         rdf FOR <http://www.w3.org/1999/02/22-rdf-syntax-ns#>, \
-         ex FOR <http://example.org/ns#>"
-#else
 #define NO_QUERY_LANGUAGE
-#endif
 #endif
 
 #define EXPECTED_RESULTS_COUNT 2  /* Lists with at least 2 elements, starting from the head */

@@ -11,18 +11,18 @@
        mf:action "./rasqal_reuse_test" ]
      [ a t:PositiveTest ;
        mf:name "rasqal_order_test" ;
-       rdfs:comment "rdql query rasqal_order_test" ;
+       rdfs:comment "sparql query rasqal_order_test" ;
        mf:action "./rasqal_order_test ../../data/" ]
      [ a t:PositiveTest ;
        mf:name "rasqal_graph_test" ;
-       rdfs:comment "rdql query rasqal_graph_test" ;
+       rdfs:comment "sparql query rasqal_graph_test" ;
        mf:action "./rasqal_graph_test ../../data/" ]
      [ a t:PositiveTest ;
        mf:name "rasqal_construct_test" ;
-       rdfs:comment "rdql query rasqal_construct_test" ;
+       rdfs:comment "sparql query rasqal_construct_test" ;
        mf:action "./rasqal_construct_test ../../data/" ]
      [ a t:PositiveTest ;
        mf:name "rasqal_triples_test" ;
-       rdfs:comment "rdql query rasqal_triples_test" ;
+       rdfs:comment "sparql query rasqal_triples_test" ;
        mf:action "./rasqal_triples_test ../../data/" ]
    ) .

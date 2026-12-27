@@ -2357,14 +2357,14 @@ rasqal_literal_string_datatypes_compare(rasqal_literal* l1, rasqal_literal* l2)
  * rasqal_literal_string_compare:
  * @l1: first string literal
  * @l2: first string literal
- * @flags: string compare flags (flag #RASQAL_COMPARE_NOCASE is unused; was RDQL)
+ * @flags: string compare flags (#RASQAL_COMPARE_NOCASE or 0)
  *
  * INTERNAL - Compare two string RDF literals.  Bother are the same
  * type and either #RASQAL_LITERAL_STRING or #RASQAL_LITERAL_UDT
  * however their datatype URIs are the non-promoted types and may differ.
  *
  * Uses raptor_term_compare() logic for the #RAPTOR_TERM_TYPE_LITERAL
- * case, except adding case independent compare for RDQL.
+ * case, except adding case independent compare.
  *
  * Return value: <1, 0, >0
  */

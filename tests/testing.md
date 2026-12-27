@@ -5,11 +5,10 @@ including test organization, execution, and framework architecture.
 
 ## Overview
 
-Rasqal uses a testing framework that supports multiple query languages (SPARQL,
-LAQRS), various test types (lexer, parser, query execution), and specialized
-testing scenarios (warnings, algebra, engine limits). The framework is built
-around W3C test suite standards and provides both automated and manual testing
-capabilities.
+Rasqal uses a testing framework that supports SPARQL, various test types (lexer,
+parser, query execution), and specialized testing scenarios (warnings, algebra,
+engine limits). The framework is built around W3C test suite standards and
+provides both automated and manual testing capabilities.
 
 **Current Test State**: See [state.md](state.md) for the current test results,
 feature implementation status, and known limitations.
@@ -74,8 +73,7 @@ Test suites follow the format: `<language>-<testtype>-<mode>`
 
 ### Components
 
-- **`<language>`**: The query language being tested (e.g., `sparql`, `sparql11`,
-  `laqrs`)
+- **`<language>`**: The query language being tested (e.g., `sparql`, `sparql11`)
 - **`<testtype>`**: The type of test being performed (e.g., `query`, `update`,
   `syntax`, `parser`, `lexer`)
 - **`<mode>`**: The expected behavior or execution mode (e.g., `positive`,
@@ -93,8 +91,6 @@ Test suites follow the format: `<language>-<testtype>-<mode>`
 | `sparql-parser-negative` | SPARQL   | Parser          | Negative | Invalid syntax tests       |
 | `sparql-warnings`        | SPARQL   | Warnings        | -        | Warning generation tests   |
 | `sparql-algebra`         | SPARQL   | Algebra         | -        | SPARQL algebra tests       |
-| `laqrs-parser-positive`  | LAQRS    | Parser          | Positive | Valid LAQRS syntax         |
-| `laqrs-parser-negative`  | LAQRS    | Parser          | Negative | Invalid LAQRS syntax       |
 | `engine`                 | Engine   | Core            | -        | Core engine functionality  |
 | `engine-limit`           | Engine   | Limits          | -        | Engine boundary tests      |
 
@@ -201,11 +197,6 @@ KNOWN_TEST_SUITES = {
 - **`sparql-parser-negative`**: Invalid SPARQL syntax tests
 - **`sparql-warnings`**: Warning generation tests
 - **`sparql-algebra`**: SPARQL algebra tests
-
-### LAQRS Test Suites
-
-- **`laqrs-parser-positive`**: Valid LAQRS syntax tests
-- **`laqrs-parser-negative`**: Invalid LAQRS syntax tests
 
 ### Engine Test Suites
 

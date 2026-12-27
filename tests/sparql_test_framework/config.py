@@ -376,21 +376,6 @@ KNOWN_TEST_SUITES = {
         supports_negative_tests=False,
         supports_execution=True,
     ),
-    # LAQRS tests (Language for Advanced Querying of RDF Streams)
-    "laqrs-parser-positive": TestSuiteConfig(
-        name="laqrs-parser-positive",
-        execution_mode=TestExecutionMode.PARSER_ONLY,
-        test_id_predicate="<http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#name>",
-        supports_negative_tests=False,
-        supports_execution=False,
-    ),
-    "laqrs-parser-negative": TestSuiteConfig(
-        name="laqrs-parser-negative",
-        execution_mode=TestExecutionMode.PARSER_ONLY,
-        test_id_predicate="<http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#name>",
-        supports_negative_tests=True,
-        supports_execution=False,
-    ),
     # Engine tests (C executable tests)
     "engine": TestSuiteConfig(
         name="engine",
@@ -502,7 +487,7 @@ def get_default_comment_template(suite_name: str) -> str:
     """
     config = get_test_suite_config(suite_name)
     parts = suite_name.split("-")
-    language = parts[0]  # sparql, laqrs, engine
+    language = parts[0]  # sparql, engine
     test_type = parts[1] if len(parts) > 1 else ""
     mode = parts[2] if len(parts) > 2 else ""
 

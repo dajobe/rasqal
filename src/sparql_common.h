@@ -75,7 +75,7 @@ struct rasqal_sparql_query_language_s {
    */
   unsigned int sparql11_update : 1;
 
-  /* laqrs */
+  /* Rasqal extensions */
   unsigned int experimental : 1;
 
   /* count of errors in current query parse */

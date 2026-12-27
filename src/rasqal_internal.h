@@ -1606,7 +1606,6 @@ typedef struct
 
 int rasqal_init_query_language_sparql(rasqal_world*);
 int rasqal_init_query_language_sparql11(rasqal_world*);
-int rasqal_init_query_language_laqrs(rasqal_world*);
 
 
 

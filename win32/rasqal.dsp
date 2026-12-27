@@ -123,14 +123,6 @@ SOURCE=..\rasqal_redland.c
 # End Source File
 # Begin Source File
 
-SOURCE=..\rdql_lexer.c
-# End Source File
-# Begin Source File
-
-SOURCE=..\rdql_parser.c
-# End Source File
-# Begin Source File
-
 SOURCE=..\roqet.c
 # End Source File
 # Begin Source File
@@ -152,22 +144,6 @@ SOURCE=..\rasqal_getopt.h
 # Begin Source File
 
 SOURCE=..\rasqal_internal.h
-# End Source File
-# Begin Source File
-
-SOURCE=..\rdql_common.h
-# End Source File
-# Begin Source File
-
-SOURCE=..\rdql_lexer.h
-# End Source File
-# Begin Source File
-
-SOURCE=..\rdql_parser.h
-# End Source File
-# Begin Source File
-
-SOURCE=..\rdql_parser.h
 # End Source File
 # Begin Source File
 

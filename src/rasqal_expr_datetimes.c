@@ -86,7 +86,7 @@ rasqal_expression_evaluate_now(rasqal_expression *e,
  * @e: The expression to evaluate.
  * @eval_context: Evaluation context
  *
- * INTERNAL - Evaluate LAQRS RASQAL_EXPR_TO_UNIXTIME (datetime) expression.
+ * INTERNAL - Evaluate RASQAL_EXPR_TO_UNIXTIME (datetime) expression.
  *
  * Return value: A #rasqal_literal integer value or NULL on failure.
  */
@@ -130,7 +130,7 @@ rasqal_expression_evaluate_to_unixtime(rasqal_expression *e,
  * @e: The expression to evaluate.
  * @eval_context: Evaluation context
  *
- * INTERNAL - Evaluate LAQRS RASQAL_EXPR_FROM_UNIXTIME (integer expr) expression.
+ * INTERNAL - Evaluate RASQAL_EXPR_FROM_UNIXTIME (integer expr) expression.
  *
  * Return value: A #rasqal_literal datetime value or NULL on failure.
  */

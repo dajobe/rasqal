@@ -175,12 +175,6 @@
 				RelativePath="..\src\rasqal_xsd_datatypes.c">
 			</File>
 			<File
-				RelativePath="..\src\rdql_lexer.c">
-			</File>
-			<File
-				RelativePath="..\src\rdql_parser.c">
-			</File>
-			<File
 				RelativePath="..\src\sparql_lexer.c">
 			</File>
 			<File
@@ -198,15 +192,6 @@
 			</File>
 			<File
 				RelativePath="..\src\rasqal_internal.h">
-			</File>
-			<File
-				RelativePath="..\src\rdql_common.h">
-			</File>
-			<File
-				RelativePath="..\src\rdql_lexer.h">
-			</File>
-			<File
-				RelativePath="..\src\rdql_parser.h">
 			</File>
 			<File
 				RelativePath="..\src\sparql_common.h">

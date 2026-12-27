@@ -7,6 +7,6 @@
    mf:entries (
      [ a t:PositiveTest ;
        mf:name "rasqal_limit_test" ;
-       rdfs:comment "rdql query rasqal_limit_test" ;
+       rdfs:comment "sparql query rasqal_limit_test" ;
        mf:action "./rasqal_limit_test ../../data/letters.nt" ]
    ) . 
