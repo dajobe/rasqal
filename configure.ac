@@ -1532,6 +1532,50 @@ if test $use_memory_signing = yes; then
   MEM_LIBS=
 fi
 
+AC_ARG_ENABLE(fuzzing, [  --enable-fuzzing        Build fuzzing targets (default no).  ], enable_fuzzing=$enableval, enable_fuzzing=no)
+AC_ARG_VAR([FUZZ_CFLAGS], [CFLAGS for fuzz targets (e.g. -fsanitize=fuzzer,address,undefined)])
+AC_ARG_VAR([FUZZ_LDFLAGS], [LDFLAGS for fuzz targets (e.g. -fsanitize=fuzzer,address,undefined)])
+
+have_fuzzer_link=no
+if test "x$enable_fuzzing" = "xyes"; then
+  if test "x$FUZZ_CFLAGS$FUZZ_LDFLAGS" = "x"; then
+    AC_MSG_WARN([--enable-fuzzing set but FUZZ_CFLAGS/FUZZ_LDFLAGS are empty; fuzz targets will be skipped])
+  else
+    save_CFLAGS="$CFLAGS"
+    save_LDFLAGS="$LDFLAGS"
+    CFLAGS="$CFLAGS $FUZZ_CFLAGS"
+    LDFLAGS="$LDFLAGS $FUZZ_LDFLAGS"
+    AC_MSG_CHECKING([whether fuzzer flags link])
+    dnl Use AC_LANG_SOURCE (not AC_LANG_PROGRAM) to avoid generating
+    dnl main(); -fsanitize=fuzzer provides its own main() that calls
+    dnl LLVMFuzzerTestOneInput.
+    AC_LINK_IFELSE(
+      [AC_LANG_SOURCE([[#include <stdint.h>
+#include <stddef.h>
+int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size);
+int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) { (void)data; (void)size; return 0; }
+]])],
+      [have_fuzzer_link=yes],
+      [have_fuzzer_link=no]
+    )
+    AC_MSG_RESULT([$have_fuzzer_link])
+    CFLAGS="$save_CFLAGS"
+    LDFLAGS="$save_LDFLAGS"
+    if test "x$have_fuzzer_link" != "xyes"; then
+      AC_MSG_WARN([FUZZ_CFLAGS/FUZZ_LDFLAGS do not link; fuzz targets will be skipped])
+    else
+      case " $CFLAGS " in
+        *-fsanitize=*fuzzer-no-link*) ;;
+        *)
+          AC_MSG_WARN([--enable-fuzzing set without -fsanitize=fuzzer-no-link in CFLAGS; librasqal will not be instrumented for coverage feedback])
+          ;;
+      esac
+    fi
+  fi
+fi
+
+AM_CONDITIONAL([ENABLE_FUZZING], [test "x$enable_fuzzing" = "xyes" -a "x$have_fuzzer_link" = "xyes"])
+
 AC_SUBST(RASQAL_EXTERNAL_LIBS)
 
 AC_SUBST(RASQAL_INTERNAL_CPPFLAGS)
@@ -1574,6 +1618,7 @@ src/win32_rasqal_config.h
 tests/Makefile
 tests/algebra/Makefile
 tests/engine/Makefile
+tests/fuzz/Makefile
 tests/performance/Makefile
 tests/sparql/Expr1/Makefile
 tests/sparql/Expr2/Makefile

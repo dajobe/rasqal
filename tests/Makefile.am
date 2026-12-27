@@ -24,6 +24,9 @@ SUBDIRS= algebra engine performance sparql_test_framework
 if RASQAL_QUERY_SPARQL
 SUBDIRS += sparql
 endif
+if ENABLE_FUZZING
+SUBDIRS += fuzz
+endif
 
 TESTS=autogen-args.sh
 
