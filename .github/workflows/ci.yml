@@ -129,6 +129,103 @@ jobs:
         if: matrix.valgrind
         run: make -C tests/sparql/federated check-service-valgrind
 
+  cmake-linux:
+    name: CMake (Linux, Raptor master)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          # shellcheck disable=SC2086
+          sudo apt-get install -y --no-install-recommends \
+            $BUILD_PACKAGES $RASQAL_PACKAGES cmake ninja-build
+
+      - name: Install Raptor
+        run: .github/scripts/install-raptor.sh master
+
+      - name: Configure and build
+        run: |
+          cmake -S . -B build-cmake -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-cmake --parallel
+
+      - name: Test
+        run: ctest --test-dir build-cmake --output-on-failure --parallel 4
+
+  cmake-windows:
+    name: CMake (Visual Studio, Raptor master)
+    runs-on: windows-2022
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Checkout Raptor
+        uses: actions/checkout@v6
+        with:
+          repository: dajobe/raptor
+          ref: master
+          path: raptor-source
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          choco install winflexbison3 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install 'libxml2[core]:x64-windows' 'pcre2:x64-windows'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows\bin" |
+            Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Build and install Raptor
+        run: |
+          $prefix = "$env:RUNNER_TEMP/raptor"
+          cmake -S raptor-source -B raptor-build -G 'Visual Studio 17 2022' -A x64 `
+            "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows `
+            "-DBISON_EXECUTABLE=$((Get-Command win_bison.exe).Source)" `
+            "-DFLEX_EXECUTABLE=$((Get-Command win_flex.exe).Source)" `
+            "-DCMAKE_INSTALL_PREFIX=$prefix" `
+            -DRAPTOR_WWW=none
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build raptor-build --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --install raptor-build --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$prefix/bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Configure and build Rasqal
+        run: |
+          cmake -S . -B build-cmake -G 'Visual Studio 17 2022' -A x64 `
+            "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows `
+            "-DBISON_EXECUTABLE=$((Get-Command win_bison.exe).Source)" `
+            "-DFLEX_EXECUTABLE=$((Get-Command win_flex.exe).Source)" `
+            "-DRAPTOR2_ROOT=$env:RUNNER_TEMP/raptor" `
+            -DBUILD_SHARED_LIBS=OFF -DRASQAL_REGEX=pcre2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-cmake --config Release --parallel
+
+      # The SPARQL manifest runner's file URI handling assumes Unix paths.
+      - name: Run C unit and CLI tests
+        run: ctest --test-dir build-cmake -C Release -L 'unit|utils' --output-on-failure --parallel 4
+
+      - name: Install and run roqet
+        run: |
+          $prefix = "$env:GITHUB_WORKSPACE/stage"
+          cmake --install build-cmake --config Release --prefix "$prefix"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$prefix/bin/roqet.exe" -q -r json -e 'ASK {}'
+
   minimal:
     name: Minimal, Raptor master
     runs-on: ubuntu-latest

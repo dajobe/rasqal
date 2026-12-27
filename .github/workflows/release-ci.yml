@@ -80,6 +80,61 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  tarball-cmake:
+    name: CMake from tarball (${{ matrix.linkage }})
+    needs: distcheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - linkage: shared
+            shared: 'ON'
+          - linkage: static
+            shared: 'OFF'
+
+    steps:
+      - name: Checkout installation smoke test
+        uses: actions/checkout@v6
+
+      - name: Download source tarball
+        uses: actions/download-artifact@v8
+        with:
+          name: source-tarball
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config python3 \
+            libraptor2-dev libpcre2-dev libgmp-dev libmpfr-dev libmhash-dev \
+            libyajl-dev uuid-dev
+
+      - name: Build from the archive without parser generators
+        env:
+          BUILD_SHARED: ${{ matrix.shared }}
+        run: |
+          mkdir tarball
+          tar -xzf rasqal-*.tar.gz -C tarball --strip-components=1
+          cmake -S tarball -B build-cmake -G Ninja \
+            -DBUILD_SHARED_LIBS="$BUILD_SHARED" \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib \
+            -DCMAKE_DISABLE_FIND_PACKAGE_BISON=ON \
+            -DCMAKE_DISABLE_FIND_PACKAGE_FLEX=ON
+          cmake --build build-cmake --parallel
+          test ! -e build-cmake/src/sparql_parser.c
+          test ! -e build-cmake/src/sparql_lexer.c
+
+      - name: Test, install and link a client
+        env:
+          LINKAGE: ${{ matrix.linkage }}
+        run: |
+          ctest --test-dir build-cmake --output-on-failure --parallel 4
+          cmake --install build-cmake --prefix "$PWD/stage"
+          bash .github/scripts/check-cmake-install.sh stage "$LINKAGE"
+
   oldest-raptor:
     name: GCC, oldest supported Raptor
     # Raptor releases up to 2.0.16 do not compile on Ubuntu 26.04
