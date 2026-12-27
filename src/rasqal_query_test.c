@@ -976,6 +976,27 @@ test_result_rows(rasqal_world* world)
       "- " },
     { "SELECT (AVG(DISTINCT ?a) AS ?v) { VALUES ?a { 1 2 1 3 } }",
       "2.0 " },
+    { "SELECT (SUM(?a/1) AS ?s) { VALUES ?a { 'x' 1 2 3 } }",
+      "- " },
+    { "SELECT (SUM(?a/1) AS ?s) { VALUES ?a { 1 2 3 'x' } }",
+      "- " },
+    { "SELECT (SUM(?a) AS ?s) { VALUES ?a { 1 UNDEF 2 3 } }",
+      "- " },
+    { "SELECT (SUM(?a) AS ?s) { VALUES ?a { UNDEF } }",
+      "- " },
+    { "SELECT (SUM(?a) AS ?s) { VALUES ?a { 'x' } }",
+      "- " },
+    { "SELECT (SUM(?a) AS ?s) { VALUES ?a { true } }",
+      "- " },
+    { "SELECT (SUM(?a) AS ?s) { VALUES ?a { } }",
+      "0 " },
+    { "SELECT (SUM(?a) AS ?s) { VALUES ?a { 5 } }",
+      "5 " },
+    { "SELECT ?g (SUM(?a) AS ?s) { VALUES (?g ?a) "
+      "{ (1 'x') (1 1) (2 3) (2 5) } } GROUP BY ?g",
+      "1,- 2,8 " },
+    { "SELECT (SUM(DISTINCT ?a) AS ?s) { VALUES ?a { 1 2 1 3 } }",
+      "6 " },
     /* end of row tests */
     { NULL, NULL }
   };

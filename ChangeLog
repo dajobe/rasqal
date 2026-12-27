@@ -1,5 +1,11 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* src/rasqal_rowsource_aggregation.c
+	(rasqal_builtin_agg_expression_execute_step,
+	rasqal_builtin_agg_expression_execute_result): Fixed SUM() to have
+	no value when a row is an error, unbound or not a number, and to be
+	0 for no rows.  Fixes #171
+
 	* configure.ac, src/Makefile.am: Linked rasqal_service_alloc_test with
 	-static only when the static library is built
 

@@ -136,7 +136,7 @@ typedef struct
  *
  * INTERNAL - state for built-in execution of certain aggregate expressions
  *
- * Executes AVG, COUNT, GROUP_CONCAT, MAX, MIN, SAMPLE
+ * Executes AVG, COUNT, GROUP_CONCAT, MAX, MIN, SAMPLE, SUM
  *
  */
 typedef struct 
@@ -149,10 +149,10 @@ typedef struct
   /* literal for computation (e.g. current MAX, MIN seen) */
   rasqal_literal* l;
 
-  /* Values for AVG or successfully appended values for GROUP_CONCAT */
+  /* Values for AVG and SUM or successfully appended values for GROUP_CONCAT */
   int count;
 
-  /* non-0 if AVG had a row that was an error or unbound */
+  /* non-0 if AVG or SUM had a row that was an error or unbound */
   int missing;
 
   /* error happened */
@@ -266,7 +266,7 @@ rasqal_builtin_agg_expression_execute_step(void* user_data,
   }
     
 
-  if(b->expr->op == RASQAL_EXPR_AVG) {
+  if(b->expr->op == RASQAL_EXPR_AVG || b->expr->op == RASQAL_EXPR_SUM) {
     if(raptor_sequence_get_at(literals, 0))
       b->count++;
     else
@@ -426,6 +426,21 @@ rasqal_builtin_agg_expression_execute_result(void* user_data)
     return result;
   }
     
+  if(b->expr->op == RASQAL_EXPR_SUM) {
+    /* The total of values with an error among them is an error */
+    if(b->missing)
+      return NULL;
+
+    /* The total of no values is 0 */
+    if(!b->count)
+      return rasqal_new_integer_literal(b->world, RASQAL_LITERAL_INTEGER, 0);
+
+    /* A single value has not been added so may not be a number */
+    if(!b->l || b->l->type == RASQAL_LITERAL_BOOLEAN ||
+       !rasqal_literal_is_numeric(b->l))
+      return NULL;
+  }
+
   return rasqal_new_literal_from_literal(b->l);
 }
 
