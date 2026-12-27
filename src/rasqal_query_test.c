@@ -719,6 +719,61 @@ test_group_concat(rasqal_world* world)
 }
 
 
+/*
+ * Check the values of expressions. Run this with a memory checker to see
+ * that expressions which fail free their arguments once.
+ */
+static int
+test_expression_values(rasqal_world* world)
+{
+  static const struct {
+    const char* expression;
+    /* NULL if the expression fails, so there is no value */
+    const char* value;
+  } tests[] = {
+    { "STRSTARTS('abc', 'a')", "true" },
+    { "STRSTARTS('abc', 1/0)", NULL },
+    { "STRENDS('abc', 1/0)", NULL },
+    { "CONTAINS('abc', 1/0)", NULL },
+    { "CONTAINS(1/0, 'abc')", NULL },
+    /* end of tests */
+    { NULL, NULL }
+  };
+  int failures = 0;
+  int i;
+
+  for(i = 0; tests[i].expression; i++) {
+    const char* expected = tests[i].value;
+    const char* value = NULL;
+    char text[200];
+    rasqal_query* query = rasqal_new_query(world, "sparql11", NULL);
+    rasqal_query_results* results = NULL;
+
+    if(!query)
+      return failures + 1;
+    sprintf(text, "SELECT (%s AS ?x) {}", tests[i].expression);
+    if(!rasqal_query_prepare(query, (const unsigned char*)text, NULL))
+      results = rasqal_query_execute(query);
+    if(results && !rasqal_query_results_finished(results)) {
+      rasqal_literal* l = rasqal_query_results_get_binding_value(results, 0);
+      if(l)
+        value = (const char*)rasqal_literal_as_string(l);
+    }
+    if(!results || (expected ? (!value || strcmp(value, expected)) :
+                    value != NULL)) {
+      fprintf(stderr, "%s: expected %s but got %s\n", text,
+              expected ? expected : "no value",
+              !results ? "an error" : value ? value : "no value");
+      failures++;
+    }
+    if(results)
+      rasqal_free_query_results(results);
+    rasqal_free_query(query);
+  }
+  return failures;
+}
+
+
 static int
 test_rowsource_graph_origin(rasqal_world* world)
 {
@@ -3933,6 +3988,12 @@ main(int argc, char **argv) {
 
   if(test_filter_graph_origin(world)) {
     fprintf(stderr, "%s: FILTER graph origin escaped its evaluation\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_expression_values(world)) {
+    fprintf(stderr, "%s: Expression values test failed\n", program);
     rc = 1;
     goto tidy;
   }
