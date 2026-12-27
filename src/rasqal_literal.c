@@ -562,6 +562,27 @@ rasqal_new_numeric_literal(rasqal_world* world, rasqal_literal_type type,
 }
 
 
+/* Only the original term records the sign of a zero timezone offset. */
+static void
+rasqal_literal_preserve_zero_offset(const rasqal_literal* source,
+                                    unsigned char* formatted, size_t len)
+{
+  const size_t n = sizeof("-00:00") - 1;
+
+  if(source && source->string && source->string_len >= n &&
+     formatted && len >= n &&
+     !memcmp(source->string + source->string_len - n, "-00:00", n) &&
+     !memcmp(formatted + len - n, "+00:00", n))
+    formatted[len - n] = '-';
+}
+
+
+static rasqal_literal*
+rasqal_new_datetime_literal_internal(rasqal_world* world,
+                                     rasqal_xsd_datetime* dt,
+                                     const rasqal_literal* source);
+
+
 /**
  * rasqal_new_datetime_literal_from_datetime:
  * @world: rasqal world object
@@ -577,8 +598,18 @@ rasqal_literal*
 rasqal_new_datetime_literal_from_datetime(rasqal_world* world,
                                           rasqal_xsd_datetime* dt)
 {
+  return rasqal_new_datetime_literal_internal(world, dt, NULL);
+}
+
+
+static rasqal_literal*
+rasqal_new_datetime_literal_internal(rasqal_world* world,
+                                     rasqal_xsd_datetime* dt,
+                                     const rasqal_literal* source)
+{
   rasqal_literal* l;
   raptor_uri *dt_uri;
+  unsigned char* formatted;
   size_t slen = 0;
 
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(world, rasqal_world, NULL);
@@ -599,13 +630,15 @@ rasqal_new_datetime_literal_from_datetime(rasqal_world* world,
 
   l->datatype = raptor_uri_copy(dt_uri);
 
-  l->value.datetime = dt;
-  
-  l->string = RASQAL_GOOD_CAST(unsigned char*, rasqal_xsd_datetime_to_counted_string(l->value.datetime, &slen));
-  l->string_len = RASQAL_BAD_CAST(unsigned int, slen);
-  if(!l->string)
+  formatted = RASQAL_GOOD_CAST(unsigned char*,
+                               rasqal_xsd_datetime_to_counted_string(dt, &slen));
+  if(!formatted)
     goto failed;
 
+  rasqal_literal_preserve_zero_offset(source, formatted, slen);
+  l->value.datetime = dt;
+  l->string = formatted;
+  l->string_len = RASQAL_BAD_CAST(unsigned int, slen);
   return l;
 
   failed:
@@ -818,9 +851,7 @@ rasqal_literal_set_typed_value(rasqal_literal* l, rasqal_literal_type type,
   case RASQAL_LITERAL_DATETIME:
     if(1) {
       size_t slen = 0;
-      const size_t offset_len = sizeof("-00:00") - 1;
-      int negative_zero_offset;
-      char* formatted;
+      unsigned char* formatted;
 
       if(l->value.datetime)
         rasqal_free_xsd_datetime(l->value.datetime);
@@ -832,16 +863,11 @@ rasqal_literal_set_typed_value(rasqal_literal* l, rasqal_literal_type type,
         l->string = NULL;
         return 1;
       }
-      /* Keep the sign of an explicit zero offset in the RDF term. */
-      negative_zero_offset = l->value.datetime->have_tz == 'Y' &&
-                             !l->value.datetime->timezone_minutes &&
-                             l->string_len >= offset_len &&
-                             l->string[l->string_len - offset_len] == '-';
+      formatted = RASQAL_GOOD_CAST(unsigned char*,
+                    rasqal_xsd_datetime_to_counted_string(l->value.datetime, &slen));
+      rasqal_literal_preserve_zero_offset(l, formatted, slen);
       RASQAL_FREE(char*, l->string);
-      formatted = rasqal_xsd_datetime_to_counted_string(l->value.datetime, &slen);
-      if(formatted && slen >= offset_len && negative_zero_offset)
-        formatted[slen - offset_len] = '-';
-      l->string = RASQAL_GOOD_CAST(unsigned char*, formatted);
+      l->string = formatted;
       l->string_len = RASQAL_BAD_CAST(unsigned int, slen);
       if(!l->string)
         return 1;
@@ -3754,7 +3780,7 @@ rasqal_literal_cast(rasqal_literal* l, raptor_uri* to_datatype, int flags,
 
     dt = rasqal_new_xsd_datetime_from_xsd_date(l->world, l->value.date);
     if(dt)
-      result = rasqal_new_datetime_literal_from_datetime(l->world, dt);
+      result = rasqal_new_datetime_literal_internal(l->world, dt, l);
     if(!result && error_p)
       *error_p = 1;
     return result;
@@ -3769,6 +3795,7 @@ rasqal_literal_cast(rasqal_literal* l, raptor_uri* to_datatype, int flags,
         *error_p = 1;
       return NULL;
     }
+    rasqal_literal_preserve_zero_offset(l, new_string, len);
     goto new_literal;
   }
 
