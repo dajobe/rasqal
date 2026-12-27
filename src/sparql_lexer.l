@@ -656,7 +656,8 @@ EXPONENT [eE][+-]?[0-9]+
 
                           BEGIN(INITIAL);
                           return IDENTIFIER; }
-<ID>(.|\n)	{	BEGIN(INITIAL);
+<ID>(.|\n)	|
+<ID><<EOF>>	{	BEGIN(INITIAL);
 		sparql_syntax_error(rq, "SPARQL syntax error - missing variable name after ?");
                 yyterminate();
 }
@@ -675,15 +676,9 @@ EXPONENT [eE][+-]?[0-9]+
 	return '$';
 }
 
-<SPID>{VARNAME}	{ yylval->name = sparql_copy_name(rq, RASQAL_GOOD_CAST(const unsigned char*, yytext), yyleng, SPARQL_NAME_CHECK_VARNAME);
-		  if(!yylval->name)
-                    yyterminate();
-
-                          BEGIN(INITIAL);
-                          return IDENTIFIER; }
-
-<SPID>(.|\n)	{	BEGIN(INITIAL);
-		sparql_syntax_error(rq, "SPARQL syntax error - missing variable name after ?");
+<SPID>(.|\n)	|
+<SPID><<EOF>>	{	BEGIN(INITIAL);
+		sparql_syntax_error(rq, "SPARQL syntax error - missing variable after AS");
                 yyterminate();
 }
 
@@ -772,7 +767,7 @@ EXPONENT [eE][+-]?[0-9]+
         	rqe->lineno++;
                 }
 
-\#[^\r\n]*	{ /* # comment ended by the end of the query */
+<INITIAL,SPID,PREF>\#[^\r\n]*	{ /* # comment ended by the end of the query */
                 }
 
 .         	{ if(!*yytext)

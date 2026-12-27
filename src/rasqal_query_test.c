@@ -2631,6 +2631,7 @@ test_query_language_check(rasqal_world* world)
 #define GROUP_VAR "Expression in GROUP BY ( expression ) AS x contains"
 #define FROM_G "FROM <http://example.org/g> "
 #define NO_NAME "missing variable name after ?"
+#define NO_VAR "missing variable after AS"
   static const struct {
     const char* language;
     const char* query;
@@ -2688,6 +2689,15 @@ test_query_language_check(rasqal_world* world)
     { NULL, "SELECT (1 AS $# c\nx) { ?s ?p ?o }", NO_NAME },
     { NULL, "SELECT * { ?s ?p ?o BIND(1 AS ? x) }", NO_NAME },
     { NULL, "SELECT ? s { ?s ?p ?o }", NO_NAME },
+    /* Issue #179: the error must say what is missing at the end */
+    { NULL, "SELECT (1 AS ?", NO_NAME },
+    { NULL, "SELECT (1 AS ?#c", NO_NAME },
+    { NULL, "SELECT (1 AS", NO_VAR },
+    { NULL, "SELECT (1 AS #c", NO_VAR },
+    { NULL, "SELECT (1 AS #c\n", NO_VAR },
+    { NULL, "SELECT (1 AS x) { ?s ?p ?o }", NO_VAR },
+    { NULL, "SELECT (1 AS) { ?s ?p ?o }", NO_VAR },
+    { NULL, "PREFIX #c", "syntax error" },
     /* end of issue #179 */
     { NULL, NULL, NULL }
   };
@@ -2703,6 +2713,7 @@ test_query_language_check(rasqal_world* world)
 #undef GROUP_VAR
 #undef FROM_G
 #undef NO_NAME
+#undef NO_VAR
 }
 
 
