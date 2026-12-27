@@ -212,6 +212,9 @@ jobs:
     env:
       ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=1
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+      # Read by tests/fuzz/Makefile.am; 0 workers runs in the foreground
+      FUZZ_TIME: 60
+      FUZZ_WORKERS: 0
 
     steps:
       - name: Checkout repository
@@ -252,115 +255,35 @@ jobs:
 
       - name: Run SPARQL fuzz smoke test
         if: ${{ !cancelled() && steps.fuzz_build.outcome == 'success' }}
-        run: |
-          mkdir -p tests/fuzz/artifacts/sparql tests/fuzz/corpus/sparql
-          tests/fuzz/stage-seeds.sh tests tests/fuzz/seeds/sparql '*.rq' '*.ru'
-          tests/fuzz/fuzz_sparql \
-            -max_total_time=60 \
-            -timeout=10 \
-            -max_len=4096 \
-            -dict=tests/fuzz/dict/sparql.dict \
-            -artifact_prefix=tests/fuzz/artifacts/sparql/ \
-            tests/fuzz/corpus/sparql \
-            tests/fuzz/seeds/sparql
+        run: make -C tests/fuzz fuzz-sparql
 
       - name: Run SPARQL 1.0 fuzz smoke test
         if: ${{ !cancelled() && steps.fuzz_build.outcome == 'success' }}
-        run: |
-          mkdir -p tests/fuzz/artifacts/sparql10 tests/fuzz/corpus/sparql10
-          tests/fuzz/stage-seeds.sh tests tests/fuzz/seeds/sparql10 '*.rq' '*.ru'
-          tests/fuzz/fuzz_sparql10 \
-            -max_total_time=60 \
-            -timeout=10 \
-            -max_len=4096 \
-            -dict=tests/fuzz/dict/sparql.dict \
-            -artifact_prefix=tests/fuzz/artifacts/sparql10/ \
-            tests/fuzz/corpus/sparql10 \
-            tests/fuzz/seeds/sparql10
+        run: make -C tests/fuzz fuzz-sparql10
 
       - name: Run SPARQL XML results fuzz smoke test
         if: ${{ !cancelled() && steps.fuzz_build.outcome == 'success' }}
-        run: |
-          mkdir -p tests/fuzz/artifacts/results_xml tests/fuzz/corpus/results_xml
-          tests/fuzz/stage-seeds.sh tests tests/fuzz/seeds/results_xml '*.srx'
-          tests/fuzz/fuzz_results_xml \
-            -max_total_time=60 \
-            -timeout=10 \
-            -max_len=4096 \
-            -dict=tests/fuzz/dict/results_xml.dict \
-            -artifact_prefix=tests/fuzz/artifacts/results_xml/ \
-            tests/fuzz/corpus/results_xml \
-            tests/fuzz/seeds/results_xml
+        run: make -C tests/fuzz fuzz-results-xml
 
       - name: Run SRJ results fuzz smoke test
         if: ${{ !cancelled() && steps.fuzz_build.outcome == 'success' }}
-        run: |
-          mkdir -p tests/fuzz/artifacts/results_srj tests/fuzz/corpus/results_srj
-          tests/fuzz/stage-seeds.sh tests tests/fuzz/seeds/results_srj '*.srj'
-          tests/fuzz/fuzz_results_srj \
-            -max_total_time=60 \
-            -timeout=10 \
-            -max_len=4096 \
-            -dict=tests/fuzz/dict/results_srj.dict \
-            -artifact_prefix=tests/fuzz/artifacts/results_srj/ \
-            tests/fuzz/corpus/results_srj \
-            tests/fuzz/seeds/results_srj
+        run: make -C tests/fuzz fuzz-results-srj
 
       - name: Run CSV results fuzz smoke test
         if: ${{ !cancelled() && steps.fuzz_build.outcome == 'success' }}
-        run: |
-          mkdir -p tests/fuzz/artifacts/results_csv tests/fuzz/corpus/results_csv
-          tests/fuzz/stage-seeds.sh tests tests/fuzz/seeds/results_csv '*.csv'
-          tests/fuzz/fuzz_results_csv \
-            -max_total_time=60 \
-            -timeout=10 \
-            -max_len=4096 \
-            -dict=tests/fuzz/dict/results_csv.dict \
-            -artifact_prefix=tests/fuzz/artifacts/results_csv/ \
-            tests/fuzz/corpus/results_csv \
-            tests/fuzz/seeds/results_csv
+        run: make -C tests/fuzz fuzz-results-csv
 
       - name: Run TSV results fuzz smoke test
         if: ${{ !cancelled() && steps.fuzz_build.outcome == 'success' }}
-        run: |
-          mkdir -p tests/fuzz/artifacts/results_tsv tests/fuzz/corpus/results_tsv
-          tests/fuzz/stage-seeds.sh tests tests/fuzz/seeds/results_tsv '*.tsv'
-          tests/fuzz/fuzz_results_tsv \
-            -max_total_time=60 \
-            -timeout=10 \
-            -max_len=4096 \
-            -dict=tests/fuzz/dict/results_tsv.dict \
-            -artifact_prefix=tests/fuzz/artifacts/results_tsv/ \
-            tests/fuzz/corpus/results_tsv \
-            tests/fuzz/seeds/results_tsv
+        run: make -C tests/fuzz fuzz-results-tsv
 
       - name: Run RDF/XML results fuzz smoke test
         if: ${{ !cancelled() && steps.fuzz_build.outcome == 'success' }}
-        run: |
-          mkdir -p tests/fuzz/artifacts/results_rdfxml tests/fuzz/corpus/results_rdfxml
-          tests/fuzz/stage-seeds.sh tests tests/fuzz/seeds/results_rdfxml '*.rdf'
-          tests/fuzz/fuzz_results_rdfxml \
-            -max_total_time=60 \
-            -timeout=10 \
-            -max_len=4096 \
-            -dict=tests/fuzz/dict/results_rdfxml.dict \
-            -artifact_prefix=tests/fuzz/artifacts/results_rdfxml/ \
-            tests/fuzz/corpus/results_rdfxml \
-            tests/fuzz/seeds/results_rdfxml
+        run: make -C tests/fuzz fuzz-results-rdfxml
 
       - name: Run Turtle results fuzz smoke test
         if: ${{ !cancelled() && steps.fuzz_build.outcome == 'success' }}
-        run: |
-          mkdir -p tests/fuzz/artifacts/results_turtle tests/fuzz/corpus/results_turtle
-          tests/fuzz/stage-seeds.sh tests tests/fuzz/seeds/results_turtle '*.ttl'
-          tests/fuzz/fuzz_results_turtle \
-            -max_total_time=60 \
-            -timeout=10 \
-            -max_len=4096 \
-            -dict=tests/fuzz/dict/results_turtle.dict \
-            -artifact_prefix=tests/fuzz/artifacts/results_turtle/ \
-            tests/fuzz/corpus/results_turtle \
-            tests/fuzz/seeds/results_turtle
+        run: make -C tests/fuzz fuzz-results-turtle
 
       - name: Upload fuzz failure inputs
         if: failure()

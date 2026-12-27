@@ -120,6 +120,12 @@ Override defaults on the make command line as needed:
 make -C tests/fuzz fuzz-sparql FUZZ_TIME=600 FUZZ_WORKERS=4 FUZZ_MAX_LEN=4096
 ```
 
+`FUZZ_WORKERS=0` runs a single job in the foreground with its output on the
+terminal, as the CI smoke test does.
+
+The libFuzzer options are defined once, in the `fuzz-run` rule in `Makefile.am`.
+To add a target, add its program and a `fuzz-<name>` rule that calls `fuzz-run`.
+
 ## Run tips
 
 - libFuzzer writes new corpus entries to the **first** corpus directory listed.
