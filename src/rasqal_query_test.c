@@ -1908,6 +1908,54 @@ test_update_graph_references(rasqal_world* world)
 }
 
 
+/* Line breaks and comments are allowed after PREFIX and AS */
+static int
+test_prefix_and_as_layout(rasqal_world* world)
+{
+  static const struct {
+    const char* layout;
+    int lines;
+  } tests[] = {
+    { " ", 0 },
+    { " \t ", 0 },
+    { "\n", 1 },
+    { "\r\n", 1 },
+    { "\r", 1 },
+    { " \n\n  ", 2 },
+    { "#\n", 1 },
+    { " # e: ?y\n  # two\r\n", 2 },
+    { NULL, 0 }
+  };
+  int failures = 0;
+  int i;
+
+  for(i = 0; tests[i].layout; i++) {
+    int bad;
+
+    /* The second query has an error at the end to check the line count */
+    for(bad = 0; bad < 2; bad++) {
+      char text[200];
+      rasqal_query* query = rasqal_new_query(world, "sparql11", NULL);
+      int rc;
+
+      if(!query)
+        return failures + 1;
+      sprintf(text, "PREFIX%se: <http://example.org/> SELECT (e:a AS%s?x) {}%s",
+              tests[i].layout, tests[i].layout, bad ? " }" : "");
+      rc = rasqal_query_prepare(query, (const unsigned char*)text, NULL);
+      if(bad ? (!rc || query->locator.line != 1 + 2 * tests[i].lines) : rc) {
+        fprintf(stderr, "%s\n%s, at line %d\n", text,
+                rc ? "failed to prepare" : "was not rejected",
+                query->locator.line);
+        failures++;
+      }
+      rasqal_free_query(query);
+    }
+  }
+  return failures;
+}
+
+
 /* The text before an undeclared prefix can be a complete request, which must
  * not be accepted without the rest.
  */
@@ -4028,6 +4076,12 @@ main(int argc, char **argv) {
 
   if(test_query_language_check(world)) {
     fprintf(stderr, "%s: Query language check test failed\n", program);
+    rc = 1;
+    goto tidy;
+  }
+
+  if(test_prefix_and_as_layout(world)) {
+    fprintf(stderr, "%s: PREFIX and AS layout test failed\n", program);
     rc = 1;
     goto tidy;
   }

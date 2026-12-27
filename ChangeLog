@@ -1,5 +1,8 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* src/sparql_lexer.l: Accepted line breaks and comments after
+	PREFIX and AS.  Fixes #161
+
 	* src/rasqal_expr_evaluate.c (rasqal_expression_evaluate2): Fixed
 	&& when the left side is an error.  Fixes #156
 

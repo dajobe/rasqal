@@ -323,7 +323,7 @@ EXPONENT [eE][+-]?[0-9]+
           rqe->lineno += lines;
         }
 
-\r\n|\r|\n     { rqe->lineno++; }
+<INITIAL,SPID,PREF>\r\n|\r|\n     { rqe->lineno++; }
 
 [\ \t\v]+   { /* eat up other whitespace */
 	;
@@ -766,7 +766,7 @@ EXPONENT [eE][+-]?[0-9]+
                   yyterminate();
                 }
 
-\#[^\r\n]*(\r\n|\r|\n)	{ /* # comment */
+<INITIAL,SPID,PREF>\#[^\r\n]*(\r\n|\r|\n)	{ /* # comment */
         	rqe->lineno++;
                 }
 
