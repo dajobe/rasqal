@@ -951,6 +951,22 @@ test_result_rows(rasqal_world* world)
       "{ VALUES ?a { 'abc'^^<http://www.w3.org/2001/XMLSchema#string> } }",
       "http://www.w3.org/2001/XMLSchema#string,"
       "http://www.w3.org/2001/XMLSchema#string " },
+    { "SELECT (AVG(?a/1) AS ?v) { VALUES ?a { 'x' 1 2 3 } }",
+      "- " },
+    { "SELECT (AVG(?a/1) AS ?v) { VALUES ?a { 1 2 3 'x' } }",
+      "- " },
+    { "SELECT (AVG(?a) AS ?v) { VALUES ?a { 1 UNDEF 2 3 } }",
+      "- " },
+    { "SELECT (AVG(?a) AS ?v) { VALUES ?a { 'x' } }",
+      "- " },
+    { "SELECT ?g (AVG(?a) AS ?v) { VALUES (?g ?a) "
+      "{ (1 'x') (1 1) (2 3) (2 5) } } GROUP BY ?g",
+      "1,- 2,4.0 " },
+    /* no values to count */
+    { "SELECT (AVG(?a) AS ?v) { VALUES ?a { UNDEF } }",
+      "0 " },
+    { "SELECT (AVG(?a) AS ?v) { VALUES ?a { } }",
+      "0 " },
     /* end of row tests */
     { NULL, NULL }
   };

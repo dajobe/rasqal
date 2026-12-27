@@ -1,5 +1,10 @@
 2026-12-26  Dave Beckett <dave@dajobe.org>
 
+	* src/rasqal_rowsource_aggregation.c
+	(rasqal_builtin_agg_expression_execute_step,
+	rasqal_builtin_agg_expression_execute_result): Fixed AVG() giving a
+	wrong number when a row is an error or unbound.  Fixes #169
+
 	* utils/roqet.c: Corrected the default query language in the help,
 	which is sparql and not sparql10
 

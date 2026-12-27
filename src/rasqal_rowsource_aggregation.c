@@ -149,8 +149,11 @@ typedef struct
   /* literal for computation (e.g. current MAX, MIN seen) */
   rasqal_literal* l;
 
-  /* Rows for AVG or successfully appended values for GROUP_CONCAT */
+  /* Values for AVG or successfully appended values for GROUP_CONCAT */
   int count;
+
+  /* non-0 if AVG had a row that was an error or unbound */
+  int missing;
 
   /* error happened */
   int error;
@@ -180,6 +183,7 @@ rasqal_builtin_agg_expression_execute_init(rasqal_world *world,
   b->world = world;
   b->l = NULL;
   b->count = 0;
+  b->missing = 0;
   b->error = 0;
 
   if(expr->op == RASQAL_EXPR_GROUP_CONCAT) {
@@ -222,6 +226,7 @@ rasqal_builtin_agg_expression_execute_reset(void* user_data)
   b = (rasqal_builtin_agg_expression_execute*)user_data;
 
   b->count = 0;
+  b->missing = 0;
   b->error = 0;
 
   if(b->l) {
@@ -261,8 +266,12 @@ rasqal_builtin_agg_expression_execute_step(void* user_data,
   }
     
 
-  if(b->expr->op == RASQAL_EXPR_AVG)
-    b->count++;
+  if(b->expr->op == RASQAL_EXPR_AVG) {
+    if(raptor_sequence_get_at(literals, 0))
+      b->count++;
+    else
+      b->missing = 1;
+  }
 
   for(i = 0; (l = (rasqal_literal*)raptor_sequence_get_at(literals, i)); i++) {
     rasqal_literal* result = NULL;
@@ -399,26 +408,21 @@ rasqal_builtin_agg_expression_execute_result(void* user_data)
     rasqal_literal* count_l = NULL;
     rasqal_literal* result = NULL;
 
-    if(b->count)
-      count_l = rasqal_new_integer_literal(b->world, RASQAL_LITERAL_INTEGER,
-                                           b->count);
+    /* The average of no values is 0 */
+    if(!b->count)
+      return rasqal_new_integer_literal(b->world, RASQAL_LITERAL_INTEGER, 0);
 
+    /* The total of values with an error among them is an error */
+    if(b->missing)
+      return NULL;
+
+    count_l = rasqal_new_integer_literal(b->world, RASQAL_LITERAL_INTEGER,
+                                         b->count);
     if(b->l && count_l)
       result = rasqal_literal_divide(b->l, count_l, &b->error);
-    else
-      /* No total to divide */
-      b->error = 1;
     if(count_l)
       rasqal_free_literal(count_l);
 
-    if(b->error) {
-      /* result will be NULL and error will be non-0 on division by 0
-       * in which case the result is literal(integer 0)
-       */
-      result = rasqal_new_integer_literal(b->world, RASQAL_LITERAL_INTEGER,
-                                          0);
-    }
-    
     return result;
   }
     
