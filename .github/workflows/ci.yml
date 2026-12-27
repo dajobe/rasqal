@@ -245,11 +245,13 @@ jobs:
             ./autogen.sh --disable-gtk-doc --enable-release --enable-fuzzing
 
       - name: Build fuzz harnesses
+        id: fuzz_build
         run: |
           make -j"$(nproc)"
           make -C tests/fuzz
 
       - name: Run SPARQL fuzz smoke test
+        if: ${{ !cancelled() && steps.fuzz_build.outcome == 'success' }}
         run: |
           mkdir -p tests/fuzz/artifacts/sparql tests/fuzz/corpus/sparql
           tests/fuzz/stage-seeds.sh tests tests/fuzz/seeds/sparql '*.rq' '*.ru'
@@ -263,6 +265,7 @@ jobs:
             tests/fuzz/seeds/sparql
 
       - name: Run SPARQL 1.0 fuzz smoke test
+        if: ${{ !cancelled() && steps.fuzz_build.outcome == 'success' }}
         run: |
           mkdir -p tests/fuzz/artifacts/sparql10 tests/fuzz/corpus/sparql10
           tests/fuzz/stage-seeds.sh tests tests/fuzz/seeds/sparql10 '*.rq' '*.ru'
@@ -276,6 +279,7 @@ jobs:
             tests/fuzz/seeds/sparql10
 
       - name: Run SPARQL XML results fuzz smoke test
+        if: ${{ !cancelled() && steps.fuzz_build.outcome == 'success' }}
         run: |
           mkdir -p tests/fuzz/artifacts/results_xml tests/fuzz/corpus/results_xml
           tests/fuzz/stage-seeds.sh tests tests/fuzz/seeds/results_xml '*.srx'
@@ -289,6 +293,7 @@ jobs:
             tests/fuzz/seeds/results_xml
 
       - name: Run SRJ results fuzz smoke test
+        if: ${{ !cancelled() && steps.fuzz_build.outcome == 'success' }}
         run: |
           mkdir -p tests/fuzz/artifacts/results_srj tests/fuzz/corpus/results_srj
           tests/fuzz/stage-seeds.sh tests tests/fuzz/seeds/results_srj '*.srj'
@@ -302,6 +307,7 @@ jobs:
             tests/fuzz/seeds/results_srj
 
       - name: Run CSV results fuzz smoke test
+        if: ${{ !cancelled() && steps.fuzz_build.outcome == 'success' }}
         run: |
           mkdir -p tests/fuzz/artifacts/results_csv tests/fuzz/corpus/results_csv
           tests/fuzz/stage-seeds.sh tests tests/fuzz/seeds/results_csv '*.csv'
@@ -315,6 +321,7 @@ jobs:
             tests/fuzz/seeds/results_csv
 
       - name: Run TSV results fuzz smoke test
+        if: ${{ !cancelled() && steps.fuzz_build.outcome == 'success' }}
         run: |
           mkdir -p tests/fuzz/artifacts/results_tsv tests/fuzz/corpus/results_tsv
           tests/fuzz/stage-seeds.sh tests tests/fuzz/seeds/results_tsv '*.tsv'
@@ -328,6 +335,7 @@ jobs:
             tests/fuzz/seeds/results_tsv
 
       - name: Run RDF/XML results fuzz smoke test
+        if: ${{ !cancelled() && steps.fuzz_build.outcome == 'success' }}
         run: |
           mkdir -p tests/fuzz/artifacts/results_rdfxml tests/fuzz/corpus/results_rdfxml
           tests/fuzz/stage-seeds.sh tests tests/fuzz/seeds/results_rdfxml '*.rdf'
@@ -341,6 +349,7 @@ jobs:
             tests/fuzz/seeds/results_rdfxml
 
       - name: Run Turtle results fuzz smoke test
+        if: ${{ !cancelled() && steps.fuzz_build.outcome == 'success' }}
         run: |
           mkdir -p tests/fuzz/artifacts/results_turtle tests/fuzz/corpus/results_turtle
           tests/fuzz/stage-seeds.sh tests tests/fuzz/seeds/results_turtle '*.ttl'
