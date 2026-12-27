@@ -76,7 +76,6 @@ IF(Raptor2_FOUND AND RAPTOR2_USE_STATIC_LIBS)
 
   GET_FILENAME_COMPONENT(_raptor2_library_dir "${RAPTOR2_LIBRARY}" DIRECTORY)
   GET_FILENAME_COMPONENT(_raptor2_library_dir "${_raptor2_library_dir}" REALPATH)
-  SET(_raptor2_pkg_config ${PKG_CONFIG_EXECUTABLE} ${PKG_CONFIG_ARGN})
   SET(_raptor2_saved_pkg_config_path "$ENV{PKG_CONFIG_PATH}")
   IF(EXISTS "${_raptor2_library_dir}/pkgconfig/raptor2.pc")
     IF(CMAKE_HOST_WIN32)
@@ -91,39 +90,47 @@ IF(Raptor2_FOUND AND RAPTOR2_USE_STATIC_LIBS)
     ENDIF()
   ENDIF()
 
-  EXECUTE_PROCESS(COMMAND ${_raptor2_pkg_config} --variable=libdir raptor2
-    OUTPUT_VARIABLE _raptor2_pc_libdir OUTPUT_STRIP_TRAILING_WHITESPACE
-    ERROR_QUIET)
-  STRING(REPLACE "\\ " " " _raptor2_pc_libdir "${_raptor2_pc_libdir}")
-  GET_FILENAME_COMPONENT(_raptor2_pc_libdir "${_raptor2_pc_libdir}" REALPATH)
-
-  # pkgconf escapes a relocated prefix when expanding -L and -I flags.
-  # This handles older raptor2.pc files that leave those flags unquoted.
-  IF(_raptor2_pc_libdir MATCHES " " AND _raptor2_pc_libdir STREQUAL _raptor2_library_dir)
-    EXECUTE_PROCESS(COMMAND ${_raptor2_pkg_config} --define-prefix --variable=libdir raptor2
-      OUTPUT_VARIABLE _raptor2_relocated_libdir OUTPUT_STRIP_TRAILING_WHITESPACE
-      ERROR_QUIET)
-    STRING(REPLACE "\\ " " " _raptor2_relocated_libdir "${_raptor2_relocated_libdir}")
-    GET_FILENAME_COMPONENT(_raptor2_relocated_libdir "${_raptor2_relocated_libdir}" REALPATH)
-    IF(_raptor2_relocated_libdir STREQUAL _raptor2_library_dir)
-      LIST(APPEND _raptor2_pkg_config --define-prefix)
-    ENDIF()
-  ENDIF()
-
-  # Read by module name after selecting the search path. Some pkgconf
-  # versions split an absolute .pc module name at spaces.
-  EXECUTE_PROCESS(COMMAND ${_raptor2_pkg_config} --static --libs raptor2
-    RESULT_VARIABLE _raptor2_pc_status
-    OUTPUT_VARIABLE _raptor2_static_flags OUTPUT_STRIP_TRAILING_WHITESPACE
-    ERROR_QUIET)
+  # FindPkgConfig adds CMake search prefixes for private dependencies.
+  # Query by module name to support paths with spaces in pkgconf.
+  UNSET(PC_STATIC_RAPTOR2_FOUND CACHE)
+  PKG_CHECK_MODULES(PC_STATIC_RAPTOR2 QUIET raptor2)
+  PKG_GET_VARIABLE(_raptor2_pc_libdir raptor2 libdir)
   SET(ENV{PKG_CONFIG_PATH} "${_raptor2_saved_pkg_config_path}")
-  SEPARATE_ARGUMENTS(_raptor2_static_flags UNIX_COMMAND "${_raptor2_static_flags}")
-  IF(NOT _raptor2_pc_status EQUAL 0
-     OR NOT _raptor2_library_dir STREQUAL _raptor2_pc_libdir
+
+  # FindPkgConfig may return an unquoted path with spaces as a list.
+  SEPARATE_ARGUMENTS(_raptor2_library_dir_parts UNIX_COMMAND "${_raptor2_library_dir}")
+  IF(_raptor2_pc_libdir STREQUAL _raptor2_library_dir_parts)
+    SET(_raptor2_pc_libdir "${_raptor2_library_dir}")
+  ELSE()
+    STRING(REPLACE ";" " " _raptor2_pc_libdir "${_raptor2_pc_libdir}")
+  ENDIF()
+  GET_FILENAME_COMPONENT(_raptor2_pc_library_dir "${_raptor2_pc_libdir}" REALPATH)
+  SET(_raptor2_static_flags ${PC_STATIC_RAPTOR2_STATIC_LDFLAGS})
+  IF(NOT PC_STATIC_RAPTOR2_FOUND
+     OR NOT _raptor2_library_dir STREQUAL _raptor2_pc_library_dir
      OR NOT "-lraptor2" IN_LIST _raptor2_static_flags)
     MESSAGE(FATAL_ERROR
       "Could not find matching pkg-config metadata and private dependencies for ${RAPTOR2_LIBRARY}. "
       "Set PKG_CONFIG_PATH to the directory containing its raptor2.pc file.")
+  ENDIF()
+
+  # Older raptor2.pc files leave their own -L flag unquoted. Rejoin only
+  # that flag, leaving paths from private dependencies as pkg-config found them.
+  SEPARATE_ARGUMENTS(_raptor2_split_search_flag UNIX_COMMAND "-L${_raptor2_pc_libdir}")
+  LIST(LENGTH _raptor2_split_search_flag _raptor2_search_parts)
+  IF(_raptor2_search_parts GREATER 1)
+    LIST(GET _raptor2_split_search_flag 0 _raptor2_search_start)
+    LIST(FIND _raptor2_static_flags "${_raptor2_search_start}" _raptor2_search_index)
+    IF(_raptor2_search_index GREATER_EQUAL 0)
+      LIST(SUBLIST _raptor2_static_flags ${_raptor2_search_index} ${_raptor2_search_parts}
+        _raptor2_search_candidate)
+      IF(_raptor2_search_candidate STREQUAL _raptor2_split_search_flag)
+        FOREACH(_raptor2_part IN LISTS _raptor2_split_search_flag)
+          LIST(REMOVE_AT _raptor2_static_flags ${_raptor2_search_index})
+        ENDFOREACH()
+        LIST(INSERT _raptor2_static_flags ${_raptor2_search_index} "-L${_raptor2_library_dir}")
+      ENDIF()
+    ENDIF()
   ENDIF()
 
   SET(RAPTOR2_DEFINITIONS RAPTOR_STATIC)
