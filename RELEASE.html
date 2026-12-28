@@ -77,6 +77,7 @@
 <li><a href="https://github.com/dajobe/rasqal/issues/141">141</a>: Variable use warnings ignore variable scope: false and missing warnings</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/142">142</a>: HTML results make a link from any IRI, including javascript:</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/145">145</a>: Triples around a nested group take in the triples of a later OPTIONAL, MINUS, UNION or EXISTS, giving wrong rows</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/146">146</a>: Joins between groups re-read the right side for every left row, so they are slow on larger data</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/147">147</a>: Example rasqal-mcp-server uses an old MCP revision and sends invalid error replies</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/149">149</a>: STRSTARTS, STRENDS and CONTAINS free their first argument twice when the second fails</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/150">150</a>: A decimal used as a condition is a type error instead of true or false</li>
@@ -119,6 +120,7 @@
 <li><a href="https://github.com/dajobe/rasqal/issues/188">188</a>: REPLACE, STRLANG and STRDT accept numeric arguments in place of strings or an IRI</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/189">189</a>: Repacking the Rasqal source tarball loses SPARQL 1.1 tests because nested manifests are missing</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/190">190</a>: Unknown SPARQL string escapes are accepted and lose their backslash</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/191">191</a>: Nested GRAPH patterns sharing ?g write past the end of a result row</li>
 </ul>
 
 <h3>Changes that may affect existing queries and programs</h3>
@@ -337,6 +339,12 @@ of the rows when some are errors.  Fixes <a href="https://github.com/dajobe/rasq
 named graphs when it contains a subquery with <code>ORDER BY</code> or
 <code>GROUP BY</code>.  Fixes <a href="https://github.com/dajobe/rasqal/issues/70">Issue #70</a></p>
 
+<p>Fixed <code>BIND</code> adding a second column for a variable that
+already had an unbound column.  This could make <code>GRAPH</code>
+write past the end of a result row, for example with a
+<code>SELECT DISTINCT *</code> subquery and a <code>BIND</code> on the
+graph variable.  Fixes <a href="https://github.com/dajobe/rasqal/issues/191">Issue #191</a></p>
+
 <p>Fixed three or more triple patterns joined with an
 <code>OPTIONAL</code>, <code>UNION</code>, group or subquery.  These could
 lose solutions, or return ones that do not match the data.</p>
@@ -452,6 +460,13 @@ gives the same results each time.  Fixes <a href="https://github.com/dajobe/rasq
 all the data for every binding.  The query in <a href="https://github.com/dajobe/rasqal/issues/24">Issue #24</a> took about 17 seconds
 and now takes 0.1 seconds.  A few queries that stop early or make little
 use of the index were measured as up to about 5% slower.</p>
+
+<p>Joins between groups can now index the results of the right group
+after four scans, when evaluating it again would give the same bindings.
+This also speeds up <code>OPTIONAL</code>.  On a chain of 6,000 links,
+the first query in <a href="https://github.com/dajobe/rasqal/issues/146">Issue #146</a>
+took 3.1 seconds before this change and 0.03 seconds afterwards.
+Short joins can still return rows without building the index.</p>
 
 <p><code>SELECT DISTINCT</code> with a <code>LIMIT</code> and no
 <code>ORDER BY</code> stops when it has enough rows.  Fixes <a href="https://github.com/dajobe/rasqal/issues/25">Issue #25</a></p>

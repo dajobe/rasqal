@@ -1,5 +1,24 @@
 2026-12-27  Dave Beckett <dave@dajobe.org>
 
+	* src/rasqal_rowsource_join.c, src/rasqal_row_compatible.c,
+	src/rasqal_rowsource_minus.c, src/rasqal_rowsource_filter.c,
+	src/rasqal_rowsource_project.c, src/rasqal_rowsource_triples.c,
+	src/rasqal_rowsource_union.c, src/rasqal_rowsource_values.c,
+	src/rasqal_algebra.c, src/rasqal_expr.c, src/rasqal_internal.h,
+	src/rasqal_literal.c, src/rasqal_raptor.c, tests/sparql/bugs/:
+	Compared only shared variables in joins and MINUS.  Indexed
+	repeatable right inputs after four scans and discarded the index
+	on reset.  Added tests for the results and scan counts.  Fixes #146
+
+	* src/rasqal_rowsource_extend.c, tests/sparql/bugs/: Fixed BIND
+	adding a second column for an existing unbound variable, which
+	could make GRAPH write past the end of a result row.  Fixes #191
+
+	* README.html, README.md, INSTALL.html, Makefile.am,
+	scripts/Makefile.am, scripts/fix-readme-html.py,
+	.github/workflows/release-ci.yml: Updated the README and generated
+	a Markdown copy for GitHub from the HTML in maintainer mode.
+
 	* src/sparql_lexer.l, tests/sparql/bugs/190.c,
 	tests/sparql/bugs/Makefile.am, tests/sparql/bugs/rasqal_regression_test.c,
 	tests/sparql/bugs/rasqal_regression_test.h: Rejected unknown escapes

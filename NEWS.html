@@ -17,7 +17,8 @@ Added <code>EXISTS</code>, <code>NOT EXISTS</code> and execution of <code>MINUS<
 Added SPARQL Update <code>DELETE</code> with <code>INSERT</code> and <code>USING</code><br />
 Fixed wrong answers from <code>GROUP BY</code>, <code>HAVING</code>, aggregates, <code>VALUES</code>, subqueries, <code>OPTIONAL</code> and <code>GRAPH</code><br />
 Fixed <code>ORDER BY</code> with mixed types, string functions, casts, date comparisons and conditions<br />
-Made joins much faster by indexing triples, and large queries faster to parse<br />
+Made joins faster by indexing triples and reusing results between groups, including in <code>OPTIONAL</code><br />
+Made large queries faster to parse<br />
 <code>SERVICE</code> can use a variable endpoint, sends valid queries and obeys <code>noNet</code><br />
 Invalid UTF-8, unknown string escapes, malformed Unicode escapes, disallowed IRI characters and incomplete queries are now errors<br />
 Added reading and writing of the SPARQL Results JSON (SRJ) format<br />
@@ -25,7 +26,7 @@ Added an API and the <code>rasqal-compare</code> utility to compare query result
 Removed the experimental LAQRS query language and the mKR results format<br />
 Added CMake builds of the library, utilities and tests<br />
 Now requires Raptor 2.0.15 or newer, recommends 2.0.17, and supports PCRE2<br />
-Fixed crashes and memory errors in the SPARQL parser and results readers<br />
+Fixed crashes and memory errors in the SPARQL parser, <code>GRAPH</code> queries and results readers<br />
 Made many other fixes and improvements, including fixing over 100 reported issues.
 </p>
 
