@@ -40,7 +40,7 @@ the latest beta or unstable code.  For a stable version, use a release
 as described above.</p>
 
 <pre>
-  git clone git://github.com/dajobe/rasqal.git
+  git clone --recurse-submodules https://github.com/dajobe/rasqal.git
   cd rasqal
 </pre>
 
@@ -63,6 +63,12 @@ The <code>configure</code> script checks that the minimum versions
 are present.  There are optional dependencies that will be used if
 present such as MPFR or GMP for decimal arithmetic and PCRE for
 regex support.</p>
+
+<p>For README changes, edit <code>README.html</code> and run
+<code>make README.md</code> in maintainer mode (enabled by
+<code>./autogen.sh</code>).  Commit both files so GitHub shows the
+updated text.  Generating the Markdown copy requires Python 3 and
+Pandoc.  Release archives include the generated file.</p>
 
 
 

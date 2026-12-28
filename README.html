@@ -2,6 +2,7 @@
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
 <html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
 <head>
+  <!-- Edit this file, then run make README.md in maintainer mode. -->
   <title>Rasqal RDF Query Library</title>
   <link rel="meta" type="application/rdf+xml" title="DOAP" href="rasqal.rdf" />
 </head>
@@ -9,73 +10,140 @@
 
 <h1 style="text-align:center">Rasqal RDF Query Library</h1>
 <h2 style="text-align:center"><a href="https://www.dajobe.org/">Dave Beckett</a></h2>
-  
 
 <h2>Overview</h2>
 
-<p><a href="http://librdf.org/rasqal/">Rasqal</a> is a free software
-/ Open Source C library that handles Resource Description Framework
-(RDF) query language syntaxes, query construction and execution of
-queries returning results as bindings, boolean, RDF graphs/triples or
-syntaxes.  The supported query languages are SPARQL Query 1.0, SPARQL
-Query 1.1 and SPARQL Update 1.1 (no executing)
-Rasqal can write binding query results in
-the SPARQL XML, SPARQL JSON, CSV, TSV, HTML, ASCII tables, RDF/XML
-and Turtle / N3 and read them in SPARQL XML, SPARQL JSON, CSV, TSV,
-RDF/XML and Turtle / N3.
-</p>
+<p><a href="https://librdf.org/rasqal/">Rasqal</a> is a C library for
+querying Resource Description Framework (RDF) data with SPARQL.
+Use it to run a query against RDF files, send a query to a SPARQL
+endpoint or add a query engine to an application.</p>
 
-<p>Rasqal was designed to work closely with the
-<a href="http://librdf.org/">Redland RDF library</a>
-and the <a href="http://librdf.org/raptor/">Raptor</a>
-RDF Syntax Library but is entirely separate from both.
-</p>
+<p>Rasqal uses <a href="https://librdf.org/raptor/">Raptor</a> to parse
+RDF and indexes the triples in memory as it reads them.  Applications
+can also supply triples from their own storage through the
+<a href="docs/api/index.html">C API</a>.  The
+<a href="https://librdf.org/">Redland RDF library</a> uses this
+interface to run queries against a Redland model.</p>
 
-<p>This is a beta quality library - the code is mature, the API is
-mostly stable but changing slowly. Rasqal supports all of SPARQL 1.0
-query and most of SPARQL 1.1 query. It is a portable library and has
-been tested on multiple POSIX systems and architectures.  Rasqal has
-no known memory leaks.
-</p>
+<h2>Run a query</h2>
 
-<p>A summary of the changes can be found in the
-<a href="NEWS.html">NEWS</a> file and detailed API changes in the
-<a href="RELEASE.html">release notes</a>.</p>
+<p>The <a href="roqet.html">roqet</a> command runs SPARQL queries.
+This example creates a small Turtle file and lists the names in
+alphabetical order.</p>
 
-<p>Rasqal provides:</p>
+<pre class="sh">
+printf '%s\n' '&lt;urn:a&gt; &lt;urn:name&gt; "Zoe" .' \
+             '&lt;urn:b&gt; &lt;urn:name&gt; "Ada" .' &gt; names.ttl
+roqet -q -F turtle -D names.ttl -r csv \
+  -e 'SELECT ?name WHERE { [] &lt;urn:name&gt; ?name } ORDER BY ?name' &gt; actual.csv
+cat actual.csv
+</pre>
+
+<p>The first line of the CSV output gives the variable name.</p>
+
+<pre class="text">
+name
+Ada
+Zoe
+</pre>
+
+<p>Use <code>-D</code> for a default graph, <code>-G</code> for a named
+graph and <code>-r</code> to choose the result format.  Run
+<code>roqet -h</code> to see the formats available in your build.</p>
+
+<p>Use <a href="utils/rasqal-compare.html">rasqal-compare</a> to check
+the output against the expected results.  The <code>-o</code> option
+checks the row order as well.  A match gives exit status 0.</p>
+
+<pre class="sh">
+printf '%s\n' name Ada Zoe &gt; expected.csv
+rasqal-compare -o -e expected.csv -a actual.csv
+</pre>
+
+<h2>SPARQL support</h2>
+
+<p>Rasqal supports
+<a href="https://www.w3.org/TR/rdf-sparql-query/">SPARQL 1.0</a> and most of
+<a href="https://www.w3.org/TR/sparql11-query/">SPARQL 1.1 Query</a>.
+The engine returns variable bindings for <code>SELECT</code>, a boolean
+for <code>ASK</code> and an RDF graph for <code>CONSTRUCT</code>.</p>
+
 <ul>
-<li>An RDF <a href="docs/api/query.html">query</a> construction and access API.</li>
-<li>Query language support for <a href="http://www.w3.org/TR/2008/REC-rdf-sparql-query-20080115/">SPARQL 1.0 Query</a>.</li>
-<li>Query language support for most of <a href="http://www.w3.org/TR/2013/REC-sparql11-query-20130321/">SPARQL 1.1 Query</a>.</li>
-<li>A query execution engine executing sub-queries, aggregate expressions and grouping.</li>
-<li>The complete SPARQL 1.1 (draft) built-in function and operator library</li>
-<li>A query result binding API.</li>
-<li>Query result bindings formatting into SPARQL XML, SPARQL JSON, CSV, TSV, HTML, ASCII tables, RDF/XML, Turtle / N3 and from SPARQL XML, SPARQL JSON, RDF/XML and Turtle / N3.</li>
-<li>Triple store querying APIs to support running over external RDF graphs.</li>
-<li>No memory leaks.</li>
-<li><a href="roqet.html">roqet</a> standalone command line RDF query utility program</li>
-<li><a href="utils/rasqal-compare.html">rasqal-compare</a> standalone command line SPARQL query results comparison utility</li>
+<li>Use subqueries, <code>BIND</code> and <code>VALUES</code> to build
+and combine sets of bindings.</li>
+<li>Group results with <code>GROUP BY</code>, compute aggregates and
+filter groups with <code>HAVING</code>.</li>
+<li>Test for matches with <code>EXISTS</code> and <code>NOT EXISTS</code>
+or exclude solutions with <code>MINUS</code>.</li>
+<li>Use <code>SERVICE</code> to query a remote endpoint given by an IRI
+or a variable.  The <code>noNet</code> feature disables network access
+for <code>SERVICE</code>.</li>
 </ul>
 
-<p>Known bugs and issues are recorded in the
-<a href="https://github.com/dajobe/rasqal/issues">GitHub issues for Rasqal</a>.
-</p>
+<p>Rasqal parses <code>DESCRIBE</code> but does not generate descriptions.
+Property paths and inference are unsupported.</p>
 
-<p>Rasqal does not provide an RDF API or triple store, but relies on
-external libraries implementing the triple store API providing
-matched RDF data originally from a specified content URI.  Rasqal
-ships with a triple store implementation using the output of an RDF
-parser from <a href="http://librdf.org/raptor/">Raptor</a>.
-This can be called using the standalone
-command line <a href="roqet.html">roqet</a>
-query utility giving a query language
-identifier (default sparql), the query string and optionally
-the data to use unless it is declared in the query string.
-Additionally, the <a href="utils/rasqal-compare.html">rasqal-compare</a>
-utility can be used to compare SPARQL query results for equality testing.
-</p>
+<p>To parse <a href="https://www.w3.org/TR/sparql11-update/">SPARQL 1.1
+Update</a>, select the <code>sparql11-update</code> language.  Use
+<code>rasqal_query_get_update_operation()</code> to inspect each operation.
+The application is responsible for applying the changes to its graph store.</p>
 
-<h3>Running many queries on one Turtle file</h3>
+<p>Extensions include <code>EXPLAIN</code> syntax and the functions
+<code>CURRENT_DATETIME()</code>, <code>FROM_UNIXTIME()</code> and
+<code>TO_UNIXTIME()</code>.</p>
+
+<h3>Query result formats</h3>
+
+<p>Rasqal reads and writes variable bindings in SPARQL Results XML,
+CSV, TSV, RDF/XML and Turtle.  With YAJL it also reads and writes
+SPARQL Results JSON (<code>srj</code>).  The <code>json</code> writer
+works without YAJL.  Other output formats include HTML and plain text
+tables.</p>
+
+<h2>Building Rasqal</h2>
+
+<p>Rasqal requires Raptor 2.0.15 or newer.  Raptor 2.0.17 or newer
+is recommended.  See the <a href="INSTALL.html">installation guide</a>
+for dependencies and build options.</p>
+
+<p>To build from a <a href="https://download.librdf.org/source/">release
+archive</a>, unpack it and run the following commands in the source
+directory.  The archive includes the generated parser and lexer.
+The test suite uses Python 3.</p>
+
+<pre class="sh">
+./configure
+make
+make check
+</pre>
+
+<p>To build from <a href="https://github.com/dajobe/rasqal">Git</a>
+with Autotools,
+install Autoconf, Automake, Libtool, gtk-doc, Python 3, GNU Bison 3.4 or
+newer and Flex 2.6.4 or 2.7.3 or newer.  The bootstrap script runs
+<code>configure</code> for you.</p>
+
+<pre class="sh">
+git clone --recurse-submodules https://github.com/dajobe/rasqal.git
+cd rasqal
+./autogen.sh
+make
+make check
+</pre>
+
+<p>For a <a href="INSTALL.html#sec-cmake">CMake build</a>, start from
+a clean source directory.  CMake 3.17 or newer can build a release
+archive or a Git checkout with its submodules.  The Git build needs
+the same Python, Bison and Flex versions as above.  On Windows, use
+the generator for your version of Visual Studio.</p>
+
+<pre class="sh">
+cmake -S . -B build-cmake -DCMAKE_BUILD_TYPE=Release
+cmake --build build-cmake --config Release
+(cd build-cmake &amp;&amp; ctest -C Release --output-on-failure)
+</pre>
+
+<h2>Running many queries on one Turtle file</h2>
 
 <p>Rasqal's default Raptor triples source reads and parses a file-backed
 data graph for each query execution. Copying a graph with
@@ -85,7 +153,9 @@ Create a fresh query for each different SPARQL string.
 </p>
 
 <p>To parse once, use Rasqal through Redland's query API.
-The <a href="docs/query-model.c">query-model example</a> loads Turtle
+The
+<a href="https://github.com/dajobe/rasqal/blob/master/docs/query-model.c">query-model example</a>
+loads Turtle
 into an indexed in-memory model with <code>librdf_model_load()</code>.
 It runs each SELECT against that model, consumes the bindings and frees
 the results and query before starting the next query. The model and
@@ -97,7 +167,7 @@ indexes. To see changes to the file, load a fresh model.
 run these commands from the Rasqal source directory. Redland is optional
 and the example is built separately.</p>
 
-<pre>
+<pre class="sh">
 cc -O2 docs/query-model.c -o query-model $(pkg-config --cflags --libs redland)
 printf '%s\n' '&lt;urn:s&gt; &lt;urn:p&gt; &lt;urn:o&gt; .' &gt; sample.ttl
 ./query-model sample.ttl 'SELECT ?o WHERE { &lt;urn:s&gt; &lt;urn:p&gt; ?o }' \
@@ -114,7 +184,7 @@ all 350 answers in each mode and reports median wall time in seconds,
 including startup, loading, query execution and output.
 </p>
 
-<pre>
+<pre class="python">
 import statistics, subprocess, time
 from pathlib import Path
 
@@ -126,133 +196,36 @@ for options in (["--reload"], []):
     times = []
     for _ in range(5):
         start = time.perf_counter()
-        output = subprocess.check_output(["./query-model", *options, "batch.ttl", *queries])
+        command = ["./query-model", *options, "batch.ttl", *queries]
+        output = subprocess.check_output(command)
         times.append(time.perf_counter() - start)
         assert output == expected
     print("reload" if options else "reuse", statistics.median(times))
 </pre>
 
-<h2>Supported Query Languages</h2>
+<h2>Documentation and support</h2>
 
-<h3>SPARQL Query Language for RDF</h3>
-
-<p>Rasqal provides complete support for the W3C SPARQL Query Language 1.0
-developed by the W3C
-<a href="http://www.w3.org/2001/sw/DataAccess/">RDF Data Access Working Group</a>,
-as defined in
-<a href="http://www.w3.org/TR/2008/REC-rdf-sparql-query-20080115/">SPARQL Query Language for RDF (1.0)</a>, W3C Recommendation 15 January 2008.
-</p>
-
-<p>Rasqal implements most of the
-<a href="http://www.w3.org/TR/2013/REC-sparql11-query-20130321/">SPARQL 1.1 Query Language</a>
-and
-<a href="http://www.w3.org/TR/2013/REC-sparql11-update-20130321/">SPARQL 1.1 Update</a>
-W3C Recommendations 21 March 2013 including aggregates,
-subqueries, expression in SELECT, assignment, short form for
-<code>CONSTRUCT</code> and all the new set of builtin functions and
-operators.</p>
-
-<p>Implemented parts of SPARQL 1.1:</p>
 <ul>
-  <li>JSON result format reading</li>
+<li><a href="docs/api/index.html">Rasqal API reference</a></li>
+<li><a href="NEWS.html">News</a></li>
+<li><a href="RELEASE.html">Release notes and API changes</a></li>
+<li><a href="https://github.com/dajobe/rasqal/issues">Bug reports and feature requests</a></li>
+<li><a href="https://librdf.org/lists/">Redland mailing lists</a></li>
 </ul>
-
-<p>Unimplemented parts of SPARQL 1.1:</p>
-<ul>
-  <li><code>BIND</code> scope</li>
-  <li><code>VALUES</code>: part of federated query</li>
-  <li>Decimal and double canonical format details</li>
-  <li><code>EXISTS</code> / <code>NOT EXISTS</code></li>
-  <li><code>MINUS</code></li>
-  <li><em>Property Paths</em>: These are likely never be supported
-  since it is a lot of work (estimate: 3 months full time) and might
-  need multiple new APIs to talk to the storage layer.</li>
-  <li><code>SERVICE</code>: Part of federated query</li>
-</ul>
-
-<p>Out of scope parts of SPARQL 1.1:</p>
-<ul>
-  <li>Entailment and inference: Rasqal is not an inference engine</li>
-  <li><em>SPARQL Federated Query</em></li>
-  <li><em>SPARQL Update</em> (also called SPARQL Protocol): The Update
-  syntax is parsed with parser name 'sparql-update' but nothing is
-  executed inside Rasqal. Supporting SPARQL Update requires a protocol
-  server that responds to requests to perform operations on a graph
-  store. Rasqal is a query library and does not have an event loop or
-  triple store.
-  <a href="http://www.aelius.com/njh/redstore/">Redstore</a> is a system
-  supporting SPARQL Update and Service Description built with Rasqal by
-  using Redland librdf for graph storage and query.</li>
-</ul>
-
-<p>The details on the Rasqal support for SPARQL 1.1 can be found at the
-<a href="https://github.com/dajobe/redland-testing/blob/master/annotations/sparql11.md">rasqal testing SPARQL 1.1 page</a>
-which shows the SPARQL 1.1 tests that fail and any diagnosis.
-</p>
-
-
-
-<h3>Extensions</h3>
-
-<p>
-Rasqal provides parsing and API support for the <code>EXPLAIN</code>
-keyword, plus executing a few experimental extension functions:
-<code>NOW()</code> / <code>CURRENT_DATETIME()</code>,
-<code>FROM_UNIXTIME()</code> and <code>TO_UNIXTIME()</code>.
-</p>
-
-
-<h2>Installation and Documentation</h2>
-
-<p>The public API is described in the
-<a href="docs/api/index.html">API reference</a>.
-It is demonstrated in the
-<a href="roqet.html">roqet</a>
-utility program which shows how to call the query engine and
-operate over the query results, and the
-<a href="utils/rasqal-compare.html">rasqal-compare</a>
-utility which demonstrates query result comparison.  When Rasqal is used inside
-<a href="http://librdf.org/">Redland</a>,
-the Redland documentation explains
-how to call the query engine and contains several example programs.
-</p>
-
-<p>To build and install Rasqal from sources see the
-<a href="INSTALL.html">Installation document</a>.
-</p>
-
-
-<h2>Sources</h2>
-
-<p>The packaged sources are available from
-<a href="http://download.librdf.org/source/">http://download.librdf.org/source/</a>.
-The development GIT sources can also be
-<a href="http://github.com/dajobe/rasqal">browsed on GitHub</a>
-or checked out at git://github.com/dajobe/rasqal.git
-</p>
-
-<p>Rasqal requires <a href="http://librdf.org/raptor/">Raptor</a> 2.0.15
-or newer to build and run, which can be downloaded from the same area
-as the Rasqal source and binaries.</p>
-
 
 <h2>License</h2>
 
-<p>This library is free software / open source software released
-under the LGPL (GPL) or Apache 2.0 licenses.  See
-<a href="LICENSE.html">LICENSE.html</a> for full details.</p>
-
-
-<h2>Mailing Lists</h2>
-
-<p>The
-<a href="http://librdf.org/lists/">Redland mailing lists</a>
-discusses the development and use of Rasqal and Redland as well as
-future plans and announcement of releases.</p>
+<p>Rasqal is free software.  You may choose any one of the following
+<a href="LICENSE.html">licenses</a>.</p>
+<ul>
+<li>GNU Lesser General Public License 2.1 or later</li>
+<li>GNU General Public License 2.0 or later</li>
+<li>Apache License 2.0 or later</li>
+</ul>
 
 <hr />
 
-<p>Copyright (C) 2003-2024 <a href="https://www.dajobe.org/">Dave Beckett</a><br />Copyright (C) 2003-2005 <a href="https://www.bristol.ac.uk/">University of Bristol</a></p>
+<p>Copyright (C) 2003-2026 <a href="https://www.dajobe.org/">Dave Beckett</a><br />Copyright (C) 2003-2005 <a href="https://www.bristol.ac.uk/">University of Bristol</a></p>
 
 </body>
 </html>

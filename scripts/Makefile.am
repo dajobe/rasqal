@@ -22,4 +22,5 @@
 EXTRA_DIST= \
 fix-groff-xhtml.py \
 fix-gtkdoc-header.py \
+fix-readme-html.py \
 process-changes.py

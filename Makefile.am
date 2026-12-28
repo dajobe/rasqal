@@ -46,7 +46,7 @@ cmake/FindYAJL.cmake \
 cmake/RasqalDependencies.cmake \
 libfsp/scripts/postprocess-flex.py \
 libfsp/scripts/postprocess-bison.py \
-README                LICENSE.txt \
+README README.md      LICENSE.txt \
 README.html NEWS.html LICENSE.html INSTALL.html \
 RELEASE.html \
 LICENSE-2.0.txt NOTICE \
@@ -97,8 +97,9 @@ distcheck-hook:
 
 if MAINTAINER_MODE
 
-# Create some text files from HTML sources
+# Create text and Markdown files from HTML sources
 LYNX=lynx
+PANDOC=pandoc
 HTML_TO_TEXT=TERM=vt100 $(LYNX) -dump -nolist
 
 SUFFIXES = .html .txt
@@ -108,6 +109,13 @@ SUFFIXES = .html .txt
 
 $(srcdir)/README: $(srcdir)/README.html
 	$(HTML_TO_TEXT) $< > $@
+
+# Edit README.html and commit the generated README.md for GitHub.
+$(srcdir)/README.md: $(srcdir)/README.html $(top_srcdir)/scripts/fix-readme-html.py
+	@set -e; trap 'rm -f "$@.html" "$@.tmp"' 0; \
+	$(PYTHON3) "$(top_srcdir)/scripts/fix-readme-html.py" "$<" > "$@.html"; \
+	$(PANDOC) --from=html --to=gfm --wrap=auto --columns=80 "$@.html" --output="$@.tmp"; \
+	mv "$@.tmp" "$@"
 
 $(srcdir)/NEWS: $(srcdir)/NEWS.html
 	$(HTML_TO_TEXT) $< > $@

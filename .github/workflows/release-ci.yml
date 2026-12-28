@@ -42,14 +42,14 @@ jobs:
         with:
           submodules: recursive
 
-      # groff generates the HTML manual pages in the tarball;
-      # lynx generates its text files.
+      # groff generates the HTML manual pages, lynx the text files
+      # and pandoc the GitHub README.
       - name: Install dependencies
         run: |
           sudo apt-get update
           # shellcheck disable=SC2086
           sudo apt-get install -y --no-install-recommends \
-            $PACKAGES groff lynx
+            $PACKAGES groff lynx pandoc
 
       - name: Cache Raptor tarball
         uses: actions/cache@v6
@@ -62,6 +62,11 @@ jobs:
 
       - name: Configure
         run: ./autogen.sh --enable-gtk-doc
+
+      - name: Check the generated GitHub README
+        run: |
+          make -W README.html README.md
+          git diff --exit-code -- README.md
 
       - name: Build
         run: make
