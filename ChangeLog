@@ -1,5 +1,13 @@
 2026-12-27  Dave Beckett <dave@dajobe.org>
 
+	* utils/rasqal-mcp-server.c, utils/test-mcp-server.py,
+	utils/README-mcp-server.md, utils/Makefile.am: Supported the
+	2026-07-28 revision of the Model Context Protocol in the example
+	rasqal-mcp-server, and 2025-11-25, 2025-06-18 and 2024-11-05 for
+	clients that use initialize.  Returned Rasqal and Raptor error
+	messages as tool results, described the tool arguments, and fixed
+	data graphs with http URIs.  Tested both ways of starting (#148)
+
 	* autogen.sh, tests/autogen-args.sh: Updated autogen.sh from
 	raptor.  It used the last program found in PATH instead of the
 	newest, and reported a missing program as too old.  Added tests

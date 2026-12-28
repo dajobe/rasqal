@@ -47,6 +47,56 @@ utility:
 * Simple, readable implementation over optimization
 * Well-commented code explaining MCP concepts
 
+## MCP Protocol Revisions
+
+The server supports two ways of starting, in the same process:
+
+* **2026-07-28**: There is no handshake. Each request has the keys
+  `io.modelcontextprotocol/protocolVersion` and
+  `io.modelcontextprotocol/clientCapabilities` in `_meta` in its `params`. The
+  methods are `server/discover`, `tools/list` and `tools/call`.
+* **2025-11-25, 2025-06-18 and 2024-11-05**: The client sends an `initialize`
+  request first. The methods are `initialize`, `ping`, `tools/list` and
+  `tools/call`.
+
+The reply to `initialize` has the newest of those three revisions that is not
+newer than the one requested, or 2025-11-25 if there is none. 2025-03-26 is not
+supported since it requires JSON-RPC batches, so a client that requests it gets
+2024-11-05.
+
+A request with a protocol version in `_meta` is always handled as 2026-07-28,
+even after `initialize`. A request with neither, such as `tools/list` on its
+own, gets an error.
+
+The server uses only stdin and stdout. It does not support HTTP, authorization,
+prompts, resources, asking the client for input or cancelling a query.
+
+### Errors
+
+Problems with a request are JSON-RPC errors:
+
+| Code     | Reason                                                              |
+|:---------|:--------------------------------------------------------------------|
+| `-32700` | The request is not JSON                                             |
+| `-32600` | The request has no method or has an invalid id                      |
+| `-32601` | Unknown method                                                      |
+| `-32602` | Missing or invalid `_meta` key, unknown tool or invalid `arguments` |
+| `-32603` | Internal error such as being out of memory                          |
+| `-32022` | Unsupported protocol version in `_meta`; `data` has those supported |
+
+Problems that the caller of a tool may be able to correct are tool results with
+`isError` set to true: invalid tool arguments, query syntax errors and data that
+cannot be read or parsed. The text has the messages from Rasqal and Raptor, up
+to 10 for a request, such as:
+
+```text
+Query parse error
+line 1: The namespace prefix in "foaf:name" was not declared.
+```
+
+Data with a syntax error gives an error and not the results from the data before
+it.
+
 ## MCP Server Capabilities
 
 ### Tools (AI-callable functions)
@@ -58,11 +108,11 @@ Execute a SPARQL query against loaded data graphs.
 Parameters:
 
 * `query` (string): SPARQL query text
-* `data_graphs` (array): RDF data sources
+* `data_graphs` (array, optional): RDF data sources
   * `uri` (string): Data source URI/path
   * `format` (string, optional): RDF format (turtle, rdfxml, etc.)
   * `type` (string): "background" or "named"
-  * `name` (string, optional): Named graph URI
+  * `name` (string): Named graph URI, required if `type` is "named"
 * `result_format` (string, optional): Output format (json, xml, csv, etc.)
 * `query_language` (string, optional): Query language (sparql, defaults to
   sparql)
@@ -71,7 +121,7 @@ Returns:
 
 * JSON SPARQL results format for SELECT/ASK queries
 * An error for CONSTRUCT/DESCRIBE queries, which are not supported
-* Error details for query failures
+* An error with the reason if the query fails
 
 #### `validate_sparql_query`
 
@@ -85,7 +135,8 @@ Parameters:
 Returns:
 
 * `valid` (boolean): Whether query is syntactically valid
-* `errors` (array): A general message, without the details of the error
+* `errors` (array): Objects with a `message`, if the query is not valid. This is
+  a result and not a tool error.
 * `query_type` (string): SELECT/ASK, or CONSTRUCT for both CONSTRUCT and
   DESCRIBE
 * `variables` (array): Query variables found (including SELECT * variables)
@@ -143,7 +194,7 @@ must be on a single line:
 ./utils/rasqal-mcp-server
 
 # Send a request (from another process)
-echo '{"jsonrpc":"2.0","method":"tools/list","id":1}' | ./utils/rasqal-mcp-server
+echo '{"jsonrpc":"2.0","method":"tools/list","id":1,"params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}' | ./utils/rasqal-mcp-server
 ```
 
 ### Command-Line Options
@@ -169,6 +220,10 @@ echo '{
   "method": "tools/call",
   "id": 1,
   "params": {
+    "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+    },
     "name": "execute_sparql_query",
     "arguments": {
       "query": "SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 5",
@@ -185,7 +240,7 @@ echo '{
 
 ```bash
 # List all supported formats with detailed descriptions
-echo '{"jsonrpc":"2.0","method":"tools/call","params":{"name":"list_formats","arguments":{}},"id":1}' | ./utils/rasqal-mcp-server
+echo '{"jsonrpc":"2.0","method":"tools/call","params":{"name":"list_formats","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}},"id":1}' | ./utils/rasqal-mcp-server
 ```
 
 ### Manual Testing
@@ -199,7 +254,24 @@ You can test the server manually by running it and typing JSON-RPC requests:
 Then type requests like:
 
 ```json
-{"jsonrpc":"2.0","method":"tools/list","id":1}
+{"jsonrpc":"2.0","method":"initialize","id":1,"params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","method":"tools/list","id":2}
+```
+
+### Automated Tests
+
+```bash
+make -C utils test-mcp-server
+```
+
+This tests both ways of starting. To also check the messages against the
+published JSON Schemas, install the Python `jsonschema` module and give the
+`schema` directory of a checkout of the
+[MCP specification](https://github.com/modelcontextprotocol/modelcontextprotocol):
+
+```bash
+make -C utils test-mcp-server MCP_SCHEMA_DIR=/path/to/modelcontextprotocol/schema
 ```
 
 ## Example Usage Scenarios
@@ -242,30 +314,30 @@ Then type requests like:
 5. **SPARQL Execution**: Basic query execution with result formatting
 6. **Query Validation**: Syntax checking, query type detection, and variable
    extraction
-7. **Error Handling**: Proper JSON-RPC error responses with correct ID handling
+7. **Error Handling**: JSON-RPC errors for invalid requests, and tool results
+   with the Rasqal error messages for failed tools
 8. **Memory Management**: Clean resource handling and cleanup
 9. **File Logging**: Comprehensive logging system with `--log-file` support
-10. **MCP Protocol**: The `initialize`, `ping`, `tools/list` and `tools/call`
-    methods of the 2024-11-05 revision
+10. **MCP Protocol**: The methods for tools in the 2026-07-28 revision and in
+    three older revisions that use `initialize`
 11. **Enhanced Tool Responses**: Rich output with both content and
     structuredContent
 
 ### 🎯 Current Capabilities
 
-* **Server Initialization**: Proper MCP protocol initialization with
-  capabilities and instructions
+* **Server Discovery**: Capabilities and instructions from `server/discover` or
+  `initialize`
 * **Tool Listing**: Complete tool catalog with input schemas (3 core tools)
 * **Enhanced Format Discovery**: Real-time format detection with human-readable
   descriptions
 * **SPARQL Execution**: Working query execution with multiple output formats
 * **Query Validation**: Syntax checking, query type detection, and variable
   extraction for SELECT * queries
-* **Error Reporting**: Comprehensive error handling and reporting with proper
-  request ID matching
+* **Error Reporting**: Error messages from Rasqal and Raptor with the line
+  number where it is known
 * **Command-Line Options**: Full CLI with help, version, and debugging support
 * **File Logging**: Persistent logging with structured output and timestamps
-* **MCP Revision**: Only 2024-11-05, which uses `initialize`. Clients that
-  support only the 2026-07-28 revision cannot use this server.
+* **MCP Revisions**: 2026-07-28, 2025-11-25, 2025-06-18 and 2024-11-05
 
 ## Benefits
 

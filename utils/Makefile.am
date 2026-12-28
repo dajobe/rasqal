@@ -159,9 +159,10 @@ endif
 check-local: roqet$(EXEEXT)
 	@$(PYTHON3) $(srcdir)/test-roqet-formats.py ./roqet$(EXEEXT)
 
-# Test the MCP server
+# Test the MCP server.  Set MCP_SCHEMA_DIR to the schema directory of the
+# MCP specification sources to also check messages against its JSON Schemas
 test-mcp-server: rasqal-mcp-server
 	@echo "Running MCP server smoke tests..."
-	@$(PYTHON3) $(srcdir)/test-mcp-server.py ./rasqal-mcp-server
+	@$(PYTHON3) $(srcdir)/test-mcp-server.py ./rasqal-mcp-server $(MCP_SCHEMA_DIR)
 
 all-programs: $(PROGRAMS) $(EXTRA_PROGRAMS)
