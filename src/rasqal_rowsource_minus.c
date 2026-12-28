@@ -197,54 +197,23 @@ rasqal_minus_compatible_check(rasqal_row_compatible* map,
                               rasqal_row* lhs_row, rasqal_row* rhs_row)
 {
   int i;
-  int count = map->variables_count;
-  int is_compatible = 1;
-  int variables_checked = 0;
+  int overlap = 0;
 
-  /* Incompatible if there are no shared variables */
-  if(map->variables_in_both_rows_count == 0)
+  /* Unlike JOIN, MINUS requires at least one shared bound variable. */
+  if(!lhs_row->values || !rhs_row->values)
     return 0;
-  
-  /* Check compatibility for shared variables using SPARQL 1.1 semantics */
-  for(i = 0; i < count && is_compatible; i++) {
-    rasqal_literal* lhs_value = NULL;
-    rasqal_literal* rhs_value = NULL;
-    
-    int offset1 = map->defined_in_map[i<<1];
-    int offset2 = map->defined_in_map[1 + (i<<1)];
-    
-    /* Skip variables not in both rowsources */
-    if(offset1 < 0 || offset2 < 0)
+
+  for(i = 0; i < map->count; i++) {
+    rasqal_literal* left = lhs_row->values[map->offsets[i][0]];
+    rasqal_literal* right = rhs_row->values[map->offsets[i][1]];
+
+    if(!left || !right)
       continue;
-      
-    if(offset1 >= 0 && lhs_row->values)
-      lhs_value = lhs_row->values[offset1];
-      
-    if(offset2 >= 0 && rhs_row->values)
-      rhs_value = rhs_row->values[offset2];
-    
-    /* SPARQL 1.1 semantics: only check variables that are bound in
-     * BOTH solutions.  If either is NULL (unbound), skip this
-     * variable for compatibility checking
-     */
-    if(!lhs_value || !rhs_value)
-      continue;
-      
-    variables_checked++;
-    
-    /* Shared bindings must denote the same RDF term. */
-    if(!rasqal_literal_same_term(lhs_value, rhs_value)) {
-      is_compatible = 0;
-      break;
-    }
+    if(!rasqal_literal_same_term(left, right))
+      return 0;
+    overlap = 1;
   }
-  
-  /* If no variables were actually checked (all were NULL), treat as
-   * incompatible */
-  if(!variables_checked)
-    is_compatible = 0;
-  
-  return is_compatible;
+  return overlap;
 }
 
 

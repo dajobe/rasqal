@@ -1188,12 +1188,9 @@ typedef struct {
 
 /**
  * rasqal_row_compatible:
- * @variables_table: variables table
- * @rowsource1: first rowsource
- * @rowsource2: second rowsource
- * @variables_count: number of variables in the map
- * @variables_in_both_rows_count: number of shared variables
- * @defined_in_map: of size @variables_count
+ * @first_rowsource: first rowsource, for diagnostics
+ * @count: number of shared variables
+ * @offsets: left and right column offsets of each shared variable
  *
  * Lookup data constructed for two rowsources to enable quick
  * checking if rows from the two rowsource are compatible with
@@ -1201,12 +1198,9 @@ typedef struct {
  *
  */
 typedef struct {
-  rasqal_variables_table* variables_table;
   rasqal_rowsource *first_rowsource;
-  rasqal_rowsource *second_rowsource;
-  int variables_count;
-  int variables_in_both_rows_count;
-  int* defined_in_map;
+  int count;
+  int (*offsets)[2];
 } rasqal_row_compatible;
 
 
