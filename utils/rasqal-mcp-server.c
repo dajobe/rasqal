@@ -35,6 +35,7 @@
 #include <string.h>
 #include <stdarg.h>
 #include <errno.h>
+#include <math.h>
 #include <unistd.h>
 #include <getopt.h>
 #include <time.h>
@@ -477,7 +478,7 @@ write_json_id(const char* id, raptor_iostream* iostr)
  * Get the JSON text of a request id.
  *
  * Return value: new string to free with raptor_free_memory() or NULL if the
- * id is not a string or number, or on failure
+ * id is not a string or integer, or on failure
  */
 static char*
 new_json_id(yajl_val id_val)
@@ -486,6 +487,11 @@ new_json_id(yajl_val id_val)
   raptor_iostream* iostr;
 
   if(!YAJL_IS_STRING(id_val) && !YAJL_IS_NUMBER(id_val))
+    return NULL;
+
+  /* 1.0 is an integer in JSON Schema but 1.5 is not */
+  if(YAJL_IS_DOUBLE(id_val) &&
+     floor(YAJL_GET_DOUBLE(id_val)) < YAJL_GET_DOUBLE(id_val))
     return NULL;
 
   iostr = raptor_new_iostream_to_string(raptor_world_ptr,
@@ -1838,7 +1844,7 @@ handle_jsonrpc_request(yajl_val request, char** response_p)
                                    response_p);
   else if(!id)
     result = create_error_response(-32600, "Invalid Request",
-                                   "The id must be a string or number", NULL,
+                                   "The id must be a string or integer", NULL,
                                    response_p);
   else if(!jsonrpc || strcmp(jsonrpc, JSONRPC_VERSION))
     result = create_error_response(-32600, "Invalid Request",

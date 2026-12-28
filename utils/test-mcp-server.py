@@ -317,7 +317,7 @@ class MCPServerTester:
         """Test that a response has the same id as the request"""
         print("Testing ids...")
 
-        for request_id in (0, 1, -5, 2**70, "1", "", 'quote" and \\', "caf\u00e9"):
+        for request_id in (0, 1, -5, 2**70, "1", "", 'quote" and \\', "caf\u00e9", 1.0):
             request = {"jsonrpc": "2.0", "method": "tools/list", "id": request_id}
             response = self.send_request(request)
             if not response or "result" not in response:
@@ -351,6 +351,12 @@ class MCPServerTester:
             ),
             ("null id", '{"jsonrpc":"2.0","method":"ping","id":null}', -32600, None),
             ("array id", '{"jsonrpc":"2.0","method":"ping","id":[1]}', -32600, None),
+            (
+                "fractional id",
+                '{"jsonrpc":"2.0","method":"tools/list","id":1.5}',
+                -32600,
+                None,
+            ),
             (
                 "unknown method",
                 {"jsonrpc": "2.0", "method": "nope", "id": 3},
@@ -724,6 +730,9 @@ class MCPServerTester:
         if result.get("protocolVersion") != self.version:
             print(f"  ❌ Expected {self.version}, got {response}")
             return False
+
+        notification = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+        self.server_process.stdin.write(json.dumps(notification) + "\n")
 
         response = self.send_request({"jsonrpc": "2.0", "method": "ping", "id": 2})
         if not response or response.get("result") != {}:

@@ -50,10 +50,11 @@ utility:
 ## Security
 
 The server reads any local file and fetches any URL that a client names as a
-data graph, with the access of the user running it, and returns the contents or
-error text to the client. A query can also name them with `FROM` and
-`FROM NAMED`. There is no list of allowed locations and no other access control,
-so only use the server with clients and data locations that you trust.
+data graph, with the access of the user running it. A query can also name them
+with `FROM` and `FROM NAMED`. The client gets the query results, which can have
+all of the data, or error text, which can quote the file. There is no list of
+allowed locations, no other access control and no limit on how often tools are
+called, so only use the server with clients and data locations that you trust.
 
 ## MCP Protocol Revisions
 
