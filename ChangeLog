@@ -1,5 +1,8 @@
 2026-12-27  Dave Beckett <dave@dajobe.org>
 
+	* RELEASE.html: Updated the release notes for the protocol
+	revisions of the example rasqal-mcp-server (#148)
+
 	* utils/rasqal-mcp-server.c, utils/test-mcp-server.py,
 	utils/README-mcp-server.md: Returned errors from rasqal-mcp-server
 	for a request that is not JSON-RPC 2.0 or has a fractional id, and

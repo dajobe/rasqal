@@ -79,6 +79,7 @@
 <li><a href="https://github.com/dajobe/rasqal/issues/145">145</a>: Triples around a nested group take in the triples of a later OPTIONAL, MINUS, UNION or EXISTS, giving wrong rows</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/146">146</a>: Joins between groups re-read the right side for every left row, so they are slow on larger data</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/147">147</a>: Example rasqal-mcp-server uses an old MCP revision and sends invalid error replies</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/148">148</a>: Support the 2026-07-28 MCP revision in the example rasqal-mcp-server</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/149">149</a>: STRSTARTS, STRENDS and CONTAINS free their first argument twice when the second fails</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/150">150</a>: A decimal used as a condition is a type error instead of true or false</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/151">151</a>: SUBSTR gives wrong results or no value when the start or length is outside the string</li>
@@ -578,8 +579,12 @@ results such as <code>ntriples</code>.</p>
 
 <p>Added an example Model Context Protocol server that runs SPARQL
 queries, <code>rasqal-mcp-server</code>.  It is neither supported nor
-installed, and uses the 2024-11-05 revision of the protocol.
-Fixes <a href="https://github.com/dajobe/rasqal/issues/147">Issue #147</a></p>
+installed.  It supports the 2026-07-28 revision of the protocol, and
+2025-11-25, 2025-06-18 and 2024-11-05 for clients that start with
+<code>initialize</code>.  It reads any file and fetches any URL that a
+client names, so only use it with clients that you trust.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/147">Issue #147</a>
+and <a href="https://github.com/dajobe/rasqal/issues/148">Issue #148</a></p>
 
 <p>Removed the <code>testrunner</code> utility, which was never installed
 and no longer built.</p>
