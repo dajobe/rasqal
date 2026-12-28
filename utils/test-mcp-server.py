@@ -497,7 +497,12 @@ class MCPServerTester:
                     "Query execution failed\n",
                 ),
                 ("data with a syntax error", bad, "bad.nt: line 2"),
-                ("data error with a partial character", utf8, "Saw '?'"),
+                # Raptor before 2.0.17 quotes only the first byte of the character
+                (
+                    "data error with a non-ASCII character",
+                    utf8,
+                    ("Saw '?'", "Saw 'é'"),
+                ),
                 ("data with many errors", many, "More errors not shown: 40"),
             ):
                 tests.append((name, {"query": query, "data_graphs": [graph]}, text))
@@ -508,7 +513,8 @@ class MCPServerTester:
                 if not result or result.get("isError") is not True:
                     print(f"  ❌ Expected a tool error for {name}, got {response}")
                     return False
-                if text not in result["content"][0]["text"]:
+                texts = text if isinstance(text, tuple) else (text,)
+                if not any(t in result["content"][0]["text"] for t in texts):
                     print(f"  ❌ No {text!r} in error for {name}: {result}")
                     return False
 
