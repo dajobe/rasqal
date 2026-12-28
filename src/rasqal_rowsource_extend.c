@@ -72,6 +72,10 @@ typedef struct
   /* extend variable */
   rasqal_variable *var;
 
+  /* output column of var.  This is an input column if the input declares
+   * var without binding it, such as ?g inside GRAPH ?g */
+  int var_offset;
+
   /* extend expression */
   rasqal_expression *expr;
 
@@ -118,7 +122,9 @@ rasqal_extend_rowsource_ensure_variables(rasqal_rowsource* rowsource,
     return 1;
 
   /* Add the extend variable to our variable table */
-  rasqal_rowsource_add_variable(rowsource, con->var);
+  con->var_offset = rasqal_rowsource_add_variable(rowsource, con->var);
+  if(con->var_offset < 0)
+    return 1;
 
   /* CRITICAL FIX: Also add the variable to the query's vars_table
    * so that scope-aware evaluation can find it */
@@ -220,10 +226,11 @@ rasqal_extend_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
   /* SPARQL 1.2 Extend semantics: Create extended row regardless of success/failure
    * - On success: Extend(μ, var, expr) = μ ∪ { (var,value) | value = expr(μ) }
    * - On error: Extend(μ, var, expr) = μ (with var unbound/NULL)
-   * In both cases, we need to create a row with size N+1 to match the expected
-   * rowsource size, otherwise downstream operations will access out-of-bounds memory.
+   * In both cases the row must match the rowsource size, otherwise downstream
+   * operations will access out-of-bounds memory.  That is N+1, or N when var
+   * is already an unbound input column.
    */
-  output_size = input_row->size + 1;
+  output_size = rowsource->size;
 
   output_row = rasqal_new_row_for_size(con->input_rs->world, output_size);
   if(output_row) {
@@ -245,16 +252,12 @@ rasqal_extend_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
       output_row->values[i] = rasqal_new_literal_from_literal(input_row->values[i]);
     }
 
-    /* Set the extend variable value in the last position */
+    /* Set the extend variable value, or leave it NULL (unbound) if the
+     * expression evaluation failed.  Any input value here is NULL. */
     if(result) {
-      /* Expression evaluated successfully */
-      output_row->values[input_row->size] = rasqal_new_literal_from_literal(result);
+      output_row->values[con->var_offset] = rasqal_new_literal_from_literal(result);
       rasqal_free_literal(result);
-    } else {
-      /* Expression evaluation failed - set to NULL (unbound) */
-      output_row->values[input_row->size] = NULL;
     }
-    output_row->size = output_size;
 
 #ifdef RASQAL_DEBUG
     if(rasqal_get_debug_level() >= 2) {
