@@ -95,6 +95,9 @@ class ManifestParser:
         self.to_ntriples_cmd = to_ntriples_cmd
         self.debug_level = debug_level
         self.triples_by_subject: Dict[str, List[Dict[str, Any]]] = {}
+        # Resolved paths of the manifests reached through mf:include, at any
+        # depth.  Filled in by get_tests().
+        self.included_manifests: Set[Path] = set()
         if not skip_tool_validation:
             self._parse()
 
@@ -350,6 +353,8 @@ class ManifestParser:
                 included_path = path_resolver.resolve_path(included_file)
                 if included_path and included_path.exists():
                     logger.debug(f"Processing included manifest: {included_path}")
+                    if included_path.is_file():
+                        self.included_manifests.add(included_path)
                     try:
                         nested_parser = ManifestParser(
                             included_path,
@@ -360,6 +365,7 @@ class ManifestParser:
                             srcdir, unique_test_filter
                         )
                         tests.extend(nested_tests)
+                        self.included_manifests |= nested_parser.included_manifests
                     except Exception as e:
                         logger.warning(
                             f"Failed to process included manifest {included_path}: {e}"

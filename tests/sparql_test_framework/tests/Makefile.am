@@ -48,6 +48,7 @@ RUNNER_TESTS = \
 # Tool test files
 TOOL_TESTS = \
 	tools/__init__.py \
+	tools/test_packager.py \
 	tools/test_plan_generator.py
 
 # All test files for distribution

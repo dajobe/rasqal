@@ -53,6 +53,9 @@ class TestPackager:
         """
         Parse a manifest file to find all referenced file paths.
 
+        This includes the manifests reached through mf:include, which are
+        needed to package the tests again from an unpacked distribution.
+
         Args:
             manifest_path: Path to the manifest file
             srcdir: Source directory for resolving relative paths
@@ -68,6 +71,15 @@ class TestPackager:
             test_configs = manifest_parser.get_tests(srcdir)
 
             all_files = set()
+
+            # Add included manifest files, found by get_tests()
+            for included_manifest in manifest_parser.included_manifests:
+                try:
+                    all_files.add(str(included_manifest.relative_to(srcdir.resolve())))
+                except ValueError:
+                    self.logger.debug(
+                        f"Skipping included manifest not in srcdir: {included_manifest}"
+                    )
 
             for config in test_configs:
                 # Add test file
@@ -163,7 +175,7 @@ class TestPackager:
             distdir: Destination directory
 
         Returns:
-            Number of files successfully copied
+            Number of files packaged, including any already up to date
         """
         # Validate required paths
         try:
@@ -205,6 +217,19 @@ class TestPackager:
 
                 # Check if destination file already exists
                 if dest_path.exists():
+                    # EXTRA_DIST may have distributed the same file already
+                    try:
+                        # Reading a non-file such as a FIFO could block
+                        unchanged = (
+                            src_path.is_file()
+                            and dest_path.is_file()
+                            and src_path.read_bytes() == dest_path.read_bytes()
+                        )
+                    except OSError:
+                        unchanged = False  # let the copy below handle it
+                    if unchanged:
+                        copied_count += 1
+                        continue
                     self.logger.warning(f"Overwriting existing file: {dest_path}")
 
                 try:
@@ -226,7 +251,7 @@ class TestPackager:
             else:
                 self.logger.warning(f"File not found for copying: {src_path}")
 
-        self.logger.info(f"Successfully copied {copied_count} files.")
+        self.logger.info(f"Successfully packaged {copied_count} files.")
         return copied_count
 
 
