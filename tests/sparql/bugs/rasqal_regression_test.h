@@ -47,9 +47,10 @@ typedef struct {
   /* WRITTEN_QUERY: VALUES blocks as <variables>x<rows>; in order with
    * "trailing " before the one that follows the WHERE clause */
   const char* values;
+  int line; /* INVALID_QUERY: line of the error or 0 to not check it */
 } regression_test;
 
-#define TEST_END { NULL, INLINE_QUERY, NULL, NULL, NULL, NULL }
+#define TEST_END { NULL, INLINE_QUERY, NULL, NULL, NULL, NULL, 0 }
 
 /* Exercise both projection paths against the same exact TSV, including
  * the header when no solutions are returned. */
@@ -115,5 +116,6 @@ extern const regression_test tests_116[];
 extern const regression_test tests_119[];
 extern const regression_test tests_122[];
 extern const regression_test tests_145[];
+extern const regression_test tests_190[];
 
 #endif

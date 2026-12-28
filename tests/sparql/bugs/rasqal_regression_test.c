@@ -105,6 +105,7 @@ static const struct {
   { "119", tests_119, 0 },
   { "122", tests_122, 0 },
   { "145", tests_145, 0 },
+  { "190", tests_190, 0 },
   { NULL, NULL, 0 }
 };
 
@@ -402,6 +403,11 @@ run_test(rasqal_world* world, const char* issue, const regression_test* test)
       fprintf(stderr, "Expected one error \"%s\" received %d%s%s\n", expected,
               errors.count, errors.expected ? " without it" : "",
               rc ? "" : ", query accepted");
+    if(test->line && query->locator.line != test->line) {
+      fprintf(stderr, "Expected error on line %d received %d\n", test->line,
+              query->locator.line);
+      failed = 1;
+    }
     goto tidy;
   }
   if(rasqal_query_prepare(query, text, NULL))

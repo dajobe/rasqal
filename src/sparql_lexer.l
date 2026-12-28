@@ -149,8 +149,8 @@ static unsigned char *sparql_copy_name(rasqal_query *rq, const unsigned char *te
 static raptor_uri* sparql_copy_qname(rasqal_query *rq, const unsigned char *text, size_t len);
 static int sparql_check_iri_chars(rasqal_query *rq, const unsigned char *string, size_t len);
 static int sparql_check_utf8(rasqal_query* rq);
-static unsigned char *sparql_copy_string_token(rasqal_query* rq, unsigned char *text, size_t len, int delim);
-static int sparql_stringbuffer_append_sparql_string(rasqal_query* rq, raptor_stringbuffer* stringbuffer, const unsigned char *text, size_t len, int delim);
+static unsigned char *sparql_copy_string_token(rasqal_query* rq, unsigned char *text, size_t len);
+static int sparql_stringbuffer_append_sparql_string(rasqal_query* rq, raptor_stringbuffer* stringbuffer, const unsigned char *text, size_t len);
 
 #ifdef RASQAL_DEBUG
 const char * sparql_token_print(rasqal_world* world, int token, YYSTYPE *lval);
@@ -527,13 +527,13 @@ EXPONENT [eE][+-]?[0-9]+
 "-"         { return '-'; }
 
 '([^'\\\n\r]|\\[^\n\r])*'    { /*' */
-                        yylval->name = sparql_copy_string_token(rq, RASQAL_GOOD_CAST(unsigned char*, yytext) + 1, yyleng - 2, '\'');
+                        yylval->name = sparql_copy_string_token(rq, RASQAL_GOOD_CAST(unsigned char*, yytext) + 1, yyleng - 2);
                         if(!yylval->name)
                           YY_REPORT_ERROR_EOF("sparql_copy_string_token failed");
                         return STRING; }
 
 \"([^"\\\n\r]|\\[^\n\r])*\"   { /* " */
-                        yylval->name = sparql_copy_string_token(rq, RASQAL_GOOD_CAST(unsigned char*, yytext) + 1, yyleng - 2, '"');
+                        yylval->name = sparql_copy_string_token(rq, RASQAL_GOOD_CAST(unsigned char*, yytext) + 1, yyleng - 2);
                         if(!yylval->name)
                           YY_REPORT_ERROR_EOF("sparql_copy_string_token failed");
                         return STRING; }
@@ -570,15 +570,8 @@ EXPONENT [eE][+-]?[0-9]+
                   rqe->sb = NULL;
                   return STRING; }
 
-<LITERAL>\"|(\\.|[^\"\\]|\n)*	{
-		  char *p;
-
-		  for(p = yytext; *p; p++) {
-                    if(*p == '\n')
-                      rqe->lineno++;
-                  }
-
-                  if(sparql_stringbuffer_append_sparql_string(rq, rqe->sb, RASQAL_GOOD_CAST(unsigned char*, yytext), yyleng, '"')) { /* " */
+<LITERAL>\"|(\\[^ \n]|[^\"\\])*	{
+                  if(sparql_stringbuffer_append_sparql_string(rq, rqe->sb, RASQAL_GOOD_CAST(unsigned char*, yytext), yyleng)) {
                     BEGIN(INITIAL);
                     raptor_free_stringbuffer(rqe->sb);
                     rqe->sb = NULL;
@@ -586,11 +579,6 @@ EXPONENT [eE][+-]?[0-9]+
                   }
                   
    }
-
-<LITERAL>\\	{
-     		/* this should only happen if \ is at the end of the file so the Turtle doc is illegal anyway */
-                sparql_syntax_error(rq, "End of file in middle of literal");
-}
 
 \'\'\'				{ BEGIN(LITERAL2); 
                                   rqe->sb = raptor_new_stringbuffer();
@@ -600,9 +588,7 @@ EXPONENT [eE][+-]?[0-9]+
                                   }
                           }
 
-<LITERAL2>\'|(\\.|[^\'\\]|\n)*	{
-		  char *p;
-
+<LITERAL2>\'|(\\[^ \n]|[^\'\\])*	{
 		  if(*yytext == YY_END_OF_BUFFER_CHAR) {
                     BEGIN(INITIAL);
                     sparql_syntax_error(rq, "End of file in middle of \"\"\" literal");
@@ -611,12 +597,7 @@ EXPONENT [eE][+-]?[0-9]+
                     return EOF;
                   }
 
-		  for(p = yytext; *p; p++) {
-                    if(*p == '\n')
-                      rqe->lineno++;
-                  }
-
-                  if(sparql_stringbuffer_append_sparql_string(rq, rqe->sb, RASQAL_GOOD_CAST(unsigned char*, yytext), yyleng, '\'')) {
+                  if(sparql_stringbuffer_append_sparql_string(rq, rqe->sb, RASQAL_GOOD_CAST(unsigned char*, yytext), yyleng)) {
                     BEGIN(INITIAL);
                     raptor_free_stringbuffer(rqe->sb);
                     rqe->sb = NULL;
@@ -625,9 +606,18 @@ EXPONENT [eE][+-]?[0-9]+
                   
    }
 
-<LITERAL2>\\	{
-     		/* this should only happen if \ is at the end of the file so the Turtle doc is illegal anyway */
-                sparql_syntax_error(rq, "End of file in middle of ''' literal");
+<LITERAL,LITERAL2>\\[ \n]?	{
+                /* The query is stored with a space added at the end, so a
+                 * final \ is followed by that space and then the end. */
+                c = (yyleng > 1) ? yytext[1] : ' ';
+                BEGIN(INITIAL);
+                if(c == ' ' && INPUT_FN(yyscanner) == YY_END_OF_BUFFER_CHAR)
+                  sparql_syntax_error(rq, "End of file in middle of long string literal");
+                else
+                  sparql_syntax_error(rq, "Unknown SPARQL string escape: \\ before byte 0x%02X", (unsigned int)c);
+                raptor_free_stringbuffer(rqe->sb);
+                rqe->sb = NULL;
+                yyterminate();
 }
 
 <LITERAL,LITERAL2><<EOF>>	{
@@ -959,7 +949,7 @@ sparql_check_iri_chars(rasqal_query *rq, const unsigned char *string,
 
 static unsigned char*
 sparql_copy_string_token(rasqal_query* rq,
-                         unsigned char *string, size_t len, int delim)
+                         unsigned char *string, size_t len)
 {
   raptor_stringbuffer* sb = NULL;
   int rc;
@@ -969,7 +959,7 @@ sparql_copy_string_token(rasqal_query* rq,
     if(!sb)
       return NULL;
     
-    rc = sparql_stringbuffer_append_sparql_string(rq, sb, string, len, delim);
+    rc = sparql_stringbuffer_append_sparql_string(rq, sb, string, len);
     if(rc) {
       raptor_free_stringbuffer(sb);
       return NULL;
@@ -1031,16 +1021,19 @@ sparql_skip_c_comment(rasqal_query *rq)
  * @stringbuffer: String buffer to add to
  * @text: turtle string to decode
  * @len: length of string
- * @delim: terminating delimiter for string - only ', " or &gt; are allowed
  *
  * INTERNAL - Append to a stringbuffer a SPARQL-escaped string.
  *
  * The passed in string is handled according to the SPARQL string
  * escape rules giving a UTF-8 encoded output of the Unicode codepoints.
  *
- * The SPARQL escapes are \n \r \f \b \t \\
+ * The SPARQL escapes are \n \r \f \b \t \\ \" \'
  * \uXXXX \UXXXXXXXX where X is [A-F0-9]
- * and \ followed by the @delim char
+ *
+ * Both \" and \' are allowed in every string, regardless of its delimiter.
+ * Any other character after a \ is a syntax error.
+ *
+ * Counts the newlines in the string, so that an error gives its own line.
  * 
  * Return value: non-0 on failure
  **/
@@ -1048,8 +1041,9 @@ static int
 sparql_stringbuffer_append_sparql_string(rasqal_query* rq,
                                          raptor_stringbuffer* stringbuffer,
                                          const unsigned char *text,
-                                         size_t len, int delim)
+                                         size_t len)
 {
+  rasqal_sparql_query_language* rqe = (rasqal_sparql_query_language*)rq->context;
   size_t i;
   const unsigned char *s;
   unsigned char *d;
@@ -1076,7 +1070,7 @@ sparql_stringbuffer_append_sparql_string(rasqal_query* rq,
         *d++ = '\b';
       else if(c == 't')
         *d++ = '\t';
-      else if(c == '\\' || c == delim)
+      else if(c == '\\' || c == '"' || c == '\'')
         *d++ = c;
       else if(c == 'u' || c == 'U') {
         size_t ulen = (c == 'u') ? 4 : 8;
@@ -1120,12 +1114,19 @@ sparql_stringbuffer_append_sparql_string(rasqal_query* rq,
         d += n;
 
       } else {
-        /* Ignore \x where x isn't the one of: \n \r \t \\ (delim) \u \U */
-        sparql_syntax_warning(rq, "Unknown SPARQL string escape \\%c in \"%s\"", c, text);
-        *d++ = c;
+        /* Do not log part of a UTF-8 sequence or a control character */
+        if(c > 0x20 && c < 0x7f)
+          sparql_syntax_error(rq, "Unknown SPARQL string escape \\%c", c);
+        else
+          sparql_syntax_error(rq, "Unknown SPARQL string escape: \\ before byte 0x%02X", c);
+        RASQAL_FREE(char*, string);
+        return 1;
       }
-    } else
+    } else {
+      if(c == '\n')
+        rqe->lineno++;
       *d++ = c;
+    }
   }
   *d='\0';
 
