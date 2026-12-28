@@ -1,5 +1,10 @@
 2026-12-27  Dave Beckett <dave@dajobe.org>
 
+	* autogen.sh, tests/autogen-args.sh: Updated autogen.sh from
+	raptor.  It used the last program found in PATH instead of the
+	newest, and reported a missing program as too old.  Added tests
+	for both.
+
 	* src/rasqal_rowsource_join.c, src/rasqal_row_compatible.c,
 	src/rasqal_rowsource_minus.c, src/rasqal_rowsource_filter.c,
 	src/rasqal_rowsource_project.c, src/rasqal_rowsource_triples.c,
