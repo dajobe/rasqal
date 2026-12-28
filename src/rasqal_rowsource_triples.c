@@ -943,6 +943,10 @@ rasqal_new_triples_rowsource(rasqal_world *world,
 
   con->triples_count = con->end_column - con->start_column + 1;
 
+  /* Avoid retaining potentially large products of several patterns. */
+  if(con->triples_count == 1)
+    flags |= RASQAL_ROWSOURCE_FLAGS_REPEATABLE;
+
   /* Initialize constraint-based multi-pattern processing */
   con->variable_count = rasqal_variables_table_get_total_variables_count(query->vars_table);
   con->current_column = con->start_column;

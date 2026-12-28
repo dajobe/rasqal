@@ -1249,6 +1249,8 @@ typedef enum {
 #define RASQAL_ROWSOURCE_FLAGS_PASS_THROUGH 0x20
 /* The SPARQL XML reader validates the entire response before yielding rows. */
 #define RASQAL_ROWSOURCE_FLAGS_VALIDATE_SPARQL_XML 0x40
+/* A join may reuse these rows across left solutions within one graph. */
+#define RASQAL_ROWSOURCE_FLAGS_REPEATABLE 0x80
 
 /**
  * rasqal_rowsource:
@@ -1665,6 +1667,7 @@ int rasqal_expression_expand_qname(void* user_data, rasqal_expression* e);
 int rasqal_literal_ebv(rasqal_literal* l);
 int rasqal_expression_is_constant(rasqal_expression* e);
 int rasqal_expression_is_volatile(rasqal_expression* e);
+int rasqal_expression_is_repeatable(rasqal_expression* e);
 void rasqal_expression_clear(rasqal_expression* e);
 void rasqal_expression_convert_to_literal(rasqal_expression* e, rasqal_literal* l);
 int rasqal_expression_mentions_variable(rasqal_expression* e, rasqal_variable* v);

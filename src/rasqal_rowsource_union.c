@@ -440,6 +440,7 @@ rasqal_new_union_rowsource(rasqal_world *world,
   con->left = left;
   con->right = right;
   con->evaluation_scope = scope;
+  flags = left->flags & right->flags & RASQAL_ROWSOURCE_FLAGS_REPEATABLE;
   
   return rasqal_new_rowsource_from_handler(world, query,
                                            con,

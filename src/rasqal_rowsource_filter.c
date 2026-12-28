@@ -290,7 +290,9 @@ rasqal_new_filter_rowsource(rasqal_world *world,
   con->expr = rasqal_new_expression_from_expression(expr);
   con->evaluation_scope = evaluation_scope;
 
-
+  if((rowsource->flags & RASQAL_ROWSOURCE_FLAGS_REPEATABLE) &&
+     rasqal_expression_is_repeatable(expr))
+    flags |= RASQAL_ROWSOURCE_FLAGS_REPEATABLE;
 
   return rasqal_new_rowsource_from_handler(world, query,
                                            con,
