@@ -31,17 +31,26 @@ CORE_TESTS = \
 	__init__.py \
 	test_base.py \
 	test_config.py \
+	test_config_builder.py \
 	test_comparison_debug_classes.py \
 	test_data_models.py \
 	test_execution.py \
+	test_integration.py \
 	test_manifest.py \
+	test_manifest_parser.py \
+	test_orchestrator_comprehensive.py \
 	test_rasqal_compare_integration.py \
+	test_test_type_resolver.py \
 	test_types.py \
+	test_types_configuration.py \
 	test_utils.py
 
 # Runner test files
 RUNNER_TESTS = \
 	runners/__init__.py \
+	runners/test_algebra.py \
+	runners/test_csv_tsv.py \
+	runners/test_format_base.py \
 	runners/test_orchestrator.py \
 	runners/test_sparql.py
 
