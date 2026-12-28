@@ -1766,6 +1766,7 @@ int rasqal_uri_init(rasqal_world*);
 void rasqal_uri_finish(rasqal_world*);
 
 /* rasqal_literal.c */
+size_t rasqal_literal_term_hash(rasqal_literal* term);
 rasqal_formula* rasqal_new_formula(rasqal_world* world);
 void rasqal_free_formula(rasqal_formula* formula);
 int rasqal_formula_print(rasqal_formula* formula, FILE *stream);

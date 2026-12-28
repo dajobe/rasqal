@@ -547,53 +547,16 @@ typedef struct {
 } rasqal_raptor_cursor;
 
 
-/* Terms equal by RASQAL_COMPARE_RDF must have equal hashes: these are the
- * same URI, blank node identifier or literal lexical form. */
-static size_t
-rasqal_raptor_term_hash(rasqal_literal *term)
-{
-  const unsigned char *string;
-  size_t len;
-  size_t hash;
-  /* half the bits of a word */
-  const size_t half = sizeof(size_t) * 4;
-
-  if(term->type == RASQAL_LITERAL_URI)
-    string = raptor_uri_as_counted_string(term->value.uri, &len);
-  else {
-    /* As done by the comparison, since it can alter the lexical form */
-    rasqal_literal_string_to_native(term, 0);
-    string = term->string;
-    len = term->string_len;
-  }
-
-  hash = len;
-  if(!string)
-    return hash;
-
-  /* Hash by word; the terms of most triples are long URIs */
-  while(len >= sizeof(size_t)) {
-    size_t word;
-    memcpy(&word, string, sizeof(word));
-    hash = (hash ^ word) * 0x9E3779B1U;
-    hash ^= hash >> half;
-    string += sizeof(size_t);
-    len -= sizeof(size_t);
-  }
-  while(len--)
-    hash = (hash ^ *string++) * 0x01000193U;
-
-  /* Mix high bits into the low bits that choose a chain */
-  hash = (hash ^ (hash >> half)) * 0x9E3779B1U;
-  return hash ^ (hash >> half);
-}
-
-
 static rasqal_raptor_chain*
 rasqal_raptor_get_chain(rasqal_raptor_triples_source_user_data *rtsc,
                         int position, rasqal_literal *term)
 {
-  size_t bucket = rasqal_raptor_term_hash(term) & rtsc->chains_mask;
+  size_t bucket;
+
+  /* RASQAL_COMPARE_RDF promotes literals before comparing lexical forms. */
+  if(term->type != RASQAL_LITERAL_URI)
+    rasqal_literal_string_to_native(term, 0);
+  bucket = rasqal_literal_term_hash(term) & rtsc->chains_mask;
 
   return &rtsc->chains[RASQAL_GOOD_CAST(size_t, position) *
                        (rtsc->chains_mask + 1) + bucket];
