@@ -1,5 +1,19 @@
 2026-12-27  Dave Beckett <dave@dajobe.org>
 
+	* src/sparql_lexer.l, tests/sparql/bugs/190.c,
+	tests/sparql/bugs/Makefile.am, tests/sparql/bugs/rasqal_regression_test.c,
+	tests/sparql/bugs/rasqal_regression_test.h: Rejected unknown escapes
+	in short and long SPARQL strings and allowed either quote to be
+	escaped.  Fixes #190
+
+	* tests/sparql_test_framework/manifest.py,
+	tests/sparql_test_framework/tools/packager.py,
+	tests/sparql_test_framework/tests/Makefile.am,
+	tests/sparql_test_framework/tests/tools/test_packager.py: Included
+	nested test manifests in the distribution so that repackaging it
+	keeps the SPARQL 1.1 tests.  Distributed the missing Python test
+	modules.  Fixes #189
+
 	* src/rasqal_literal.c, src/rasqal_decimal.c, src/rasqal_internal.h,
 	src/rasqal_query_test.c: Kept integer sums exact when intermediate
 	results exceed the range of long long.  Distinguished adjacent

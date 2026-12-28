@@ -19,7 +19,7 @@ Fixed wrong answers from <code>GROUP BY</code>, <code>HAVING</code>, aggregates,
 Fixed <code>ORDER BY</code> with mixed types, string functions, casts, date comparisons and conditions<br />
 Made joins much faster by indexing triples, and large queries faster to parse<br />
 <code>SERVICE</code> can use a variable endpoint, sends valid queries and obeys <code>noNet</code><br />
-Invalid UTF-8, malformed Unicode escapes, disallowed IRI characters and incomplete queries are now errors<br />
+Invalid UTF-8, unknown string escapes, malformed Unicode escapes, disallowed IRI characters and incomplete queries are now errors<br />
 Added reading and writing of the SPARQL Results JSON (SRJ) format<br />
 Added an API and the <code>rasqal-compare</code> utility to compare query results<br />
 Removed the experimental LAQRS query language and the mKR results format<br />

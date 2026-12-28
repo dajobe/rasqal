@@ -117,6 +117,8 @@
 <li><a href="https://github.com/dajobe/rasqal/issues/186">186</a>: ORDER BY, MIN and MAX treat distinct wide integers as equal</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/187">187</a>: FROM_UNIXTIME cannot read wide timestamps returned by TO_UNIXTIME</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/188">188</a>: REPLACE, STRLANG and STRDT accept numeric arguments in place of strings or an IRI</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/189">189</a>: Repacking the Rasqal source tarball loses SPARQL 1.1 tests because nested manifests are missing</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/190">190</a>: Unknown SPARQL string escapes are accepted and lose their backslash</li>
 </ul>
 
 <h3>Changes that may affect existing queries and programs</h3>
@@ -130,6 +132,10 @@ The variable name after <code>AS</code> must immediately follow its
 <li>Malformed <code>\u</code> and <code>\U</code> escapes in SPARQL
 literals and IRIs.  0.9.33 dropped the rest of the text or changed it,
 for example by using only the digits before the mistake.  Fixes <a href="https://github.com/dajobe/rasqal/issues/137">Issue #137</a></li>
+<li>Unknown escapes in short and long SPARQL strings.  For example,
+0.9.33 read <code>"a\qb"</code> as <code>"aqb"</code>.
+To include a literal backslash, write <code>"a\\qb"</code>.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/190">Issue #190</a></li>
 <li>Characters that SPARQL does not allow in an IRI reference, such as
 spaces, braces and control characters, whether written directly or as
 an escape.  Fixes <a href="https://github.com/dajobe/rasqal/issues/122">Issue #122</a></li>
@@ -593,6 +599,11 @@ or 2.7.3 or newer, and Python 3, and uses the new
 <a href="https://github.com/dajobe/libfsp">libfsp</a> submodule.
 Building from a release tarball needs none of these, although
 <code>make check</code> needs Python 3.</p>
+
+<p>Included the nested SPARQL 1.1 test manifests in the source tarball
+so that running <code>make dist</code> from it keeps the test files.
+Included the missing Python test modules in the tarball.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/189">Issue #189</a></p>
 
 <p>Fixed the libuuid check in <code>configure</code> with recent
 compilers, from <a href="https://github.com/dajobe/rasqal/pull/21">Pull Request #21</a> by Arsen Arsenovi&#263;, and the
