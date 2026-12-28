@@ -1,0 +1,9 @@
+@prefix : <http://example.org/> .
+
+# The first four subjects have no predecessor. Only rows five and six join.
+:e :next :f .
+:g :next :h .
+:i :next :j .
+:a :next :b .
+:b :next :c .
+:c :next :d .
