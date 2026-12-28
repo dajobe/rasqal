@@ -1,6 +1,12 @@
 2026-12-27  Dave Beckett <dave@dajobe.org>
 
 	* utils/rasqal-mcp-server.c, utils/test-mcp-server.py,
+	utils/README-mcp-server.md: Returned errors from rasqal-mcp-server
+	for a request that is not JSON-RPC 2.0 and for an unknown tools/list
+	cursor.  Tested all the revisions that use initialize and described
+	the access that the server gives to files and URLs (#148)
+
+	* utils/rasqal-mcp-server.c, utils/test-mcp-server.py,
 	utils/README-mcp-server.md, utils/Makefile.am: Supported the
 	2026-07-28 revision of the Model Context Protocol in the example
 	rasqal-mcp-server, and 2025-11-25, 2025-06-18 and 2024-11-05 for

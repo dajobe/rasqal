@@ -35,6 +35,9 @@ MODERN_VERSION = "2026-07-28"
 # The newest revision that uses initialize
 LEGACY_VERSION = "2025-11-25"
 
+# The other revisions that use initialize
+OLDER_VERSIONS = ("2025-06-18", "2024-11-05")
+
 META_VERSION = "io.modelcontextprotocol/protocolVersion"
 META_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
 META_SERVER_INFO = "io.modelcontextprotocol/serverInfo"
@@ -333,6 +336,19 @@ class MCPServerTester:
             ("not JSON", "{oops", -32700, None),
             ("not an object", "[1]", -32600, None),
             ("no method", {"jsonrpc": "2.0", "id": 2}, -32600, 2),
+            ("no jsonrpc", '{"method":"tools/list","id":2}', -32600, 2),
+            (
+                "unknown jsonrpc version",
+                {"jsonrpc": "1.0", "method": "tools/list", "id": 2},
+                -32600,
+                2,
+            ),
+            (
+                "jsonrpc version that is not a string",
+                {"jsonrpc": 2.0, "method": "tools/list", "id": 2},
+                -32600,
+                2,
+            ),
             ("null id", '{"jsonrpc":"2.0","method":"ping","id":null}', -32600, None),
             ("array id", '{"jsonrpc":"2.0","method":"ping","id":[1]}', -32600, None),
             (
@@ -340,6 +356,18 @@ class MCPServerTester:
                 {"jsonrpc": "2.0", "method": "nope", "id": 3},
                 -32601,
                 3,
+            ),
+            (
+                # The server never returns a cursor, so none is valid
+                "unknown cursor",
+                {
+                    "jsonrpc": "2.0",
+                    "method": "tools/list",
+                    "params": {"cursor": "nope"},
+                    "id": 4,
+                },
+                -32602,
+                4,
             ),
             (
                 "unknown tool",
@@ -456,7 +484,12 @@ class MCPServerTester:
                     "No such file",
                 ),
                 ("directory", dict(ANIMALS, uri=directory), directory),
-                ("URI that is not a file", dict(ANIMALS, uri="nope:x"), "nope:x"),
+                # The rest of the text depends on the WWW library in Raptor
+                (
+                    "URI that is not a file",
+                    dict(ANIMALS, uri="nope:x"),
+                    "Query execution failed\n",
+                ),
                 ("data with a syntax error", bad, "bad.nt: line 2"),
                 ("data error with a partial character", utf8, "Saw '?'"),
                 ("data with many errors", many, "More errors not shown: 40"),
@@ -670,6 +703,34 @@ class MCPServerTester:
                 return False
 
         print(f"  ✅ initialize working - {len(tests)} requests")
+        return True
+
+    def test_older_initialize(self) -> bool:
+        """Test starting with an older revision, which later tests then use"""
+        print(f"Testing initialize for {self.version}...")
+
+        request = {
+            "jsonrpc": "2.0",
+            "method": "initialize",
+            "params": {
+                "protocolVersion": self.version,
+                "capabilities": {},
+                "clientInfo": {"name": "test", "version": "1"},
+            },
+            "id": 1,
+        }
+        response = self.send_request(request)
+        result = (response or {}).get("result", {})
+        if result.get("protocolVersion") != self.version:
+            print(f"  ❌ Expected {self.version}, got {response}")
+            return False
+
+        response = self.send_request({"jsonrpc": "2.0", "method": "ping", "id": 2})
+        if not response or response.get("result") != {}:
+            print(f"  ❌ Invalid ping response: {response}")
+            return False
+
+        print("  ✅ initialize working")
         return True
 
     def test_tools_list(self) -> bool:
@@ -932,11 +993,15 @@ class MCPServerTester:
             *common_tests,
             self.test_mixed_clients,
         ]
+        older_tests = [self.test_older_initialize, *common_tests]
         modern_tests = [self.test_discover, self.test_meta, *common_tests]
 
         passed = self.run_tests(LEGACY_VERSION, legacy_tests)
+        for version in OLDER_VERSIONS:
+            passed += self.run_tests(version, older_tests)
         passed += self.run_tests(MODERN_VERSION, modern_tests)
         total = len(legacy_tests) + len(modern_tests)
+        total += len(older_tests) * len(OLDER_VERSIONS)
 
         print("=" * 50)
         print(f"📊 Test Results: {passed}/{total} tests passed")

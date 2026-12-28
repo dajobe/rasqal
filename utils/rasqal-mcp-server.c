@@ -962,11 +962,18 @@ handle_discover(const mcp_request* request, char** response_p)
 
 /* Handle tools/list method */
 static int
-handle_list_tools(const mcp_request* request, char** response_p)
+handle_list_tools(const mcp_request* request, yajl_val params,
+                  char** response_p)
 {
+  yajl_val cursor = get_member(params, "cursor");
   unsigned char* output_string = NULL;
   raptor_iostream* iostr;
   size_t i;
+
+  /* All the tools are in one result, so no cursor can be from this server */
+  if(cursor && !YAJL_IS_NULL(cursor))
+    return create_error_response(-32602, "Invalid cursor", NULL, request->id,
+                                 response_p);
 
   iostr = raptor_new_iostream_to_string(raptor_world_ptr,
                                         (void**)&output_string, NULL, 0);
@@ -1768,7 +1775,7 @@ handle_method(yajl_val request_val, const char* method, const char* id,
     return *response_p ? 0 : 1;
 
   if(!strcmp(method, "tools/list"))
-    return handle_list_tools(&request, response_p);
+    return handle_list_tools(&request, params, response_p);
 
   if(!strcmp(method, "tools/call"))
     return handle_call_tool(&request, params, response_p);
@@ -1801,6 +1808,7 @@ handle_method(yajl_val request_val, const char* method, const char* id,
 static int
 handle_jsonrpc_request(yajl_val request, char** response_p)
 {
+  const char* jsonrpc;
   const char* method;
   yajl_val id_val;
   char* id = NULL;
@@ -1808,6 +1816,7 @@ handle_jsonrpc_request(yajl_val request, char** response_p)
 
   *response_p = NULL;
 
+  jsonrpc = get_string_member(request, "jsonrpc");
   method = get_string_member(request, "method");
   id_val = get_member(request, "id");
 
@@ -1831,6 +1840,10 @@ handle_jsonrpc_request(yajl_val request, char** response_p)
     result = create_error_response(-32600, "Invalid Request",
                                    "The id must be a string or number", NULL,
                                    response_p);
+  else if(!jsonrpc || strcmp(jsonrpc, JSONRPC_VERSION))
+    result = create_error_response(-32600, "Invalid Request",
+                                   "The jsonrpc member must be \""
+                                   JSONRPC_VERSION "\"", id, response_p);
   else
     result = handle_method(request, method, id, response_p);
 
