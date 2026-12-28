@@ -4843,6 +4843,46 @@ rasqal_literal_floor(rasqal_literal* l, int *error_p)
 }
 
 
+/* Equal RDF terms have the same URI, blank identifier or lexical form.
+ * Leave language and datatype checks to rasqal_literal_same_term(). */
+size_t
+rasqal_literal_term_hash(rasqal_literal *term)
+{
+  const unsigned char *string;
+  size_t len;
+  size_t hash;
+  /* half the bits of a word */
+  const size_t half = sizeof(size_t) * 4;
+
+  if(term->type == RASQAL_LITERAL_URI)
+    string = raptor_uri_as_counted_string(term->value.uri, &len);
+  else {
+    string = term->string;
+    len = string ? strlen(RASQAL_GOOD_CAST(const char*, string)) : 0;
+  }
+
+  hash = len;
+  if(!string)
+    return hash;
+
+  /* Hash by word; the terms of most triples are long URIs */
+  while(len >= sizeof(size_t)) {
+    size_t word;
+    memcpy(&word, string, sizeof(word));
+    hash = (hash ^ word) * 0x9E3779B1U;
+    hash ^= hash >> half;
+    string += sizeof(size_t);
+    len -= sizeof(size_t);
+  }
+  while(len--)
+    hash = (hash ^ *string++) * 0x01000193U;
+
+  /* Mix high bits into the low bits that choose a chain */
+  hash = (hash ^ (hash >> half)) * 0x9E3779B1U;
+  return hash ^ (hash >> half);
+}
+
+
 /**
  * rasqal_literal_same_term:
  * @l1: #rasqal_literal literal
@@ -4861,6 +4901,10 @@ rasqal_literal_same_term(rasqal_literal* l1, rasqal_literal* l2)
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(l1, rasqal_literal, 0);
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(l2, rasqal_literal, 0);
 
+  /* URI terms need no datatype normalization. */
+  if(l1->type == RASQAL_LITERAL_URI)
+    return l2->type == RASQAL_LITERAL_URI && rasqal_literal_uri_equals(l1, l2);
+
   type1 = rasqal_literal_get_rdf_term_type(l1);
   type2 = rasqal_literal_get_rdf_term_type(l2);
 
@@ -4870,9 +4914,6 @@ rasqal_literal_same_term(rasqal_literal* l1, rasqal_literal* l2)
   if(type1 == RASQAL_LITERAL_UNKNOWN)
     return 0;
   
-  if(type1 == RASQAL_LITERAL_URI)
-    return rasqal_literal_uri_equals(l1, l2);
-
   if(type1 == RASQAL_LITERAL_STRING)
     return rasqal_literal_string_equals_flags(l1, l2, RASQAL_COMPARE_RDF, NULL);
 

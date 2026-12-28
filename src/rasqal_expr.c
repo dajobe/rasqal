@@ -1908,6 +1908,26 @@ rasqal_expression_is_volatile(rasqal_expression* e)
 }
 
 
+/* Extension functions have no purity guarantee. The expression visitor
+ * cannot see volatile calls inside EXISTS or compare its graph patterns. */
+static int
+rasqal_expression_has_external_input(void* user_data, rasqal_expression* e)
+{
+  (void)user_data;
+  return e->op == RASQAL_EXPR_FUNCTION || e->op == RASQAL_EXPR_EXISTS ||
+         e->op == RASQAL_EXPR_NOT_EXISTS;
+}
+
+
+/* May a filter or aggregate reuse a result for the same input bindings? */
+int
+rasqal_expression_is_repeatable(rasqal_expression* e)
+{
+  return !rasqal_expression_is_volatile(e) &&
+         !rasqal_expression_visit(e, rasqal_expression_has_external_input, NULL);
+}
+
+
 void
 rasqal_expression_convert_to_literal(rasqal_expression* e, rasqal_literal* l)
 {

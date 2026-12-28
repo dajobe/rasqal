@@ -205,7 +205,7 @@ rasqal_new_values_rowsource(rasqal_world *world,
                             rasqal_bindings* bindings)
 {
   rasqal_values_rowsource_context *con;
-  int flags = 0;
+  int flags = RASQAL_ROWSOURCE_FLAGS_REPEATABLE;
 
   if(!world || !query || !bindings)
     goto fail;

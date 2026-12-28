@@ -1188,12 +1188,9 @@ typedef struct {
 
 /**
  * rasqal_row_compatible:
- * @variables_table: variables table
- * @rowsource1: first rowsource
- * @rowsource2: second rowsource
- * @variables_count: number of variables in the map
- * @variables_in_both_rows_count: number of shared variables
- * @defined_in_map: of size @variables_count
+ * @first_rowsource: first rowsource, for diagnostics
+ * @count: number of shared variables
+ * @offsets: left and right column offsets of each shared variable
  *
  * Lookup data constructed for two rowsources to enable quick
  * checking if rows from the two rowsource are compatible with
@@ -1201,12 +1198,9 @@ typedef struct {
  *
  */
 typedef struct {
-  rasqal_variables_table* variables_table;
   rasqal_rowsource *first_rowsource;
-  rasqal_rowsource *second_rowsource;
-  int variables_count;
-  int variables_in_both_rows_count;
-  int* defined_in_map;
+  int count;
+  int (*offsets)[2];
 } rasqal_row_compatible;
 
 
@@ -1255,6 +1249,8 @@ typedef enum {
 #define RASQAL_ROWSOURCE_FLAGS_PASS_THROUGH 0x20
 /* The SPARQL XML reader validates the entire response before yielding rows. */
 #define RASQAL_ROWSOURCE_FLAGS_VALIDATE_SPARQL_XML 0x40
+/* A join may reuse these rows across left solutions within one graph. */
+#define RASQAL_ROWSOURCE_FLAGS_REPEATABLE 0x80
 
 /**
  * rasqal_rowsource:
@@ -1671,6 +1667,7 @@ int rasqal_expression_expand_qname(void* user_data, rasqal_expression* e);
 int rasqal_literal_ebv(rasqal_literal* l);
 int rasqal_expression_is_constant(rasqal_expression* e);
 int rasqal_expression_is_volatile(rasqal_expression* e);
+int rasqal_expression_is_repeatable(rasqal_expression* e);
 void rasqal_expression_clear(rasqal_expression* e);
 void rasqal_expression_convert_to_literal(rasqal_expression* e, rasqal_literal* l);
 int rasqal_expression_mentions_variable(rasqal_expression* e, rasqal_variable* v);
@@ -1772,6 +1769,7 @@ int rasqal_uri_init(rasqal_world*);
 void rasqal_uri_finish(rasqal_world*);
 
 /* rasqal_literal.c */
+size_t rasqal_literal_term_hash(rasqal_literal* term);
 rasqal_formula* rasqal_new_formula(rasqal_world* world);
 void rasqal_free_formula(rasqal_formula* formula);
 int rasqal_formula_print(rasqal_formula* formula, FILE *stream);

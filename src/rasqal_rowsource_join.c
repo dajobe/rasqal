@@ -48,8 +48,29 @@ typedef enum {
   JS_START,
   JS_INIT_RIGHT,
   JS_READ_RIGHT,
+  JS_SAVE_RIGHT,
+  JS_READ_INDEX,
   JS_FINISHED
 } rasqal_join_state;
+
+/* One slot per right row, in input order.  Each slot also stores the head
+ * of one hash bucket.  Links are one-based row numbers, with zero for end. */
+typedef struct {
+  int next;
+  int head;
+} rasqal_join_entry;
+
+typedef struct {
+  rasqal_join_entry* entries;
+  rasqal_literal** values; /* owned bindings in row order */
+  rasqal_row view;         /* borrows one row of values during a probe */
+  int capacity;
+  int count;
+  int unbound;  /* chain of rows missing at least one shared binding */
+  int match;    /* next row in the matching bucket or full scan */
+  int wildcard; /* next row in the unbound chain */
+  int scan;
+} rasqal_join_index;
 
 /* Cache the variable and right input offset for each output column so
  * filters can use the joined bindings before a result row is allocated.
@@ -71,7 +92,6 @@ typedef struct
   
   rasqal_join_column* columns;
 
-  /* 0 = reading from left rs, 1 = reading from right rs, 2 = finished */
   rasqal_join_state state;
 
   int failed;
@@ -88,6 +108,8 @@ typedef struct
   /* map for checking compatibility of rows */
   rasqal_row_compatible* rc_map;
 
+  rasqal_join_index index;
+
   /* number of right rows joined per-left */
   int right_rows_joined_count;
 
@@ -103,6 +125,176 @@ typedef struct
   /* offset of the endpoint variable in left or < 0 if left does not have it */
   int endpoint_offset;
 } rasqal_join_rowsource_context;
+
+
+static void
+rasqal_join_index_clear(rasqal_join_index* index)
+{
+  size_t i;
+  size_t size = RASQAL_GOOD_CAST(size_t, index->count) *
+                RASQAL_GOOD_CAST(size_t, index->view.size);
+
+  for(i = 0; i < size; i++)
+    if(index->values[i])
+      rasqal_free_literal(index->values[i]);
+  if(index->values)
+    RASQAL_FREE(rasqal_literal*, index->values);
+  if(index->entries)
+    RASQAL_FREE(rasqal_join_entry, index->entries);
+  memset(index, 0, sizeof(*index));
+}
+
+
+/* Hash the same columns in the same order on both sides. A missing value
+ * can match any term, so it cannot be restricted to a single bucket. */
+static int
+rasqal_join_bucket(rasqal_join_rowsource_context* con, rasqal_literal** values,
+                   int right)
+{
+  rasqal_row_compatible* map = con->rc_map;
+  size_t hash = 0;
+  int i;
+
+  for(i = 0; i < map->count; i++) {
+    rasqal_literal* value = values[map->offsets[i][right]];
+
+    if(!value)
+      return -1;
+    hash = (hash * 0x01000193U) ^ rasqal_literal_term_hash(value);
+  }
+  hash %= RASQAL_GOOD_CAST(size_t, con->index.count);
+  return RASQAL_GOOD_CAST(int, hash);
+}
+
+
+static rasqal_literal**
+rasqal_join_index_values(rasqal_join_index* index, int offset)
+{
+  return index->values + RASQAL_GOOD_CAST(size_t, offset) *
+                         RASQAL_GOOD_CAST(size_t, index->view.size);
+}
+
+
+static void
+rasqal_join_index_build(rasqal_join_rowsource_context* con)
+{
+  rasqal_join_index* index = &con->index;
+  int i;
+
+  /* Prepend in reverse order so each chain preserves input order. */
+  for(i = index->count; i > 0; i--) {
+    rasqal_join_entry* entry = &index->entries[i - 1];
+    rasqal_literal** values = rasqal_join_index_values(index, i - 1);
+    int bucket = rasqal_join_bucket(con, values, 1);
+    int* head = bucket < 0 ? &index->unbound : &index->entries[bucket].head;
+    entry->next = *head;
+    *head = i;
+  }
+}
+
+
+static rasqal_row*
+rasqal_join_index_next(rasqal_join_index* index)
+{
+  int number = index->match;
+
+  /* Merge the two chains in input order, including duplicates. */
+  if(index->wildcard && (!number || index->wildcard < number)) {
+    number = index->wildcard;
+    index->wildcard = index->entries[number - 1].next;
+  } else if(!number)
+    return NULL;
+  else if(index->scan)
+    index->match = number < index->count ? number + 1 : 0;
+  else
+    index->match = index->entries[number - 1].next;
+
+  index->view.values = rasqal_join_index_values(index, number - 1);
+  return &index->view;
+}
+
+
+/* With only two or three left rows an index costs more than rescanning.
+ * Save the fourth scan and hash it only if a fifth is needed. */
+#define RASQAL_JOIN_SAVE_SCAN 4
+
+
+static int
+rasqal_join_start_right(rasqal_join_rowsource_context* con)
+{
+  rasqal_join_index* index = &con->index;
+
+  if(index->entries) {
+    int bucket;
+    if(con->left->count == RASQAL_JOIN_SAVE_SCAN + 1)
+      rasqal_join_index_build(con);
+    bucket = rasqal_join_bucket(con, con->left_row->values, 0);
+    index->scan = bucket < 0;
+    index->match = index->scan ? 1 : index->entries[bucket].head;
+    index->wildcard = index->scan ? 0 : index->unbound;
+    con->state = JS_READ_INDEX;
+    return 0;
+  }
+
+  con->state = JS_READ_RIGHT;
+  if(con->endpoint) {
+    /* A SERVICE ?var on the right is evaluated for each left row. */
+    rasqal_service_endpoint_rowsource_set_binding(con->endpoint,
+        con->endpoint_offset < 0 ? NULL :
+        con->left_row->values[con->endpoint_offset]);
+  } else if(con->left->count > 1 && con->rc_map->count &&
+            (con->right->flags & RASQAL_ROWSOURCE_FLAGS_REPEATABLE)) {
+    int count = con->right->count;
+
+    /* Even an empty result can be expensive to reproduce after FILTER. */
+    if(!count) {
+      con->state = JS_READ_INDEX;
+      return 0;
+    }
+
+    /* Store just the bindings. Keep scanning on allocation failure. */
+    if(con->left->count == RASQAL_JOIN_SAVE_SCAN) {
+      size_t rows = RASQAL_GOOD_CAST(size_t, count);
+      size_t width = RASQAL_GOOD_CAST(size_t, con->right->size);
+      size_t max = ~RASQAL_GOOD_CAST(size_t, 0);
+
+      if(width && rows <= max / sizeof(*index->values) / width &&
+         rows <= max / sizeof(*index->entries)) {
+        index->values = RASQAL_CALLOC(rasqal_literal**, rows * width,
+                                      sizeof(*index->values));
+        index->entries = RASQAL_CALLOC(rasqal_join_entry*, rows,
+                                       sizeof(*index->entries));
+      }
+      if(index->values && index->entries) {
+        con->state = JS_SAVE_RIGHT;
+        index->capacity = count;
+        index->view.size = con->right->size;
+      } else
+        rasqal_join_index_clear(index);
+    }
+  }
+
+  return rasqal_rowsource_reset(con->right);
+}
+
+
+/* Preserve streaming for LIMIT and ASK. Discard a partial or changed scan. */
+static void
+rasqal_join_save_right(rasqal_join_rowsource_context* con, rasqal_row* row)
+{
+  rasqal_join_index* index = &con->index;
+
+  if(row && index->count < index->capacity && row->size == index->view.size) {
+    rasqal_literal** values = rasqal_join_index_values(index, index->count++);
+    int i;
+
+    for(i = 0; i < row->size; i++)
+      values[i] = rasqal_new_literal_from_literal(row->values[i]);
+  } else if(row || con->right->failed || index->count != index->capacity) {
+    rasqal_join_index_clear(index);
+    con->state = JS_READ_RIGHT;
+  }
+}
 
 
 static int
@@ -226,6 +418,7 @@ rasqal_join_rowsource_finish(rasqal_rowsource* rowsource, void *user_data)
 
   if(con->left_row)
     rasqal_free_row(con->left_row);
+  rasqal_join_index_clear(&con->index);
   
   if(con->left)
     rasqal_free_rowsource(con->left);
@@ -347,11 +540,8 @@ rasqal_join_rowsource_build_merged_row(rasqal_rowsource* rowsource,
   rasqal_row *row;
 
   row = rasqal_new_row_for_size(rowsource->world, rowsource->size);
-  if(!row) {
-    if(right_row)
-      rasqal_free_row(right_row);
+  if(!row)
     return NULL;
-  }
 
   rasqal_row_set_rowsource(row, rowsource);
   /* An unmatched OPTIONAL returns the original left solution. */
@@ -372,8 +562,6 @@ rasqal_join_rowsource_build_merged_row(rasqal_rowsource* rowsource,
 #endif
 
   rasqal_join_rowsource_bind_columns(rowsource, con, right_row, row);
-  if(right_row)
-    rasqal_free_row(right_row);
   
 #ifdef RASQAL_DEBUG
   if(rasqal_get_debug_level() >= 2) {
@@ -432,22 +620,47 @@ rasqal_join_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
 
       con->right_rows_joined_count = 0;
 
-      /* A SERVICE ?var on the right is evaluated for this left row */
-      if(con->endpoint)
-        rasqal_service_endpoint_rowsource_set_binding(con->endpoint,
-          con->endpoint_offset < 0 ? NULL :
-          con->left_row->values[con->endpoint_offset]);
-
-      if(rasqal_rowsource_reset(con->right)) {
+      if(rasqal_join_start_right(con)) {
         query->failed = 1;
         con->failed = 1;
         return NULL;
       }
-      con->state = JS_READ_RIGHT;
     }
 
+    /* Reject incompatible rows inside the scan. Neither the join state
+     * nor the left row changes until we find a candidate or reach EOF. */
+    if(con->state == JS_READ_INDEX) {
+      do {
+        right_row = rasqal_join_index_next(&con->index);
+      } while(right_row &&
+              !rasqal_row_compatible_check(con->rc_map, con->left_row, right_row));
+    } else if(con->state == JS_SAVE_RIGHT) {
+      right_row = rasqal_rowsource_read_row(con->right);
+      rasqal_join_save_right(con, right_row);
+      if(right_row &&
+         !rasqal_row_compatible_check(con->rc_map, con->left_row, right_row)) {
+        rasqal_free_row(right_row);
+        continue;
+      }
+    } else if(con->rc_map->count == 1) {
+      /* The left key stays fixed throughout this scan. */
+      int* offsets = con->rc_map->offsets[0];
+      rasqal_literal* left = con->left_row->values[offsets[0]];
+      int offset = offsets[1];
 
-    right_row = rasqal_rowsource_read_row(con->right);
+      while((right_row = rasqal_rowsource_read_row(con->right))) {
+        rasqal_literal* right = right_row->values[offset];
+        if(!left || !right || rasqal_literal_same_term(left, right))
+          break;
+        rasqal_free_row(right_row);
+      }
+    } else {
+      while((right_row = rasqal_rowsource_read_row(con->right))) {
+        if(rasqal_row_compatible_check(con->rc_map, con->left_row, right_row))
+          break;
+        rasqal_free_row(right_row);
+      }
+    }
 #ifdef RASQAL_DEBUG
     if(rasqal_get_debug_level() >= 2) {
       RASQAL_DEBUG2("rowsource %p read right row : ", rowsource);
@@ -472,13 +685,9 @@ rasqal_join_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
       continue;
     }
 
-    if(con->constant_join_condition == 0 ||
-       !rasqal_row_compatible_check(con->rc_map, con->left_row, right_row)) {
-      rasqal_free_row(right_row);
-      continue;
-    }
-
-    if(con->expr) {
+    if(con->constant_join_condition == 0)
+      bresult = 0;
+    else if(con->expr) {
       rasqal_literal *result;
       rasqal_row_evaluation evaluation;
       int error = 0;
@@ -550,9 +759,12 @@ rasqal_join_rowsource_read_row(rasqal_rowsource* rowsource, void *user_data)
     if(bresult) {
       con->right_rows_joined_count++;
       row = rasqal_join_rowsource_build_merged_row(rowsource, con, right_row);
-      break;
     }
-    rasqal_free_row(right_row);
+    /* The index lends its view. A streamed row belongs to this caller. */
+    if(con->state != JS_READ_INDEX)
+      rasqal_free_row(right_row);
+    if(bresult)
+      break;
   }
 
   if(row)
@@ -572,6 +784,7 @@ rasqal_join_rowsource_reset(rasqal_rowsource* rowsource, void *user_data)
 
   con->state = JS_START;
   con->failed = 0;
+  rasqal_join_index_clear(&con->index);
   
   rc = rasqal_rowsource_reset(con->left);
   if(rc)
@@ -735,6 +948,98 @@ const join_test_config_type join_test_config[JOIN_TESTS_COUNT] = {
 /* there is one variable 'b' that is joined on */
 #define EXPECTED_COLUMNS_COUNT (2 + 3 - 1)
 const char* const join_result_vars[] = { "a" , "b" , "c", "d" };
+
+
+/* Count right rows read, independent of the speed of the test machine. */
+static rasqal_row*
+read_join_input(rasqal_rowsource* rs, void* user_data)
+{
+  rasqal_row* row;
+  if(rs->count == 8)
+    return NULL;
+  if(user_data)
+    (*(int*)user_data)++;
+  row = rasqal_new_row(rs);
+  if(row)
+    row->values[0] = rasqal_new_integer_literal(rs->world,
+                                                RASQAL_LITERAL_INTEGER,
+                                                rs->count);
+  return row;
+}
+
+
+static int
+reset_join_input(rasqal_rowsource* rs, void* user_data)
+{
+  /* The rowsource resets rs->count. */
+  return 0;
+}
+
+
+static int
+test_join_reads(rasqal_query* query, int flags, int expected)
+{
+  static const rasqal_rowsource_handler handler = {
+    .version = 1, .name = "join-test", .read_row = read_join_input,
+    .reset = reset_join_input
+  };
+  rasqal_world* world = query->world;
+  rasqal_variables_table* vt = query->vars_table;
+  rasqal_variable* key = rasqal_variables_table_get(vt, 0);
+  rasqal_rowsource *left, *right, *join;
+  int reads = 0;
+  int pass;
+  int failed = 1;
+
+  left = rasqal_new_rowsource_from_handler(world, query, NULL, &handler, vt, 0);
+  right = rasqal_new_rowsource_from_handler(world, query, &reads, &handler, vt,
+                                           flags);
+  if(!left || !right || rasqal_rowsource_add_variable(left, key) < 0 ||
+     rasqal_rowsource_add_variable(right, key) < 0) {
+    if(left)
+      rasqal_free_rowsource(left);
+    if(right)
+      rasqal_free_rowsource(right);
+    return 1;
+  }
+  join = rasqal_new_join_rowsource(world, query, left, right,
+                                   RASQAL_JOIN_TYPE_NATURAL, NULL, NULL);
+  if(!join)
+    return 1;
+
+  /* Stop partway through the fourth scan, then reset after both a
+   * partial and a complete result. Neither may reuse stale rows. */
+  for(pass = 0; pass < 3; pass++) {
+    int i;
+    if(pass && rasqal_rowsource_reset(join))
+      goto tidy;
+    reads = 0;
+    for(i = 0; i < (pass ? 8 : 4); i++) {
+      rasqal_row* row = rasqal_rowsource_read_row(join);
+      int ok = row && row->values[0] && row->values[0]->value.integer == i;
+      if(row)
+        rasqal_free_row(row);
+      if(!ok || (!i && reads != 1))
+        goto tidy;
+    }
+    if(pass) {
+      rasqal_row* extra = rasqal_rowsource_read_row(join);
+      if(extra) {
+        rasqal_free_row(extra);
+        goto tidy;
+      }
+    }
+    if(reads != (pass ? expected : 28))
+      goto tidy;
+  }
+  failed = 0;
+
+  tidy:
+  if(failed)
+    fprintf(stderr, "Join pass %d failed after %d right reads\n", pass, reads);
+  rasqal_free_rowsource(join);
+  return failed;
+}
 
 
 int
@@ -926,6 +1231,9 @@ main(int argc, char *argv[])
     
     /* end test_count loop */
   }
+
+  failures += test_join_reads(query, 0, 64);
+  failures += test_join_reads(query, RASQAL_ROWSOURCE_FLAGS_REPEATABLE, 32);
   
   tidy:
   if(seq)

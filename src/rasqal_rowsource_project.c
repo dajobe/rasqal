@@ -297,6 +297,20 @@ rasqal_new_project_rowsource(rasqal_world *world,
   con->projection_variables = rasqal_variable_copy_variable_sequence(projection_variables);
   con->is_root_projection = is_root_projection;
 
+  /* A plain projection preserves repeatability. Expressions may generate
+   * fresh terms or consult bindings outside the input row. */
+  if(rowsource->flags & RASQAL_ROWSOURCE_FLAGS_REPEATABLE) {
+    int i;
+    int size = raptor_sequence_size(projection_variables);
+    for(i = 0; i < size; i++) {
+      rasqal_variable* v = (rasqal_variable*)raptor_sequence_get_at(projection_variables, i);
+      if(!v || v->expression)
+        break;
+    }
+    if(i == size)
+      flags |= RASQAL_ROWSOURCE_FLAGS_REPEATABLE;
+  }
+
   return rasqal_new_rowsource_from_handler(world, query,
                                            con,
                                            &rasqal_project_rowsource_handler,

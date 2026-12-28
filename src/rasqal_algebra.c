@@ -2734,27 +2734,6 @@ rasqal_agg_expr_var_compare(void* user_data, const void* a, const void* b)
 
 
 /**
- * rasqal_aggregate_sharing_is_unproven:
- * @user_data: unused visitor context
- * @e: current node in the aggregate expression
- *
- * INTERNAL - Stop the visit at an extension function or graph pattern.
- *
- * Extension functions have no purity guarantee and the comparator cannot
- * establish equivalence of the graph patterns in EXISTS and NOT EXISTS.
- *
- * Return value: non-zero to exclude the entire aggregate from the map
- */
-static int
-rasqal_aggregate_sharing_is_unproven(void* user_data, rasqal_expression* e)
-{
-  (void)user_data;
-  return e->op == RASQAL_EXPR_FUNCTION || e->op == RASQAL_EXPR_EXISTS ||
-         e->op == RASQAL_EXPR_NOT_EXISTS;
-}
-
-
-/**
  * rasqal_algebra_extract_aggregate_expression_visit:
  * @user_data: #rasqal_algebra_aggregate for the current SELECT
  * @e: expression node visited in SELECT, HAVING or ORDER BY
@@ -2788,9 +2767,7 @@ rasqal_algebra_extract_aggregate_expression_visit(void *user_data,
   if(!rasqal_expression_is_aggregate(e))
     return 0;
 
-  share = !rasqal_expression_is_volatile(e) &&
-          !rasqal_expression_visit(e, rasqal_aggregate_sharing_is_unproven,
-                                   NULL);
+  share = rasqal_expression_is_repeatable(e);
   if(share) {
     v = (rasqal_variable*)rasqal_map_search(ae->agg_vars, e);
     if(v)
