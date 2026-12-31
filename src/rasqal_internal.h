@@ -2019,10 +2019,13 @@ struct rasqal_world_s {
   void *generate_bnodeid_handler_user_data;
   rasqal_generate_bnodeid_handler generate_bnodeid_handler;
 
-  /* used for NOW() value */
+  /* used for NOW() value outside the evaluation of a query execution */
   struct timeval now;
   /* set when now is a cached value */
   unsigned int now_set : 1;
+  /* NOW() value of the query execution being evaluated or NULL if none.
+   * Shared pointer into its rasqal_query_results */
+  struct timeval* execution_now;
 
   rasqal_warning_level warning_level;
 

@@ -1155,7 +1155,8 @@ rasqal_world_generate_bnodeid(rasqal_world* world,
  * Internal - Mark current now value as invalid
  *
  * Intended to be run before starting a query so that the
- * value is recalculated.
+ * value is recalculated.  This does not alter the value of any query
+ * execution that has already started.
  *
  * Return value: non-0 on failure
  */
@@ -1179,12 +1180,19 @@ rasqal_world_reset_now(rasqal_world* world)
  *
  * Internal - Get current now timeval
  *
+ * This is the value of the query execution being evaluated, if any.
+ * Otherwise it is the value for expressions evaluated directly, which
+ * stays the same until the next query execution starts.
+ *
  * Return value: pointer to timeval or NULL on failure
  */
 struct timeval*
 rasqal_world_get_now_timeval(rasqal_world* world)
 {
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(world, rasqal_world, NULL);
+
+  if(world->execution_now)
+    return world->execution_now;
 
   if(!world->now_set) {
     if(gettimeofday(&world->now, NULL))

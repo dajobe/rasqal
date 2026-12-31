@@ -1688,10 +1688,7 @@ rasqal_expression_is_constant(rasqal_expression* e)
   switch(e->op) {
     case RASQAL_EXPR_CURRENT_DATETIME:
     case RASQAL_EXPR_NOW:
-      /* Constant - set once at the first execution of the expression in
-       * a query execution after rasqal_world_reset_now() removes any
-       * existing value.
-       */
+      /* Constant - set once at the start of each query execution */
       result = 1;
       break;
       

@@ -202,6 +202,12 @@ struct rasqal_query_results_s {
 
   /* non-0 if @vars_table has been initialized from first row */
   int vars_table_init;
+
+  /* NOW() value for all of this execution.  Rows may be evaluated after
+   * other executions start, so each call into the execution engine that
+   * can evaluate expressions sets world->execution_now to this and
+   * restores the previous value afterwards. */
+  struct timeval now;
 };
     
 
@@ -439,6 +445,8 @@ rasqal_query_results_execute_with_engine(rasqal_query_results* query_results,
   int rc = 0;
   size_t ex_data_size;
   rasqal_query* query;
+  struct timeval* previous_now;
+  struct timeval* now;
   
 
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(query_results, rasqal_query_results, 1);
@@ -476,8 +484,19 @@ rasqal_query_results_execute_with_engine(rasqal_query_results* query_results,
   } else
     query_results->execution_data = NULL;
 
-  /* Update the current datetime once per query execution */
+  /* Update the current datetime once per query execution.  This may be
+   * called while another execution is being evaluated. */
+  previous_now = query->world->execution_now;
+  query->world->execution_now = NULL;
   rasqal_world_reset_now(query->world);
+  now = rasqal_world_get_now_timeval(query->world);
+  if(now)
+    query_results->now = *now;
+  query->world->execution_now = previous_now;
+  if(!now) {
+    query_results->failed = 1;
+    return 1;
+  }
   
   if(query_results->execution_factory->execute_init) {
     rasqal_engine_error execution_error = RASQAL_ENGINE_OK;
@@ -486,7 +505,9 @@ rasqal_query_results_execute_with_engine(rasqal_query_results* query_results,
     if(query_results->store_results)
       execution_flags |= 1;
 
+    query->world->execution_now = &query_results->now;
     rc = query_results->execution_factory->execute_init(query_results->execution_data, query, query_results, execution_flags, &execution_error);
+    query->world->execution_now = previous_now;
 
     if(rc || execution_error != RASQAL_ENGINE_OK) {
       query_results->failed = 1;
@@ -855,6 +876,7 @@ rasqal_query_results_ensure_have_row_internal(rasqal_query_results* query_result
   } else if(!query_results->finished && query_results->execution_factory &&
             query_results->execution_factory->get_row) {
     rasqal_engine_error execution_error = RASQAL_ENGINE_OK;
+    struct timeval* previous_now = query_results->world->execution_now;
 
     /* handle limit/offset for incremental get_row() */
     while(1) {
@@ -865,7 +887,9 @@ rasqal_query_results_ensure_have_row_internal(rasqal_query_results* query_result
       if(check > 0)
         break;
 
+      query_results->world->execution_now = &query_results->now;
       query_results->row = query_results->execution_factory->get_row(query_results->execution_data, &execution_error);
+      query_results->world->execution_now = previous_now;
       if(execution_error == RASQAL_ENGINE_FAILED) {
         query_results->failed = 1;
         break;
@@ -1891,8 +1915,11 @@ rasqal_query_results_execute_and_store_results(rasqal_query_results* query_resul
 
   if(query_results->execution_factory->get_all_rows) {
     rasqal_engine_error execution_error = RASQAL_ENGINE_OK;
+    struct timeval* previous_now = query_results->world->execution_now;
     
+    query_results->world->execution_now = &query_results->now;
     seq = query_results->execution_factory->get_all_rows(query_results->execution_data, &execution_error);
+    query_results->world->execution_now = previous_now;
     if(execution_error == RASQAL_ENGINE_FAILED)
       query_results->failed = 1;
   }
