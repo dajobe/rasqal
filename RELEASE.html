@@ -123,6 +123,7 @@
 <li><a href="https://github.com/dajobe/rasqal/issues/190">190</a>: Unknown SPARQL string escapes are accepted and lose their backslash</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/191">191</a>: Nested GRAPH patterns sharing ?g write past the end of a result row</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/192">192</a>: CSV and TSV results readers treat NA, NULL and \N as unbound</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/200">200</a>: NOW() can change between rows when another query executes in the same world</li>
 </ul>
 
 <h3>Changes that may affect existing queries and programs</h3>
@@ -208,6 +209,10 @@ Fixes <a href="https://github.com/dajobe/rasqal/issues/167">Issue #167</a></li>
 was an error, and a double very close to zero such as
 <code>1e-20</code> is true, where it was false.
 Fixes <a href="https://github.com/dajobe/rasqal/issues/150">Issue #150</a> and <a href="https://github.com/dajobe/rasqal/issues/157">Issue #157</a></li>
+<li><code>NOW()</code> in <code>FILTER</code>, <code>BIND</code> and
+<code>ORDER BY</code> is now the time of each execution of a prepared
+query, not the time when it was prepared.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/200">Issue #200</a></li>
 <li>Subtraction written without spaces: <code>5-2</code> gave 7 and now
 gives 3.</li>
 </ul>
@@ -395,6 +400,9 @@ Fixes <a href="https://github.com/dajobe/rasqal/issues/185">Issue #185</a> and <
 of a 32-bit integer on systems with a 64-bit <code>time_t</code>.
 Fixes <a href="https://github.com/dajobe/rasqal/issues/187">Issue #187</a></li>
 <li>Fixed <code>NOW()</code> on Windows.</li>
+<li><code>NOW()</code> has one value throughout each query execution,
+even when executions overlap, and a new value in the next execution.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/200">Issue #200</a></li>
 <li>Fixed comparisons of <code>xsd:date</code> values, casts between
 dates and dateTimes, and <code>TIMEZONE()</code> for offsets of ten
 hours or more.  <code>TO_UNIXTIME()</code> now uses the timezone and
