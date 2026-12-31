@@ -1,3 +1,60 @@
+2026-12-31  Dave Beckett <dave@dajobe.org>
+
+	* RELEASE.html: Added the NOW() fixes to the release notes (#200)
+
+	* tests/engine/rasqal_now_test.c, tests/engine/Makefile.am,
+	tests/engine/CMakeLists.txt, tests/engine/manifest.ttl: Added tests
+	for NOW() in overlapping, nested and repeated executions (#200)
+
+	* src/rasqal_query_transform.c (rasqal_expression_foreach_find_now,
+	rasqal_expression_foreach_fold): Kept NOW() and CURRENT_DATETIME()
+	in prepared queries.  FILTER, BIND and ORDER BY used the time of
+	preparation in every execution.  Fixes #200
+
+	* src/rasqal_query_results.c
+	(rasqal_query_results_execute_with_engine,
+	rasqal_query_results_ensure_have_row_internal,
+	rasqal_query_results_execute_and_store_results),
+	src/rasqal_general.c (rasqal_world_get_now_timeval),
+	src/rasqal_internal.h: Gave each query execution its own NOW()
+	value, which starting another query could change (#200)
+
+2026-12-30  Dave Beckett <dave@dajobe.org>
+
+	* utils/rasqal-compare.c (rasqal_compare_print_differences): Removed
+	the unused triple differences from the output
+
+	* tests/sparql_test_framework/runners/: Kept the existing graph
+	comparisons in the SPARQL test runner when it uses rasqal-compare
+
+	* src/rasqal.h.in, src/rasqal_query_results_compare.c,
+	src/rasqal_query_results_compare.h, src/Makefile.am,
+	src/CMakeLists.txt, utils/rasqal-compare.c, docs/: Made the query
+	results comparison API, which was new since 0.9.33, private.
+	Rejected graph results, since different graphs could compare as
+	equal (#196).  Fixes #199
+
+	* tests/sparql_test_framework/tests/runners/test_sparql.py: Checked
+	expected comparison errors instead of printing them
+
+	* RELEASE.html: Added the CSV and TSV results fix to the release
+	notes (#192)
+
+	* src/rasqal_format_sv.c (rasqal_rowsource_sv_init): Fixed CSV and
+	TSV results reading NA, NULL and \N as unbound, which began with a
+	libsv update after 0.9.33.  Fixes #192
+
+	* libsv: Updated to cc27d09
+
+2026-12-28  Dave Beckett <dave@dajobe.org>
+
+	* utils/test-mcp-server.py: Accepted the syntax error messages of
+	newer Raptor versions, which quote a whole non-ASCII character
+
+	* src/rasqal_query_transform.c (rasqal_query_merge_graph_patterns):
+	Compared the triple columns directly, as CodeQL reported the check
+	as a signed overflow test
+
 2026-12-27  Dave Beckett <dave@dajobe.org>
 
 	* RELEASE.html: Updated the release notes for the protocol
