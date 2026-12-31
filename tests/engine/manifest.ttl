@@ -10,6 +10,10 @@
        rdfs:comment "Execute a prepared query with different graph sets" ;
        mf:action "./rasqal_reuse_test" ]
      [ a t:PositiveTest ;
+       mf:name "rasqal_now_test" ;
+       rdfs:comment "NOW() has one value in each query execution" ;
+       mf:action "./rasqal_now_test" ]
+     [ a t:PositiveTest ;
        mf:name "rasqal_order_test" ;
        rdfs:comment "sparql query rasqal_order_test" ;
        mf:action "./rasqal_order_test ../../data/" ]
