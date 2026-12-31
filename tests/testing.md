@@ -477,11 +477,11 @@ execution behavior:
 
 - **`RASQAL_COMPARE_ENABLE=yes`**: Automatically enables the
   `--use-rasqal-compare` flag for all test executions. When set to `"yes"`
-  (case-insensitive), the framework will automatically use the `rasqal-compare`
-  utility for result comparison instead of the default textual comparison
-  method. This is particularly useful for graph result comparison, as
-  `rasqal-compare` provides more robust RDF graph isomorphism checking. The
-  environment variable is checked by:
+  (case-insensitive), the framework checks that the experimental
+  `rasqal-compare` utility is available. The runner always uses its own RDF
+  comparison for graph results because the utility accepts only SELECT and ASK
+  results. The following commands check the environment variable:
+
   - `run-test-suites` (test orchestrator)
   - `create-test-plan` (test plan generator)
   Setting this variable is equivalent to passing `--use-rasqal-compare` to all

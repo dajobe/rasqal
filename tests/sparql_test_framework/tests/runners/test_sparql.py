@@ -45,7 +45,6 @@ from sparql_test_framework.manifest import ManifestParser
 from sparql_test_framework.runners.query_executor import QueryExecutor, QueryResult
 from sparql_test_framework.runners.rdf_results import rdf_rows, same_bindings
 from sparql_test_framework.test_types import (
-    DIFF_EXIT_ERROR,
     EXIT_COMPARISON_ERROR, EXIT_FAILURE, EXIT_SUCCESS, EXIT_USAGE_ERROR,
     ROQET_EXIT_WARNINGS, Namespaces, TestResult, TestType,
 )
@@ -198,20 +197,24 @@ class TestSparqlTestRunner(SparqlTestFrameworkTestBase):
                 self.assertEqual(final["result"], expected)
                 self.assertTrue(final["detail"])
 
-    def test_external_comparison_error(self):
+    def test_graph_with_rasqal_compare_enabled(self):
         from sparql_test_framework.runners.result_comparer import ResultComparer
 
-        with TemporaryDirectory() as directory:
-            config = SimpleNamespace(get_temp_file=lambda name: Path(directory) / name)
-            comparer = ResultComparer()
-            comparer.rasqal_compare_path = "rasqal-compare"
-            with patch(
-                "sparql_test_framework.runners.result_comparer.run_command",
-                return_value=(DIFF_EXIT_ERROR, "", "invalid graph"),
-            ):
-                result = comparer._compare_with_rasqal_compare("", "bad", config)
-            self.assertFalse(result.is_match)
-            self.assertIn("invalid graph", result.error_message)
+        config = SimpleNamespace(result_file=None)
+        with patch("sparql_test_framework.runners.result_comparer.find_tool",
+                   return_value="rasqal-compare"):
+            comparer = ResultComparer(use_rasqal_compare=True)
+        expected = '_:a <urn:p> "a" .'
+        for value, equal in (("a", True), ("b", False)):
+            actual = f'_:b <urn:p> "{value}" .'
+            result = comparer.compare_results(actual, expected, "graph", config)
+            self.assertEqual(result.comparison_method, "rdf", result.error_message)
+            self.assertEqual(result.is_match, equal)
+        with self.captured_comparison_errors() as errors:
+            result = comparer.compare_results("", "bad", "graph", config)
+        self.assertFalse(result.is_match)
+        self.assertIn("Cannot parse RDF result", result.error_message)
+        self.assertEqual(errors, [result.error_message])
 
     def test_csv_manifest_results(self):
         root = Path(__file__).resolve().parents[3] / "sparql/sparql11-test-suite/csv-tsv-res"
@@ -411,7 +414,7 @@ class TestSparqlTestRunner(SparqlTestFrameworkTestBase):
         help_text = help_output.getvalue()
 
         self.assertIn("--use-rasqal-compare", help_text)
-        self.assertIn("Use rasqal-compare utility", help_text)
+        self.assertIn("Check for rasqal-compare", help_text)
 
     def test_use_rasqal_compare_flag_is_optional(self):
         """Test that --use-rasqal-compare flag is optional (no argument required)."""
