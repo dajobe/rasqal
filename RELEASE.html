@@ -122,6 +122,7 @@
 <li><a href="https://github.com/dajobe/rasqal/issues/189">189</a>: Repacking the Rasqal source tarball loses SPARQL 1.1 tests because nested manifests are missing</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/190">190</a>: Unknown SPARQL string escapes are accepted and lose their backslash</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/191">191</a>: Nested GRAPH patterns sharing ?g write past the end of a result row</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/192">192</a>: CSV and TSV results readers treat NA, NULL and \N as unbound</li>
 </ul>
 
 <h3>Changes that may affect existing queries and programs</h3>
@@ -527,6 +528,11 @@ query.  It is now <code>INF</code> or <code>-INF</code>, but was
 
 <p>Fixed reading CSV and TSV results that have a header and no rows.
 Fixes <a href="https://github.com/dajobe/rasqal/issues/78">Issue #78</a></p>
+
+<p>Fixed reading the values <code>NA</code>, <code>NULL</code> and
+<code>\N</code> as unbound in CSV and TSV results.  This affected
+development versions since August 2025, and not 0.9.33.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/192">Issue #192</a></p>
 
 <p>Results in RDF that contain syntax errors are now rejected.
 Fixes <a href="https://github.com/dajobe/rasqal/issues/129">Issue #129</a></p>
