@@ -1149,6 +1149,7 @@ rasqal_query_results_rewind(rasqal_query_results* query_results)
     query_results->row = NULL;
   }
   query_results->finished = (size == 0);
+  query_results->current_triple_result = -1;
   
   if(query && !limit)
     query_results->finished = 1;
@@ -2517,6 +2518,117 @@ test_rdf_results_lengths(rasqal_world* world)
 }
 
 
+/* Rewinding must go back to the first triple, however many were read. */
+static int
+test_graph_rewind(rasqal_world* world, const char* query_string,
+                  const char* graph_string, const char* expected)
+{
+  const int expected_count = RASQAL_GOOD_CAST(int, strlen(expected));
+  raptor_uri* base;
+  rasqal_query* query = NULL;
+  rasqal_query_results* results = NULL;
+  int before = 0;
+  int failed = 1;
+
+  base = raptor_new_uri(rasqal_world_get_raptor(world),
+                        (const unsigned char*)"http://example.org/");
+  if(!base)
+    goto tidy;
+
+  for(before = 0; before <= expected_count; before++) {
+    char got[16];
+    int count = 0;
+    int i;
+
+    if(query_string) {
+      query = rasqal_new_query(world, "sparql", NULL);
+      if(!query ||
+         rasqal_query_prepare(query, (const unsigned char*)query_string, NULL) ||
+         rasqal_query_set_store_results(query, 1))
+        goto tidy;
+      results = rasqal_query_execute(query);
+    } else
+      results = rasqal_new_query_results_from_string(world,
+          RASQAL_QUERY_RESULTS_GRAPH, base, graph_string, 0);
+    if(!results)
+      goto tidy;
+
+    for(i = 0; i < before; i++) {
+      if(!rasqal_query_results_get_triple(results))
+        goto tidy;
+      rasqal_query_results_next_triple(results);
+    }
+    if(rasqal_query_results_rewind(results))
+      goto tidy;
+
+    /* Each object is one character, so together they identify the triples */
+    while(count < RASQAL_GOOD_CAST(int, sizeof(got)) - 1) {
+      raptor_statement* triple = rasqal_query_results_get_triple(results);
+      if(!triple)
+        break;
+      got[count++] = RASQAL_GOOD_CAST(char, triple->object->value.literal.string[0]);
+      if(rasqal_query_results_next_triple(results))
+        break;
+    }
+    got[count] = '\0';
+    if(strcmp(got, expected)) {
+      fprintf(stderr, "Rewinding after %d triples of %s gave '%s', expected '%s'\n",
+              before, query_string ? query_string : "a loaded graph", got,
+              expected);
+      goto tidy;
+    }
+
+    rasqal_free_query_results(results);
+    results = NULL;
+    if(query)
+      rasqal_free_query(query);
+    query = NULL;
+  }
+  failed = 0;
+
+  tidy:
+  if(failed)
+    fprintf(stderr, "Graph rewind test failed after reading %d triples\n",
+            before);
+  if(results)
+    rasqal_free_query_results(results);
+  if(query)
+    rasqal_free_query(query);
+  if(base)
+    raptor_free_uri(base);
+  return failed;
+}
+
+
+static int
+test_graph_rewinds(rasqal_world* world)
+{
+  /* Two triples for each of three rows */
+#define REWIND_QUERY(modifiers) \
+    "CONSTRUCT { <urn:s> <urn:p> ?x . <urn:s> <urn:p> ?y } " \
+    "WHERE { VALUES (?x ?y) { (1 2) (3 4) (5 6) } } " modifiers
+  int failed = 0;
+
+  failed += test_graph_rewind(world, REWIND_QUERY(""), NULL, "123456");
+  failed += test_graph_rewind(world, REWIND_QUERY("LIMIT 2"), NULL, "1234");
+  failed += test_graph_rewind(world, REWIND_QUERY("OFFSET 1"), NULL, "3456");
+  failed += test_graph_rewind(world, REWIND_QUERY("LIMIT 0"), NULL, "");
+#undef REWIND_QUERY
+  /* The first template triple of the first row has no subject, so it is
+   * skipped with a warning */
+  rasqal_world_set_warning_level(world, 0);
+  failed += test_graph_rewind(world,
+      "CONSTRUCT { ?s <urn:p> 1 . <urn:s> <urn:p> ?x } "
+      "WHERE { VALUES (?s ?x) { (UNDEF 2) (<urn:s> 3) } }", NULL, "213");
+  rasqal_world_set_warning_level(world, RASQAL_WARNING_LEVEL_DEFAULT);
+
+  if(raptor_world_is_parser_name(rasqal_world_get_raptor(world), "turtle"))
+    failed += test_graph_rewind(world, NULL,
+        "<urn:s> <urn:p> \"1\", \"2\", \"3\" .", "123");
+  return failed;
+}
+
+
 static void
 test_rdf_results_log_handler(void* user_data, raptor_log_message* message)
 {
@@ -3461,6 +3573,11 @@ main(int argc, char *argv[])
   if(test_empty_bindings(world, "http://example.org/test.csv", "v\r\n") ||
      test_empty_bindings(world, "http://example.org/test.tsv", "?v\n")) {
     fprintf(stderr, "%s: FAILED empty CSV/TSV results test\n", program);
+    failures++;
+  }
+
+  if(test_graph_rewinds(world)) {
+    fprintf(stderr, "%s: FAILED graph results rewind test\n", program);
     failures++;
   }
 
