@@ -617,6 +617,10 @@ rasqal_rowsource_sv_init(rasqal_rowsource* rowsource, void *user_data)
   if(!con->t)
     return 1;
 
+  /* Only empty fields are unbound. By default libsv also returns NA, NULL
+   * and \N as empty fields. */
+  sv_set_option(con->t, SV_OPTION_NULL_VALUES, (char**)NULL, 0);
+
   if(con->data_is_turtle)
     /* Preserve RDF quoting and escapes for the TSV term parser. */
     sv_set_option(con->t, SV_OPTION_QUOTE_CHAR, 0);

@@ -276,6 +276,31 @@ class TestRoqetResults(CommandLineTest):
         self.assertEqual(result.stdout,
                          '?uri\t?number\t?quoted\t?missing\n"<urn:x>"\t"7"\t"chat, \\"hi\\""\t\n')
 
+    def test_sv_null_words_are_values(self):
+        for word in ("NA", "NULL", "\\N"):
+            escaped = word.replace("\\", "\\\\")
+            for format_name, content in (
+                ("csv", f"x,y\r\n{word},1\r\n,2\r\n"),
+                ("csv", f'x,y\r\n"{word}",1\r\n"",2\r\n'),
+                ("tsv", f'?x\t?y\n{word}\t"1"\n\t"2"\n'),
+            ):
+                with self.subTest(format=format_name, content=content):
+                    result = self.read_results(format_name, content)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout, f'?x\t?y\n"{escaped}"\t"1"\n\t"2"\n')
+
+    def test_sv_null_words_are_variable_names(self):
+        for format_name, content in (
+            ("csv", "NA,NULL\r\na,b\r\n"),
+            ("csv", '"NA","NULL"\r\na,b\r\n'),
+            ("tsv", '?NA\t?NULL\n"a"\t"b"\n'),
+        ):
+            with self.subTest(format=format_name, content=content):
+                result = self.read_results(format_name, content)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, "")
+                self.assertEqual(result.stdout, '?NA\t?NULL\n"a"\t"b"\n')
+
     def test_rdf_results_syntax(self):
         rs = "http://www.w3.org/2001/sw/DataAccess/tests/result-set#"
         turtle = f'@prefix rs: <{rs}> .\n[] a rs:ResultSet ; rs:resultVariable "v" '
