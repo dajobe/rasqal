@@ -369,7 +369,7 @@ print_diff_output(rasqal_query_results_compare_result* result,
 
   if(!diff_format || !strcmp(diff_format, "readable")) {
     /* Human-readable diff with structured data */
-    printf("Found %d differences:\n", result->differences_count + result->triple_differences_count);
+    printf("Found %d differences:\n", result->differences_count);
 
     /* String differences */
     for(i = 0; i < result->differences_count; i++) {
@@ -382,32 +382,9 @@ print_diff_output(rasqal_query_results_compare_result* result,
       }
       printf("\n");
     }
-
-    /* Triple differences */
-    for(i = 0; i < result->triple_differences_count; i++) {
-      rasqal_query_results_compare_triple_difference* diff = &result->triple_differences[i];
-      printf("  %d: %s", result->differences_count + i + 1, diff->description);
-      if(diff->expected_triple && diff->actual_triple) {
-        unsigned char *subj1, *pred1, *obj1, *subj2, *pred2, *obj2;
-        subj1 = raptor_term_to_string(diff->expected_triple->subject);
-        pred1 = raptor_term_to_string(diff->expected_triple->predicate);
-        obj1 = raptor_term_to_string(diff->expected_triple->object);
-        subj2 = raptor_term_to_string(diff->actual_triple->subject);
-        pred2 = raptor_term_to_string(diff->actual_triple->predicate);
-        obj2 = raptor_term_to_string(diff->actual_triple->object);
-        printf(" (expected: <%s> <%s> <%s>, actual: <%s> <%s> <%s>)",
-               subj1, pred1, obj1, subj2, pred2, obj2);
-        raptor_free_memory(subj1);
-        raptor_free_memory(pred1);
-        raptor_free_memory(obj1);
-        raptor_free_memory(subj2);
-        raptor_free_memory(pred2);
-        raptor_free_memory(obj2);
-      }
-    }
   } else if(!strcmp(diff_format, "unified")) {
     /* Enhanced unified diff format with structured data */
-    int total_differences = result->differences_count + result->triple_differences_count;
+    int total_differences = result->differences_count;
 
     printf("--- expected\n");
     printf("+++ actual\n");
@@ -433,48 +410,6 @@ print_diff_output(rasqal_query_results_compare_result* result,
           printf(" %s\n", str_diff->description);
         }
       }
-
-      /* Triple differences */
-      for(i = 0; i < result->triple_differences_count; i++) {
-        rasqal_query_results_compare_triple_difference* trip_diff = &result->triple_differences[i];
-        if(trip_diff->expected_triple && trip_diff->actual_triple) {
-          unsigned char *subj1, *pred1, *obj1, *subj2, *pred2, *obj2;
-          subj1 = raptor_term_to_string(trip_diff->expected_triple->subject);
-          pred1 = raptor_term_to_string(trip_diff->expected_triple->predicate);
-          obj1 = raptor_term_to_string(trip_diff->expected_triple->object);
-          subj2 = raptor_term_to_string(trip_diff->actual_triple->subject);
-          pred2 = raptor_term_to_string(trip_diff->actual_triple->predicate);
-          obj2 = raptor_term_to_string(trip_diff->actual_triple->object);
-          printf("-%s %s %s\n", subj1, pred1, obj1);
-          printf("+%s %s %s\n", subj2, pred2, obj2);
-          raptor_free_memory(subj1);
-          raptor_free_memory(pred1);
-          raptor_free_memory(obj1);
-          raptor_free_memory(subj2);
-          raptor_free_memory(pred2);
-          raptor_free_memory(obj2);
-        } else if(trip_diff->expected_triple) {
-          unsigned char *subj, *pred, *obj;
-          subj = raptor_term_to_string(trip_diff->expected_triple->subject);
-          pred = raptor_term_to_string(trip_diff->expected_triple->predicate);
-          obj = raptor_term_to_string(trip_diff->expected_triple->object);
-          printf("-%s %s %s\n", subj, pred, obj);
-          raptor_free_memory(subj);
-          raptor_free_memory(pred);
-          raptor_free_memory(obj);
-          /* No + line - triple is missing in actual */
-        } else if(trip_diff->actual_triple) {
-          /* No - line - triple is missing in expected */
-          unsigned char *subj, *pred, *obj;
-          subj = raptor_term_to_string(trip_diff->actual_triple->subject);
-          pred = raptor_term_to_string(trip_diff->actual_triple->predicate);
-          obj = raptor_term_to_string(trip_diff->actual_triple->object);
-          printf("+%s %s %s\n", subj, pred, obj);
-          raptor_free_memory(subj);
-          raptor_free_memory(pred);
-          raptor_free_memory(obj);
-        }
-      }
       printf("\nSummary: %d differences found\n", total_differences);
     }
   } else if(!strcmp(diff_format, "json")) {
@@ -482,7 +417,6 @@ print_diff_output(rasqal_query_results_compare_result* result,
     printf("{\n");
     printf("  \"equal\": %s,\n", result->equal ? "true" : "false");
     printf("  \"differences_count\": %d,\n", result->differences_count);
-    printf("  \"triple_differences_count\": %d,\n", result->triple_differences_count);
 
     /* String differences */
     printf("  \"differences\": [\n");
@@ -499,47 +433,6 @@ print_diff_output(rasqal_query_results_compare_result* result,
         printf(",");
       printf("\n");
     }
-    printf("  ],\n");
-
-    /* Triple differences */
-    printf("  \"triple_differences\": [\n");
-    for(i = 0; i < result->triple_differences_count; i++) {
-      rasqal_query_results_compare_triple_difference* json_trip_diff = &result->triple_differences[i];
-      printf("    {\n");
-      printf("      \"description\": \"%s\"", json_trip_diff->description);
-      if(json_trip_diff->expected_triple) {
-        unsigned char *subj, *pred, *obj;
-        subj = raptor_term_to_string(json_trip_diff->expected_triple->subject);
-        pred = raptor_term_to_string(json_trip_diff->expected_triple->predicate);
-        obj = raptor_term_to_string(json_trip_diff->expected_triple->object);
-        printf(",\n      \"expected_triple\": {\n");
-        printf("        \"subject\": \"%s\",\n", subj);
-        printf("        \"predicate\": \"%s\",\n", pred);
-        printf("        \"object\": \"%s\"\n", obj);
-        printf("      }");
-        raptor_free_memory(subj);
-        raptor_free_memory(pred);
-        raptor_free_memory(obj);
-      }
-      if(json_trip_diff->actual_triple) {
-        unsigned char *subj, *pred, *obj;
-        subj = raptor_term_to_string(json_trip_diff->actual_triple->subject);
-        pred = raptor_term_to_string(json_trip_diff->actual_triple->predicate);
-        obj = raptor_term_to_string(json_trip_diff->actual_triple->object);
-        printf(",\n      \"actual_triple\": {\n");
-        printf("        \"subject\": \"%s\",\n", subj);
-        printf("        \"predicate\": \"%s\",\n", pred);
-        printf("        \"object\": \"%s\"\n", obj);
-        printf("      }");
-        raptor_free_memory(subj);
-        raptor_free_memory(pred);
-        raptor_free_memory(obj);
-      }
-      printf("\n    }");
-      if(i < result->triple_differences_count - 1)
-        printf(",");
-      printf("\n");
-    }
     printf("  ]\n");
     printf("}\n");
   } else if(!strcmp(diff_format, "xml")) {
@@ -548,7 +441,6 @@ print_diff_output(rasqal_query_results_compare_result* result,
     printf("<comparison>\n");
     printf("  <equal>%s</equal>\n", result->equal ? "true" : "false");
     printf("  <differences_count>%d</differences_count>\n", result->differences_count);
-    printf("  <triple_differences_count>%d</triple_differences_count>\n", result->triple_differences_count);
 
     /* String differences */
     printf("  <differences>\n");
@@ -563,50 +455,11 @@ print_diff_output(rasqal_query_results_compare_result* result,
       printf("    </difference>\n");
     }
     printf("  </differences>\n");
-
-    /* Triple differences */
-    printf("  <triple_differences>\n");
-    for(i = 0; i < result->triple_differences_count; i++) {
-      rasqal_query_results_compare_triple_difference* xml_trip_diff = &result->triple_differences[i];
-      printf("    <triple_difference>\n");
-      printf("      <description>%s</description>\n", xml_trip_diff->description);
-      if(xml_trip_diff->expected_triple) {
-        unsigned char *subj, *pred, *obj;
-        subj = raptor_term_to_string(xml_trip_diff->expected_triple->subject);
-        pred = raptor_term_to_string(xml_trip_diff->expected_triple->predicate);
-        obj = raptor_term_to_string(xml_trip_diff->expected_triple->object);
-        printf("      <expected_triple>\n");
-        printf("        <subject>%s</subject>\n", subj);
-        printf("        <predicate>%s</predicate>\n", pred);
-        printf("        <object>%s</object>\n", obj);
-        printf("      </expected_triple>\n");
-        raptor_free_memory(subj);
-        raptor_free_memory(pred);
-        raptor_free_memory(obj);
-      }
-      if(xml_trip_diff->actual_triple) {
-        unsigned char *subj, *pred, *obj;
-        subj = raptor_term_to_string(xml_trip_diff->actual_triple->subject);
-        pred = raptor_term_to_string(xml_trip_diff->actual_triple->predicate);
-        obj = raptor_term_to_string(xml_trip_diff->actual_triple->object);
-        printf("      <actual_triple>\n");
-        printf("        <subject>%s</subject>\n", subj);
-        printf("        <predicate>%s</predicate>\n", pred);
-        printf("        <object>%s</object>\n", obj);
-        printf("      </actual_triple>\n");
-        raptor_free_memory(subj);
-        raptor_free_memory(pred);
-        raptor_free_memory(obj);
-      }
-      printf("    </triple_difference>\n");
-    }
-    printf("  </triple_differences>\n");
     printf("</comparison>\n");
   } else if(!strcmp(diff_format, "debug")) {
     /* Debug format with structured data */
     printf("comparison result: %s\n", result->equal ? "equal" : "different");
     printf("differences count: %d\n", result->differences_count);
-    printf("triple differences count: %d\n", result->triple_differences_count);
 
     /* String differences */
     if(result->differences_count > 0) {
@@ -618,53 +471,6 @@ print_diff_output(rasqal_query_results_compare_result* result,
           printf(" (expected: %s, actual: %s)",
                  debug_diff->expected ? debug_diff->expected : "missing",
                  debug_diff->actual ? debug_diff->actual : "missing");
-        }
-        printf("\n");
-      }
-    }
-
-    /* Triple differences */
-    if(result->triple_differences_count > 0) {
-      printf("triple differences:\n");
-      for(i = 0; i < result->triple_differences_count; i++) {
-        rasqal_query_results_compare_triple_difference* debug_trip_diff = &result->triple_differences[i];
-        printf("  %d: %s", i + 1, debug_trip_diff->description);
-        if(debug_trip_diff->expected_triple && debug_trip_diff->actual_triple) {
-          unsigned char *subj1, *pred1, *obj1, *subj2, *pred2, *obj2;
-          subj1 = raptor_term_to_string(debug_trip_diff->expected_triple->subject);
-          pred1 = raptor_term_to_string(debug_trip_diff->expected_triple->predicate);
-          obj1 = raptor_term_to_string(debug_trip_diff->expected_triple->object);
-          subj2 = raptor_term_to_string(debug_trip_diff->actual_triple->subject);
-          pred2 = raptor_term_to_string(debug_trip_diff->actual_triple->predicate);
-          obj2 = raptor_term_to_string(debug_trip_diff->actual_triple->object);
-          printf(" (expected: <%s> <%s> <%s>, actual: <%s> <%s> <%s>)",
-                 subj1, pred1, obj1, subj2, pred2, obj2);
-          raptor_free_memory(subj1);
-          raptor_free_memory(pred1);
-          raptor_free_memory(obj1);
-          raptor_free_memory(subj2);
-          raptor_free_memory(pred2);
-          raptor_free_memory(obj2);
-        } else if(debug_trip_diff->expected_triple) {
-          unsigned char *subj, *pred, *obj;
-          subj = raptor_term_to_string(debug_trip_diff->expected_triple->subject);
-          pred = raptor_term_to_string(debug_trip_diff->expected_triple->predicate);
-          obj = raptor_term_to_string(debug_trip_diff->expected_triple->object);
-          printf(" (expected: <%s> <%s> <%s>, actual: missing)",
-                 subj, pred, obj);
-          raptor_free_memory(subj);
-          raptor_free_memory(pred);
-          raptor_free_memory(obj);
-        } else if(debug_trip_diff->actual_triple) {
-          unsigned char *subj, *pred, *obj;
-          subj = raptor_term_to_string(debug_trip_diff->actual_triple->subject);
-          pred = raptor_term_to_string(debug_trip_diff->actual_triple->predicate);
-          obj = raptor_term_to_string(debug_trip_diff->actual_triple->object);
-          printf(" (expected: missing, actual: <%s> <%s> <%s>)",
-                 subj, pred, obj);
-          raptor_free_memory(subj);
-          raptor_free_memory(pred);
-          raptor_free_memory(obj);
         }
         printf("\n");
       }

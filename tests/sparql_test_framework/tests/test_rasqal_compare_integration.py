@@ -753,6 +753,7 @@ class TestCompareQuery(CommandLineTest):
             actual.write_bytes(b"v\r\nb\r\n")
             for option, marker in (
                 ("-j", '"equal": false'), ("--json", '"equal": false'),
+                ("-x", "<equal>false</equal>"), ("--xml", "<equal>false</equal>"),
                 ("-k", "comparison result: different"),
                 ("--debug", "comparison result: different"),
             ):
@@ -765,6 +766,15 @@ class TestCompareQuery(CommandLineTest):
                     )
                     self.assertEqual(result.returncode, 1, result.stderr)
                     self.assertIn(marker, result.stdout)
+                    self.assertNotIn("triple_differences", result.stdout)
+                    self.assertNotIn("triple differences", result.stdout)
+                    if option in ("-j", "--json"):
+                        parsed = json.loads(result.stdout)
+                        self.assertFalse(parsed["equal"])
+                        self.assertGreater(parsed["differences_count"], 0)
+                    elif option in ("-x", "--xml"):
+                        root = ET.fromstring(result.stdout)
+                        self.assertEqual(root.findtext("equal"), "false")
 
     def test_order_sensitive(self):
         xml = (
