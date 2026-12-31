@@ -21,7 +21,9 @@ complete terms and further detail along with the license texts for
 the licenses in COPYING.LIB, COPYING and LICENSE-2.0.txt respectively.
 """
 
+from contextlib import contextmanager
 import io
+import logging
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -51,6 +53,20 @@ from sparql_test_framework.test_types import (
 
 class TestSparqlTestRunner(SparqlTestFrameworkTestBase):
     """Test the SparqlTestRunner class."""
+
+    @contextmanager
+    def captured_comparison_errors(self):
+        """Collect the errors that the result comparer logs, without printing them."""
+        prefix = "Error during result comparison: "
+        errors = []
+
+        def record(message):
+            self.assertTrue(message.startswith(prefix), message)
+            errors.append(message[len(prefix):])
+
+        logger = logging.getLogger("sparql_test_framework.runners.result_comparer")
+        with patch.object(logger, "error", side_effect=record):
+            yield errors
 
     def test_comparison_outcomes(self):
         runner = SparqlTestRunner()
@@ -96,11 +112,17 @@ class TestSparqlTestRunner(SparqlTestFrameworkTestBase):
                         if suffix in (".csv", ".tsv"):
                             self.assertEqual(fmt, suffix[1:])
                         result = QueryResult(actual, "bindings", format=fmt)
-                        with patch.object(QueryExecutor, "execute_query", return_value=result):
+                        with patch.object(
+                            QueryExecutor, "execute_query", return_value=result
+                        ), self.captured_comparison_errors() as errors:
                             summaries = (
                                 run_single_test(config, 0),
                                 runner.run_single_test_with_components(config),
                             )
+                        if outcome != "error":
+                            self.assertEqual(errors, [])
+                        for error in errors:
+                            self.assertIn(error, summaries[0]["stderr"])
                         for summary in summaries:
                             if outcome == "error":
                                 self.assertEqual(summary["result"], "failed")
@@ -128,9 +150,12 @@ class TestSparqlTestRunner(SparqlTestFrameworkTestBase):
             """)
             (root / "query.rq").write_text("SELECT (1 AS ?x) WHERE {}")
             argv = ["run-sparql-tests", "-m", str(manifest), directory]
-            with patch.object(sys, "argv", argv), patch("sys.stdout", output):
+            with patch.object(sys, "argv", argv), patch(
+                "sys.stdout", output
+            ), self.assertLogs("sparql_test_framework.runners.sparql", "INFO") as logs:
                 code = SparqlTestRunner().main()
         self.assertEqual(code, EXIT_COMPARISON_ERROR)
+        self.assertIn("FAILED: broken", logs.output[-1])
         self.assertIn("Failed: 1", output.getvalue())
         parsed = ResultParser.parse_execution_result(
             code, output.getvalue(), "run-sparql-tests", "broken", SimpleNamespace()
@@ -263,12 +288,16 @@ class TestSparqlTestRunner(SparqlTestFrameworkTestBase):
                 with self.subTest(content=content):
                     path.write_text(content)
                     self.assertEqual(runner.query_executor._determine_result_format(config), "csv")
-                    with patch.object(QueryExecutor, "execute_query", return_value=result):
+                    with patch.object(
+                        QueryExecutor, "execute_query", return_value=result
+                    ), self.captured_comparison_errors() as errors:
                         for summary in (
                             run_single_test(config, 0),
                             runner.run_single_test_with_components(config),
                         ):
                             self.assertEqual(summary["is_success"], matches, summary)
+                    message = "Invalid CSV variable name: '{garbage}'"
+                    self.assertEqual(errors, [message] * 2 if content == "{garbage}" else [])
 
     def test_construct_boolean_lexical_form(self):
         runner = SparqlTestRunner()
