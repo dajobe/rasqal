@@ -195,6 +195,6 @@ Rasqal is free software. You may choose any one of the following
 
 --------------------------------------------------------------------------------
 
-Copyright (C) 2003-2026 [Dave Beckett](https://www.dajobe.org/)
+Copyright (C) 2003-2027 [Dave Beckett](https://www.dajobe.org/)
 
 Copyright (C) 2003-2005 [University of Bristol](https://www.bristol.ac.uk/)
