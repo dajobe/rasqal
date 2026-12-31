@@ -542,11 +542,6 @@ Fixes <a href="https://github.com/dajobe/rasqal/issues/129">Issue #129</a></p>
 
 <p>No public functions were removed or had their arguments changed.</p>
 
-<p>Added a class to compare two query results, including graphs, and
-report the differences: <code>rasqal_new_query_results_compare()</code>,
-<code>rasqal_query_results_compare_execute()</code> and related functions
-and types.</p>
-
 <p>Added <code>rasqal_query_results_load_graph_iostream()</code> to load
 an RDF graph into a query results.</p>
 
@@ -573,8 +568,8 @@ mistake, and were never in the public header, are gone.</p>
 
 <h3>Utility changes</h3>
 
-<p>Added <code>rasqal-compare(1)</code> to compare query results or RDF
-graphs in files.</p>
+<p>Added <code>rasqal-compare(1)</code> to compare SELECT and ASK results
+in files or against the results of running a query.</p>
 
 <p><code>roqet(1)</code> now checks the argument of <code>-W</code>.</p>
 

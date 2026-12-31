@@ -27,11 +27,12 @@ rasqal-compare \- Rasqal SPARQL Query Results Comparison Utility
 .SH DESCRIPTION
 The
 .B rasqal-compare
-utility compares SPARQL query results for equality using structured
+utility compares SELECT bindings or ASK results for equality using structured
 difference reporting. It can compare two result files directly, or execute
 a query against data and compare the results against an expected output file.
 The utility provides detailed, machine-readable difference information in
 multiple output formats.
+RDF graphs can supply query data. Comparing RDF graphs as results is unsupported.
 .SH MAIN OPTIONS
 rasqal-compare uses the usual GNU command line syntax, with long
 options starting with two dashes (`-') if supported by the
@@ -81,12 +82,6 @@ Blank nodes match based on structural similarity
 .TP
 .B \-m, \-\-max-differences N
 Maximum number of differences to report (default: 10).
-.TP
-.B \-t, \-\-timeout SECONDS
-Maximum search time for graph comparison (default: 30).
-.TP
-.B \-S, \-\-signature-threshold N
-Signature complexity threshold (default: 1000).
 .SH DIFF OUTPUT OPTIONS
 .TP
 .B \-u, \-\-unified
@@ -169,18 +164,8 @@ RDF/A via librdfa
 N-Quads
 .RE
 .SH STRUCTURED DIFFERENCE REPORTING
-The utility provides structured difference reporting that eliminates the need
-for fragile string parsing. Differences are categorized into:
-.TP
-.B String differences
-Simple value mismatches with description, expected value, and actual value.
-.TP
-.B Triple differences
-Graph structure differences with description and the expected/actual triples.
-.PP
-This structured approach enables machine-readable output formats (JSON, XML)
-and programmatic access to difference details for integration with testing
-frameworks and automated systems.
+Each difference describes a mismatch and gives the expected and actual
+values when available. Use \-j or \-x for machine-readable output.
 .SH EXIT CODES
 .TP
 .B 0

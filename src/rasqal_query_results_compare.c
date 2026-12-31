@@ -37,28 +37,7 @@
 
 #include "rasqal.h"
 #include "rasqal_internal.h"
-#include "rasqal_graph_isomorphism.h"
-
-
-/**
- * SECTION:section-query_results_compare
- * @section_id: rasqal-section-query-results-compare
- * @title: Query Results Compare
- * @short_description: Compare two query results and report the differences.
- *
- * Compares two #rasqal_query_results of the same type, which can be
- * variable bindings, boolean or RDF graph results.  A comparison is made
- * with rasqal_new_query_results_compare() and run with
- * rasqal_query_results_compare_execute(), which returns a
- * #rasqal_query_results_compare_result that says whether the results are equal
- * and descriptions of the differences found.
- *
- * The #rasqal_query_results_compare_options control whether the order of
- * results matters, how blank nodes are matched, how literals are compared
- * and how many differences are reported.  Initialise them with
- * rasqal_query_results_compare_options_init() and set them with
- * rasqal_query_results_compare_set_options().
- */
+#include "rasqal_query_results_compare.h"
 
 #ifndef STANDALONE
 
@@ -91,7 +70,6 @@ struct rasqal_query_results_compare_s {
 /* Forward declarations */
 static int rasqal_query_results_compare_bindings_internal(rasqal_query_results_compare* compare);
 static int rasqal_query_results_compare_boolean_internal(rasqal_query_results_compare* compare);
-static int rasqal_query_results_compare_graph_internal(rasqal_query_results_compare* compare);
 static int rasqal_query_results_compare_blank_node_structure(raptor_term* first_bnode, raptor_term* second_bnode, rasqal_query_results_compare* compare);
 static unsigned char* rasqal_query_results_compare_get_blank_node_signature(raptor_term* bnode, rasqal_query_results_compare* compare);
 static raptor_term* rasqal_query_results_compare_literal_to_term(rasqal_literal* literal, rasqal_world* world);
@@ -219,8 +197,9 @@ rasqal_query_results_compare_set_options(rasqal_query_results_compare* compare,
  * rasqal_query_results_compare_execute:
  * @compare: comparison context
  *
- * Execute the comparison and return detailed results. Comparing streaming
- * bindings consumes them. Request stored results for repeated comparisons.
+ * Compare SELECT or ASK results. Graph results are unsupported.
+ * Comparing streaming bindings consumes them. Request stored results
+ * for repeated comparisons.
  *
  * Returns comparison result structure or NULL on failure.
  */
@@ -271,6 +250,11 @@ rasqal_query_results_compare_execute(rasqal_query_results_compare* compare)
   first_type = rasqal_query_results_get_type(compare->first_results);
   second_type = rasqal_query_results_get_type(compare->second_results);
 
+  /* The graph matcher can report false equality (issue #196). */
+  if(first_type == RASQAL_QUERY_RESULTS_GRAPH ||
+     second_type == RASQAL_QUERY_RESULTS_GRAPH)
+    return NULL;
+
   if(first_type != second_type) {
     rasqal_query_results_compare_add_difference(compare,
       "Result types do not match",
@@ -292,8 +276,6 @@ rasqal_query_results_compare_execute(rasqal_query_results_compare* compare)
         return NULL;
       break;
     case RASQAL_QUERY_RESULTS_GRAPH:
-      equal = rasqal_query_results_compare_graph_internal(compare);
-      break;
     case RASQAL_QUERY_RESULTS_SYNTAX:
     case RASQAL_QUERY_RESULTS_UNKNOWN:
     default:
@@ -714,33 +696,6 @@ rasqal_query_results_compare_boolean_internal(rasqal_query_results_compare* comp
 }
 
 /*
- * rasqal_query_results_compare_graph_internal:
- * @compare: comparison context
- *
- * Compare graph results internally.
- *
- * This function is called when order-insensitive graph comparison is requested,
- * ensuring that triples are compared in a canonical order regardless of their
- * original sequence in the results.
- *
- * Returns non-zero if equal, 0 if different.
- */
-static int
-rasqal_query_results_compare_graph_internal(rasqal_query_results_compare* compare)
-{
-  if(!compare)
-    return 0;
-
-  if(!rasqal_query_results_is_graph(compare->first_results) ||
-     !rasqal_query_results_is_graph(compare->second_results)) {
-    rasqal_query_results_compare_add_difference(compare, "Results are not graph type", NULL, NULL);
-    return 0;
-  }
-
-  return rasqal_graph_isomorphism_compare_graphs_hybrid(compare);
-}
-
-/*
  * rasqal_query_results_compare_blank_node_structure:
  * @first_bnode: first blank node to compare
  * @second_bnode: second blank node to compare
@@ -1014,6 +969,14 @@ rasqal_query_results_compare_literal_to_term(rasqal_literal* literal,
   return term;
 }
 
+/* The library's row sequence callback has hidden visibility. */
+static void
+compare_free_row(void* data)
+{
+  rasqal_free_row((rasqal_row*)data);
+}
+
+
 /*
  * collect_rows_with_ownership:
  * @results: query results to collect rows from
@@ -1036,8 +999,7 @@ collect_rows_with_ownership(rasqal_query_results* results,
   if(!results || !compare)
     return NULL;
 
-  rows = raptor_new_sequence(rasqal_row_free_handler,
-                             (raptor_data_print_handler)NULL);
+  rows = raptor_new_sequence(compare_free_row, NULL);
   if(!rows) {
     rasqal_query_results_compare_add_difference(compare, "Failed to create row sequence", NULL, NULL);
     return NULL;
@@ -1556,12 +1518,10 @@ main(int argc, char *argv[]) {
 
   rasqal_free_query_results_compare_result(result);
   result = rasqal_query_results_compare_execute(compare);
-  if(!result) {
-    printf("%s: Failed to execute graph comparison\n", program);
+  if(result) {
+    printf("%s: Unexpected graph comparison result\n", program);
     FAIL;
   }
-
-  printf("%s: Graph comparison result: %s\n", program, result->equal ? "EQUAL" : "NOT EQUAL");
 
   /* Test 4: Options Configuration */
   printf("%s: Test 4 - Options Configuration\n", program);

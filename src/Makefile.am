@@ -23,6 +23,10 @@
 bin_SCRIPTS = rasqal-config
 lib_LTLIBRARIES = librasqal.la
 
+# Private to rasqal-compare and its tests.  The graph matcher is test-only.
+noinst_LTLIBRARIES = librasqalcompare.la
+librasqalcompare_la_SOURCES = rasqal_query_results_compare.c rasqal_query_results_compare.h
+
 nodist_pkginclude_HEADERS = rasqal.h
 
 noinst_HEADERS = rasqal_internal.h rasqal_graph_isomorphism.h \
@@ -65,7 +69,7 @@ rasqal_xsd_datatypes_test$(EXEEXT) \
 rasqal_query_results_test$(EXEEXT) \
 rasqal_service_alloc_test$(EXEEXT) \
 rasqal_query_results_compare_test$(EXEEXT) \
-rasqal_query_results_compare_public_test$(EXEEXT) \
+rasqal_query_results_compare_cases_test$(EXEEXT) \
 rasqal_graph_isomorphism_test$(EXEEXT) \
 rasqal_expr_unbound_test$(EXEEXT) \
 rasqal_solutions_compatible_test$(EXEEXT) \
@@ -142,9 +146,7 @@ rasqal_random.c \
 rasqal_digest.c \
 rasqal_iostream.c \
 rasqal_regex.c \
-rasqal_double.c \
-rasqal_query_results_compare.c \
-rasqal_graph_isomorphism.c
+rasqal_double.c
 
 if RASQAL_QUERY_SPARQL
 librasqal_la_SOURCES += sparql_lexer.c sparql_lexer.h \
@@ -424,14 +426,13 @@ rasqal_service_alloc_test_CPPFLAGS += -DRASQAL_CONSTANTS_FROM_LIBRARY
 endif
 rasqal_service_alloc_test_LDADD = librasqal.la
 
-# Tests query results compare internal (rasqal_internal.h) APIs
+# Query result comparison tests
 rasqal_query_results_compare_test_SOURCES = rasqal_query_results_compare.c
 rasqal_query_results_compare_test_CPPFLAGS = -DSTANDALONE
-rasqal_query_results_compare_test_LDADD = librasqal.la
+rasqal_query_results_compare_test_LDADD = librasqalcompare.la librasqal.la
 
-# Tests query results compare public (raptor2.h.in) API
-rasqal_query_results_compare_public_test_SOURCES = rasqal_query_results_compare_test.c
-rasqal_query_results_compare_public_test_LDADD = librasqal.la
+rasqal_query_results_compare_cases_test_SOURCES = rasqal_query_results_compare_test.c
+rasqal_query_results_compare_cases_test_LDADD = librasqalcompare.la librasqal.la
 
 rasqal_graph_isomorphism_test_SOURCES = rasqal_graph_isomorphism.c
 rasqal_graph_isomorphism_test_CPPFLAGS = -DSTANDALONE

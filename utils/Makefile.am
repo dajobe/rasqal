@@ -68,13 +68,13 @@ endif
 
 rasqal_compare_SOURCES = rasqal-compare.c
 rasqal_compare_CPPFLAGS = $(AM_CPPFLAGS)
-rasqal_compare_LDADD = $(top_builddir)/src/librasqal.la librasqalcmdline.la
-rasqal_compare_DEPENDENCIES = $(top_builddir)/src/librasqal.la librasqalcmdline.la
+rasqal_compare_LDADD = $(top_builddir)/src/librasqalcompare.la \
+  librasqalcmdline.la $(top_builddir)/src/librasqal.la
+rasqal_compare_DEPENDENCIES = $(rasqal_compare_LDADD)
 rasqal_compare_LDFLAGS = @RAPTOR2_LIBS@
 if GETOPT
 rasqal_compare_CPPFLAGS += -I$(top_srcdir)/getopt
 rasqal_compare_LDADD += $(top_builddir)/getopt/libgetopt.la
-rasqal_compare_DEPENDENCIES += $(top_builddir)/libgetopt/libgetopt.la
 endif
 
 rasqal_mcp_server_SOURCES = rasqal-mcp-server.c

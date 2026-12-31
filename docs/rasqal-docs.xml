@@ -79,9 +79,8 @@ execution plans and execute the queries into query result sets.
     <title>Rasqal Tutorial</title>
 
     <partintro id="tutorial-introduction">
-      <para>This part describes how to use the
-      <ulink url="http://librdf.org/rasqal/">Rasqal</ulink> APIs to
-      execute SPARQL queries and work with query results.</para>
+      <para>This part describes how to compare SPARQL query results
+      with Rasqal's command-line tools.</para>
 
       <para>The next part contains the
       <link linkend="reference-manual">Rasqal Reference Manual</link>
@@ -123,7 +122,6 @@ execution plans and execute the queries into query result sets.
     <xi:include href="xml/section-prefix.xml"/>
     <xi:include href="xml/section-query.xml"/>
     <xi:include href="xml/section-query_results.xml"/>
-    <xi:include href="xml/section-query_results_compare.xml"/>
     <xi:include href="xml/section-query_results_formatter.xml"/>
     <xi:include href="xml/section-row.xml"/>
     <xi:include href="xml/section-service.xml"/>

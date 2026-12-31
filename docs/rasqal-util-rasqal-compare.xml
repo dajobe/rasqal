@@ -6,9 +6,9 @@
     <section id="rasqal-compare-intro">
         <title>Introduction</title>
 
-        <para>The <command>rasqal-compare</command> utility is a command-line tool for comparing
-    SPARQL query results for equality. It supports multiple input formats and provides
-    flexible comparison options for semantic result comparison.</para>
+        <para>The <command>rasqal-compare</command> utility compares SELECT
+        bindings and ASK results. It accepts RDF graphs as query data.
+        Comparing RDF graphs as results is unsupported.</para>
 
         <para>rasqal-compare can work in two modes:</para>
         <itemizedlist>
@@ -139,14 +139,6 @@ rasqal-compare -q QUERY_FILE -e EXPECTED_FILE -d DATA_FILE
                 <listitem>
                     <para>
                         <option>-m, --max-differences N</option> - Maximum number of differences to report (default: 10)</para>
-                </listitem>
-                <listitem>
-                    <para>
-                        <option>-t, --timeout SECONDS</option> - Maximum time for graph isomorphism algorithms (default: 30)</para>
-                </listitem>
-                <listitem>
-                    <para>
-                        <option>-S, --signature-threshold N</option> - Signature complexity threshold (default: 1000)</para>
                 </listitem>
             </itemizedlist>
 
@@ -374,11 +366,6 @@ rasqal-compare -e expected.xml -a actual.xml -u -c 5
 rasqal-compare -e expected.xml -a actual.xml -j
             </programlisting>
 
-            <para>Compare large graphs with custom signature threshold and timeout:</para>
-            <programlisting>
-rasqal-compare -e expected.xml -a actual.xml -S 2000 -t 60
-            </programlisting>
-
         </section>
 
     </section>
@@ -516,12 +503,6 @@ rasqal-compare -q query.rq -e expected.xml -d data.ttl || {
                 </listitem>
                 <listitem>
                     <para>Use appropriate blank node strategies to avoid expensive structural matching</para>
-                </listitem>
-                <listitem>
-                    <para>Use <option>-t</option> to set timeout for complex graph isomorphism algorithms</para>
-                </listitem>
-                <listitem>
-                    <para>Use <option>-S</option> to adjust signature complexity threshold for large graphs</para>
                 </listitem>
             </itemizedlist>
 

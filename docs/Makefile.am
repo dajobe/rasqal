@@ -39,6 +39,9 @@ CFILE_GLOB=$(top_srcdir)/src/rasqal_*.c
 
 IGNORE_CFILES= \
 rasqal_xsd_datatypes.c \
+rasqal_query_results_compare.c \
+rasqal_query_results_compare.h \
+rasqal_graph_isomorphism.c \
 sparql_lexer.c \
 sparql_parser.c \
 strcasecmp.c \
@@ -58,6 +61,7 @@ IGNORE_HFILES= \
 	rasqal_getopt.h \
 	rasqal_internal.h \
 	rasqal_graph_isomorphism.h \
+	rasqal_query_results_compare.h \
 	sparql_common.h \
 	sparql_lexer.h \
 	sparql_parser.h \

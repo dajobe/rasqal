@@ -30,7 +30,7 @@
 extern "C" {
 #endif
 
-#include "rasqal.h"
+#include "rasqal_query_results_compare.h"
 
 /*
  * Blank Node Signature Structure
