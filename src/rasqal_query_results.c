@@ -1125,6 +1125,7 @@ rasqal_query_results_rewind(rasqal_query_results* query_results)
     query_results->row = NULL;
   }
   query_results->finished = (size == 0);
+  query_results->current_triple_result = -1;
   
   if(query && !limit)
     query_results->finished = 1;
@@ -1585,6 +1586,36 @@ rasqal_query_results_next_triple(rasqal_query_results* query_results)
   }
 
   return rc;
+}
+
+
+/* Collect a complete graph once. CONSTRUCT reuses result_triple on each
+ * step, so retain a copy before advancing. A partially consumed stream
+ * cannot be compared as a complete graph. */
+int
+rasqal_query_results_collect_graph(rasqal_query_results* results,
+                                   raptor_avltree* triples)
+{
+  raptor_statement* st;
+
+  if(results->failed)
+    return 1;
+  if(results->results_sequence) {
+    if(rasqal_query_results_rewind(results))
+      return 1;
+  } else if(results->executed &&
+            (results->finished || results->result_count ||
+             results->current_triple_result >= 0))
+    return 1;
+
+  while((st = rasqal_query_results_get_triple(results))) {
+    raptor_statement* copy = raptor_statement_copy(st);
+    if(!copy || raptor_avltree_add(triples, copy) < 0)
+      return 1;
+    if(rasqal_query_results_next_triple(results))
+      break;
+  }
+  return results->failed;
 }
 
 

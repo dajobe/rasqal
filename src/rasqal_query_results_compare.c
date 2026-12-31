@@ -220,7 +220,8 @@ rasqal_query_results_compare_set_options(rasqal_query_results_compare* compare,
  * @compare: comparison context
  *
  * Execute the comparison and return detailed results. Comparing streaming
- * bindings consumes them. Request stored results for repeated comparisons.
+ * bindings or graphs consumes them. Request stored results for repeated
+ * comparisons.
  *
  * Returns comparison result structure or NULL on failure.
  */
@@ -293,6 +294,8 @@ rasqal_query_results_compare_execute(rasqal_query_results_compare* compare)
       break;
     case RASQAL_QUERY_RESULTS_GRAPH:
       equal = rasqal_query_results_compare_graph_internal(compare);
+      if(equal < 0)
+        return NULL;
       break;
     case RASQAL_QUERY_RESULTS_SYNTAX:
     case RASQAL_QUERY_RESULTS_UNKNOWN:
@@ -719,25 +722,21 @@ rasqal_query_results_compare_boolean_internal(rasqal_query_results_compare* comp
  *
  * Compare graph results internally.
  *
- * This function is called when order-insensitive graph comparison is requested,
- * ensuring that triples are compared in a canonical order regardless of their
- * original sequence in the results.
- *
- * Returns non-zero if equal, 0 if different.
+ * Returns 1 if equal, 0 if different, or -1 on error.
  */
 static int
 rasqal_query_results_compare_graph_internal(rasqal_query_results_compare* compare)
 {
-  if(!compare)
-    return 0;
+  rasqal_graph_comparison_options defaults;
+  const rasqal_graph_comparison_options* options;
 
-  if(!rasqal_query_results_is_graph(compare->first_results) ||
-     !rasqal_query_results_is_graph(compare->second_results)) {
-    rasqal_query_results_compare_add_difference(compare, "Results are not graph type", NULL, NULL);
-    return 0;
+  options = compare->options.graph_comparison_options;
+  if(!options) {
+    rasqal_graph_comparison_options_init(&defaults);
+    options = &defaults;
   }
-
-  return rasqal_graph_isomorphism_compare_graphs_hybrid(compare);
+  return rasqal_graph_isomorphic(compare->first_results, compare->second_results,
+                                options->max_search_time);
 }
 
 /*
