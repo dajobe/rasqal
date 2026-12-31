@@ -240,8 +240,6 @@ SET(rasqal_sources
   rasqal_iostream.c
   rasqal_regex.c
   rasqal_double.c
-  rasqal_query_results_compare.c
-  rasqal_graph_isomorphism.c
   ${rasqal_sparql_sources}
   ${rasqal_format_srj_sources}
   ${rasqal_strcasecmp_sources}
@@ -312,6 +310,12 @@ ELSE()
 ENDIF()
 SET(rasqal_test_library ${rasqal_test_library} PARENT_SCOPE)
 
+# Private to rasqal-compare and its tests.  The graph matcher is test-only.
+ADD_LIBRARY(rasqal_compare_objects OBJECT rasqal_query_results_compare.c)
+IF(WIN32)
+  TARGET_COMPILE_DEFINITIONS(rasqal_compare_objects PRIVATE RASQAL_STATIC)
+ENDIF()
+
 # ** Tests **
 #
 # These are the TESTS of src/Makefile.am.  Most are a library source
@@ -368,7 +372,6 @@ FOREACH(rasqal_test_module
     random
     xsd_datatypes
     query_results
-    query_results_compare
     graph_isomorphism
     variable_resolution
     variable_correlation_map
@@ -403,9 +406,12 @@ RASQAL_ADD_UNIT_TEST(rasqal_solutions_compatible_test
 RASQAL_ADD_UNIT_TEST(rasqal_triples_source_test
   SOURCES rasqal_triples_source_test.c)
 
-# Tests the query results compare public (rasqal.h) API
-RASQAL_ADD_UNIT_TEST(rasqal_query_results_compare_public_test
-  SOURCES rasqal_query_results_compare_test.c
+RASQAL_ADD_UNIT_TEST(rasqal_query_results_compare_test
+  DEFINITIONS STANDALONE
+  SOURCES rasqal_query_results_compare.c $<TARGET_OBJECTS:rasqal_compare_objects>
+)
+RASQAL_ADD_UNIT_TEST(rasqal_query_results_compare_cases_test
+  SOURCES rasqal_query_results_compare_test.c $<TARGET_OBJECTS:rasqal_compare_objects>
 )
 
 # Uses its own copies of the UUID code and the entropy source, built so

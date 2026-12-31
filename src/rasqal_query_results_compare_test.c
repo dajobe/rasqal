@@ -36,6 +36,7 @@
 
 #include "rasqal.h"
 #include "rasqal_internal.h"
+#include "rasqal_query_results_compare.h"
 
 
 
@@ -745,12 +746,11 @@ cleanup:
 }
 
 static int
-test_order_insensitive_graph_comparison(rasqal_world* world)
+test_graph_comparison_rejected(rasqal_world* world)
 {
   rasqal_query* query = NULL;
   rasqal_query_results* results1 = NULL;
   rasqal_query_results* results2 = NULL;
-  rasqal_query_results_compare_options options;
   rasqal_query_results_compare* compare = NULL;
   rasqal_query_results_compare_result* result = NULL;
   int test_result = 0;
@@ -767,19 +767,12 @@ test_order_insensitive_graph_comparison(rasqal_world* world)
   if(!results2)
     goto cleanup;
 
-  /* Test order-insensitive graph comparison */
-  rasqal_query_results_compare_options_init(&options);
-  options.order_sensitive = 0;
-
-  /* This should work even with empty results */
   compare = rasqal_new_query_results_compare(world, results1, results2);
   if(compare) {
-    rasqal_query_results_compare_set_options(compare, &options);
     result = rasqal_query_results_compare_execute(compare);
-    if(result) {
-      test_result = result->equal;
+    test_result = !result;
+    if(result)
       rasqal_free_query_results_compare_result(result);
-    }
     rasqal_free_query_results_compare(compare);
   }
 
@@ -1060,9 +1053,9 @@ main(int argc, char *argv[])
   failures += !result;
   print_test_result("Structural blank node matching", result);
 
-  result = test_order_insensitive_graph_comparison(world);
+  result = test_graph_comparison_rejected(world);
   failures += !result;
-  print_test_result("Order-insensitive graph comparison", result);
+  print_test_result("Graph comparison rejected", result);
 
   result = test_advanced_graph_comparison(world);
   failures += !result;

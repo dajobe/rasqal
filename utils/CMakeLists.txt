@@ -57,7 +57,8 @@ TARGET_LINK_LIBRARIES(rasqalcmdline ${rasqal_cli_library})
 ADD_EXECUTABLE(roqet roqet.c ${getopt_sources})
 TARGET_LINK_LIBRARIES(roqet rasqalcmdline)
 
-ADD_EXECUTABLE(rasqal-compare rasqal-compare.c ${getopt_sources})
+ADD_EXECUTABLE(rasqal-compare rasqal-compare.c ${getopt_sources}
+  $<TARGET_OBJECTS:rasqal_compare_objects>)
 TARGET_LINK_LIBRARIES(rasqal-compare rasqalcmdline)
 
 # Used by the SPARQL test suites to read RDF graph results

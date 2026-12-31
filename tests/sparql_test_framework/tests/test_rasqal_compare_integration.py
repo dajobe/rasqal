@@ -682,6 +682,8 @@ class TestCompareQuery(CommandLineTest):
             path.write_bytes(b"v\r\na\r\n")
             for flags in (["-i", "unused"], ["--input-format", "unused"],
                           ["-l", "unused"], ["--ignore-case"], ["-n"],
+                          ["-t", "5"], ["--timeout", "5"],
+                          ["-S", "10"], ["--signature-threshold", "10"],
                           ["-F", "turtle"], ["unexpected"]):
                 with self.subTest(flags=flags):
                     result = subprocess.run(
@@ -690,6 +692,31 @@ class TestCompareQuery(CommandLineTest):
                     )
                     self.assertEqual(result.returncode, 2, result.stderr)
                     self.assertIn("for more information", result.stderr)
+
+    def test_graph_results_unsupported(self):
+        with tempfile.TemporaryDirectory() as directory:
+            query = Path(directory) / "query.rq"
+            expected = Path(directory) / "expected.ttl"
+            expected.write_text('<urn:s> <urn:p> "b" .\n')
+            for text in ('CONSTRUCT { <urn:s> <urn:p> "a" } WHERE {}',
+                         'DESCRIBE <urn:s>'):
+                with self.subTest(query=text):
+                    query.write_text(text)
+                    result = subprocess.run(
+                        [self.tool, "-q", query, "-e", expected],
+                        capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("RDF graph comparison is unsupported", result.stderr)
+                    self.assertEqual(result.stdout, "")
+
+            actual = Path(directory) / "actual.ttl"
+            actual.write_text('<urn:s> <urn:p> "a" .\n')
+            result = subprocess.run(
+                [self.tool, "-a", actual, "-e", expected],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 2, result.stderr)
 
     def test_input_formats(self):
         help_text = subprocess.check_output([self.tool, "-h"], text=True)

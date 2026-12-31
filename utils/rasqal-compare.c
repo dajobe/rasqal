@@ -53,6 +53,7 @@
 #include <rasqal.h>
 
 #include "rasqalcmdline.h"
+#include "rasqal_query_results_compare.h"
 
 #ifdef NEED_OPTIND_DECLARATION
 extern int optind;
@@ -77,7 +78,7 @@ static char *program = NULL;
 #define HELP_PAD "\n      "
 #endif
 
-#define GETOPT_STRING "a:b:c:d:e:F:G:hjkm:oq:R:s:t:uvVw:xS:"
+#define GETOPT_STRING "a:b:c:d:e:F:G:hjkm:oq:R:s:uvVw:x"
 
 #ifdef HAVE_GETOPT_LONG
 
@@ -98,14 +99,12 @@ static struct option long_options[] =
   {"query", 1, 0, 'q'},
   {"results-input-format", 1, 0, 'R'},
   {"source", 1, 0, 's'},
-  {"timeout", 1, 0, 't'},
   {"unified", 0, 0, 'u'},
   {"verbose", 0, 0, 'v'},
   {"version", 0, 0, 'V'},
   {"warnings", 1, 0, 'w'},
   {"xml", 0, 0, 'x'},
   {"debug", 0, 0, 'k'},
-  {"signature-threshold", 1, 0, 'S'},
   {NULL, 0, 0, 0}
 };
 #endif
@@ -150,7 +149,7 @@ print_help(rasqal_world* world, raptor_world* raptor_world_ptr)
   unsigned int i;
 
   puts(title_string); puts(rasqal_version_string); putchar('\n');
-  puts("Compare SPARQL query results for equality.");
+  puts("Compare SPARQL SELECT or ASK results for equality.");
   printf("Usage: %s [OPTIONS] -e EXPECTED -a ACTUAL\n", program);
   printf("       %s [OPTIONS] -q QUERY -e EXPECTED [-d DATA] [-G GRAPH]\n\n", program);
 
@@ -179,10 +178,6 @@ print_help(rasqal_world* world, raptor_world* raptor_world_ptr)
   puts("    id                     Blank nodes must have same ID to match");
   puts("    structure              Blank nodes match based on structural similarity");
   puts(HELP_TEXT("m", "max-differences N", HELP_PAD "Maximum number of differences to report (default: 10)"));
-  puts(HELP_TEXT("t", "timeout SECONDS ", HELP_PAD "Maximum search time for graph comparison (default: 30)"));
-  puts(HELP_TEXT("S", "signature-threshold N", HELP_PAD "Signature complexity threshold (default: 1000)"));
-
-
 
   puts("\nDiff output options:");
   puts(HELP_TEXT("u", "unified         ", "Output unified diff format"));
@@ -737,13 +732,6 @@ main(int argc, char *argv[])
   /* Initialize comparison options with defaults */
   rasqal_query_results_compare_options_init(&options);
   
-  /* Initialize graph comparison options */
-  if(!options.graph_comparison_options) {
-    options.graph_comparison_options = (rasqal_graph_comparison_options*)malloc(sizeof(*options.graph_comparison_options));
-    if(options.graph_comparison_options)
-      rasqal_graph_comparison_options_init(options.graph_comparison_options);
-  }
-
   while (!usage && !help)
   {
     int c;
@@ -849,17 +837,6 @@ main(int argc, char *argv[])
         results_format_name = optarg;
         break;
 
-      case 't':
-        if(optarg) {
-          /* Timeout option - set max_search_time for graph comparison */
-          if(options.graph_comparison_options) {
-            options.graph_comparison_options->max_search_time = atoi(optarg);
-            if(options.graph_comparison_options->max_search_time < 0)
-              options.graph_comparison_options->max_search_time = 30; /* Default 30 seconds */
-          }
-        }
-        break;
-
       case 'u':
         diff_format = (const char*)"unified";
         break;
@@ -891,20 +868,7 @@ main(int argc, char *argv[])
       case 'k':
         diff_format = (const char*)"debug";
         break;
-
-      case 'S':
-        if(optarg) {
-          /* Signature threshold option */
-          if(options.graph_comparison_options) {
-            options.graph_comparison_options->signature_threshold = atoi(optarg);
-            if(options.graph_comparison_options->signature_threshold < 0)
-              options.graph_comparison_options->signature_threshold = 1000; /* Default */
-          }
-        }
-        break;
-
     }
-
   }
 
   if(!help && !usage) {
@@ -980,6 +944,20 @@ main(int argc, char *argv[])
     }
   }
 
+  if(query_filename) {
+    query = prepare_query(world, query_filename, query_language);
+    if(!query) {
+      rc = 2;
+      goto tidy;
+    }
+    if(rasqal_query_get_result_type(query) == RASQAL_QUERY_RESULTS_GRAPH) {
+      fprintf(stderr, "%s: RDF graph comparison is unsupported. "
+              "Use SELECT or ASK results.\n", program);
+      rc = 2;
+      goto tidy;
+    }
+  }
+
   /* Load expected results */
   expected_results = load_query_results_from_file(world, expected_filename, results_format_name);
   if(!expected_results) {
@@ -995,12 +973,7 @@ main(int argc, char *argv[])
       rc = 2;
       goto tidy;
     }
-  } else if(query_filename) {
-    query = prepare_query(world, query_filename, query_language);
-    if(!query) {
-      rc = 2;
-      goto tidy;
-    }
+  } else if(query) {
     if(data_graphs) {
       int failed = rasqal_query_add_data_graphs(query, data_graphs);
       data_graphs = NULL;
@@ -1077,8 +1050,6 @@ main(int argc, char *argv[])
     rasqal_free_query_results(expected_results);
   if(data_graphs)
     raptor_free_sequence(data_graphs);
-  if(options.graph_comparison_options)
-    free(options.graph_comparison_options);
   rasqal_free_world(world);
 
   return rc;
