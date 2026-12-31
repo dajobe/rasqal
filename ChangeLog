@@ -1,5 +1,12 @@
 2026-12-31  Dave Beckett <dave@dajobe.org>
 
+	* RELEASE.html: Added the graph results rewind fix to the release
+	notes (#202)
+
+	* src/rasqal_query_results.c (rasqal_query_results_rewind): Fixed
+	rewinding CONSTRUCT and loaded graph results to go back to the first
+	triple.  Added tests.  Fixes #202
+
 	* RELEASE.html: Added the NOW() fixes to the release notes (#200)
 
 	* tests/engine/rasqal_now_test.c, tests/engine/Makefile.am,

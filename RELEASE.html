@@ -124,6 +124,7 @@
 <li><a href="https://github.com/dajobe/rasqal/issues/191">191</a>: Nested GRAPH patterns sharing ?g write past the end of a result row</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/192">192</a>: CSV and TSV results readers treat NA, NULL and \N as unbound</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/200">200</a>: NOW() can change between rows when another query executes in the same world</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/202">202</a>: Rewinding CONSTRUCT or loaded graph results loses triples</li>
 </ul>
 
 <h3>Changes that may affect existing queries and programs</h3>
@@ -552,6 +553,11 @@ Fixes <a href="https://github.com/dajobe/rasqal/issues/129">Issue #129</a></p>
 
 <p>Added <code>rasqal_query_results_load_graph_iostream()</code> to load
 an RDF graph into a query results.</p>
+
+<p>Fixed <code>rasqal_query_results_rewind()</code> to return to the first
+triple of stored <code>CONSTRUCT</code> results and loaded graphs.  Reading
+the triples again could miss some or all of them.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/202">Issue #202</a></p>
 
 <p>Added <code>rasqal_evaluation_context_set_graph_origin()</code> and
 <code>rasqal_evaluation_context_get_graph_origin()</code>.</p>
