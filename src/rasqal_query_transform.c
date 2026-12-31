@@ -1001,6 +1001,16 @@ struct folding_state {
 };
   
 
+/* Find an operation that has a new value for each query execution */
+static int
+rasqal_expression_foreach_find_now(void *user_data, rasqal_expression *e)
+{
+  (void)user_data;
+
+  return e->op == RASQAL_EXPR_NOW || e->op == RASQAL_EXPR_CURRENT_DATETIME;
+}
+
+
 static int
 rasqal_expression_foreach_fold(void *user_data, rasqal_expression *e)
 {
@@ -1011,6 +1021,11 @@ rasqal_expression_foreach_fold(void *user_data, rasqal_expression *e)
   
   /* skip if already a  literal or this expression tree is not constant */
   if(e->op == RASQAL_EXPR_LITERAL || !rasqal_expression_is_constant(e))
+    return 0;
+
+  /* A prepared query can be executed many times.  Leave NOW() in it but
+   * continue the visit to fold any constant arguments beside it. */
+  if(rasqal_expression_visit(e, rasqal_expression_foreach_find_now, NULL))
     return 0;
   
 #ifdef RASQAL_DEBUG

@@ -1673,6 +1673,8 @@ rasqal_expression_expand_qname(void *user_data, rasqal_expression *e)
 
 
 /* Return non-zero if the expression can be evaluated as a scalar constant.
+ * NOW() is constant only within one query execution, so an expression
+ * using it must not be replaced by its value in a prepared query.
  * Aggregates depend on the group even when their arguments are constant.
  * Reject them here so recursive checks also reject enclosing expressions.
  */
