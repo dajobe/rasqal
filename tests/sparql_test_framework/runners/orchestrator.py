@@ -1133,7 +1133,7 @@ Examples:
         parser.add_argument(
             "--use-rasqal-compare",
             action="store_true",
-            help="Use rasqal-compare utility for result comparison (experimental)",
+            help="Check for rasqal-compare (experimental). Graph results use the internal RDF comparison.",
         )
         parser.add_argument(
             "--crash-details",
@@ -1174,7 +1174,7 @@ Examples:
         # Log when --use-rasqal-compare is enabled (either explicitly or via environment variable)
         if args.use_rasqal_compare:
             logger.warning(
-                "--use-rasqal-compare flag enabled: using rasqal-compare utility for result comparison"
+                "--use-rasqal-compare enabled. Graph results use the internal RDF comparison."
             )
 
     def get_testsuites_from_dir(self, directory: Path) -> List[str]:

@@ -33,7 +33,6 @@ logger = logging.getLogger(__name__)
 
 # Constants
 DIFF_CMD = "diff"
-RASQAL_COMPARE = "rasqal-compare"
 
 
 class DebugManager:
@@ -197,11 +196,8 @@ class ComparisonManager:
             return False
 
     def _compare_graph_results(self, test_name: str) -> bool:
-        """Compare graph results using appropriate method."""
-        if self.use_rasqal_compare:
-            return self._compare_with_rasqal_compare(test_name)
-        else:
-            return self._compare_with_system_diff(test_name)
+        """Compare graph results without passing them to rasqal-compare."""
+        return self._compare_with_system_diff(test_name)
 
     def _compare_bindings_results(
         self, actual_result_info: Dict[str, Any], test_name: str
@@ -221,20 +217,6 @@ class ComparisonManager:
         """Compare SRJ results."""
         # SRJ results are typically compared using the processed output
         return self._compare_with_system_diff(test_name)
-
-    def _compare_with_rasqal_compare(self, test_name: str) -> bool:
-        """Compare results using rasqal-compare utility."""
-        try:
-            result = subprocess.run(
-                [RASQAL_COMPARE, "result.out", "roqet.out"],
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
-            return result.returncode == EXIT_SUCCESS
-        except Exception as e:
-            logger.warning(f"Rasqal-compare failed for test '{test_name}': {e}")
-            return False
 
     def _compare_with_system_diff(self, test_name: str) -> bool:
         """Compare results using system diff utility with whitespace normalization."""

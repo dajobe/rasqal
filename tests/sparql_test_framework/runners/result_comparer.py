@@ -31,13 +31,13 @@ from pathlib import Path
 from typing import Optional
 
 from ..config import TestConfig
-from ..test_types import DIFF_EXIT_DIFFERENT, EXIT_SUCCESS, TestType
+from ..test_types import TestType
 from .rdf_results import (
     RDF_FORMATS, XSD_STRING, equivalent, json_boolean, json_rows, rdf_boolean, rdf_rows,
     same_bindings, triples,
 )
 from .xml_processor import SPARQL_NS
-from ..utils import run_command, find_tool
+from ..utils import find_tool
 
 
 def _srx_rows(normalized: str):
@@ -223,58 +223,13 @@ class ResultComparer:
         self, actual: str, expected: str, config: TestConfig
     ) -> ComparisonResult:
         """Compare graph results (N-Triples, Turtle, etc.)."""
-        if self.use_rasqal_compare and self.rasqal_compare_path:
-            result = self._compare_with_rasqal_compare(actual, expected, config)
-            if result is not None:
-                return result
+        # rasqal-compare only accepts SELECT and ASK results.
         source = config.result_file if isinstance(config.result_file, Path) else None
         match = equivalent(triples(actual), triples(expected, source))
         return ComparisonResult(
             match, None if match else self._generate_simple_diff(actual, expected),
             comparison_method="rdf",
         )
-
-    def _compare_with_rasqal_compare(
-        self, actual: str, expected: str, config: TestConfig
-    ) -> Optional[ComparisonResult]:
-        """Compare graphs using rasqal-compare tool."""
-        try:
-            # Create temporary files for comparison
-            actual_file = config.get_temp_file("actual_graph")
-            expected_file = config.get_temp_file("expected_graph")
-
-            # Write content to files
-            actual_file.write_text(actual)
-            expected_file.write_text(expected)
-
-            # Run rasqal-compare
-            cmd = [self.rasqal_compare_path, str(actual_file), str(expected_file)]
-            exit_code, stdout, stderr = run_command(cmd)
-
-            if exit_code == EXIT_SUCCESS:
-                return ComparisonResult(
-                    is_match=True, comparison_method="rasqal-compare"
-                )
-            elif exit_code != DIFF_EXIT_DIFFERENT:
-                return ComparisonResult(
-                    is_match=False,
-                    error_message=f"rasqal-compare exited with {exit_code}: {stderr}",
-                    comparison_method="rasqal-compare",
-                )
-            else:
-                # Generate diff output for debugging
-                diff_output = self._generate_diff_output(actual_file, expected_file)
-                return ComparisonResult(
-                    is_match=False,
-                    diff_output=diff_output,
-                    comparison_method="rasqal-compare",
-                )
-
-        except Exception as e:
-            self.logger.warning(
-                f"rasqal-compare failed, falling back to RDF comparison: {e}"
-            )
-            return None
 
     def _generate_simple_diff(self, actual: str, expected: str) -> str:
         """Generate simple diff output for debugging."""
@@ -565,20 +520,3 @@ class ResultComparer:
         diff_output.extend(expected.splitlines())
 
         return "\n".join(diff_output)
-
-    def _generate_diff_output(self, actual_file: Path, expected_file: Path) -> str:
-        """Generate diff output using system diff tool."""
-        try:
-            # Try to use system diff tool
-            cmd = ["diff", "-u", str(expected_file), str(actual_file)]
-            exit_code, stdout, stderr = run_command(cmd)
-
-            if exit_code == EXIT_SUCCESS:
-                return "Files are identical"
-            elif exit_code == DIFF_EXIT_DIFFERENT:
-                return stdout
-            else:
-                return f"Diff tool error: {stderr}"
-
-        except Exception as e:
-            return f"Could not generate diff: {e}"

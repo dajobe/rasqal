@@ -703,7 +703,7 @@ def _perform_comparison(
 
 
 def _compare_graph_results(use_rasqal_compare: bool, name: str) -> int:
-    """Compare graph results using rasqal-compare or internal comparison."""
+    """Compare graph results using the internal comparison."""
     # Use the new ComparisonManager for graph comparison
     from .debug_manager import ComparisonManager
 
@@ -1212,7 +1212,7 @@ Examples:
         parser.add_argument(
             "--use-rasqal-compare",
             action="store_true",
-            help="Use rasqal-compare utility for result comparison (experimental)",
+            help="Check for rasqal-compare (experimental). Graph results use the internal RDF comparison.",
         )
 
         return parser
