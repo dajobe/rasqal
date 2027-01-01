@@ -29,6 +29,7 @@ FOREACH(rasqal_engine_test
     rasqal_triples_test
     rasqal_reuse_test
     rasqal_now_test
+    rasqal_stored_graph_test
   )
   ADD_EXECUTABLE(${rasqal_engine_test} ${rasqal_engine_test}.c)
   TARGET_LINK_LIBRARIES(${rasqal_engine_test} ${rasqal_test_library})
@@ -37,6 +38,7 @@ ENDFOREACH()
 # The data directory argument ends with a / as it is made into a base URI
 ADD_TEST(NAME rasqal_reuse_test COMMAND rasqal_reuse_test)
 ADD_TEST(NAME rasqal_now_test COMMAND rasqal_now_test)
+ADD_TEST(NAME rasqal_stored_graph_test COMMAND rasqal_stored_graph_test)
 ADD_TEST(NAME rasqal_order_test COMMAND rasqal_order_test ${rasqal_data_dir}/)
 ADD_TEST(NAME rasqal_graph_test COMMAND rasqal_graph_test ${rasqal_data_dir}/)
 ADD_TEST(NAME rasqal_construct_test
@@ -49,6 +51,7 @@ ADD_TEST(NAME rasqal_limit_test
 SET_TESTS_PROPERTIES(
   rasqal_reuse_test
   rasqal_now_test
+  rasqal_stored_graph_test
   rasqal_order_test
   rasqal_graph_test
   rasqal_construct_test

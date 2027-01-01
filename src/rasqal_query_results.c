@@ -186,8 +186,13 @@ struct rasqal_query_results_s {
   /* constructed triple result - shared and updated for each triple */
   raptor_statement result_triple;
 
-  /* sequence of either rasqal_row* (bindings results) or raptor_statement* (graphs) */
+  /* sequence of raptor_statement* if @has_triples is set, otherwise of
+   * rasqal_row*.  The stored results of executing any query are rows, also
+   * for CONSTRUCT and DESCRIBE, so the result type does not tell which. */
   raptor_sequence* results_sequence;
+
+  /* non-0 if @results_sequence is the triples of a loaded graph */
+  int has_triples;
 
   /* size of result row fields:
    * row->results, row->values
@@ -305,12 +310,28 @@ rasqal_new_query_results(rasqal_world* world,
 }
 
 
+/* Get the sequence to add the triples of a loaded graph to, or NULL on
+ * failure or if there are stored rows, which cannot be mixed with triples. */
+static raptor_sequence*
+rasqal_query_results_get_triple_sequence(rasqal_query_results* query_results)
+{
+  if(!query_results->results_sequence) {
+    query_results->results_sequence = raptor_new_sequence(rasqal_raptor_statement_free_handler,
+                                                         rasqal_raptor_statement_print_handler);
+    query_results->has_triples = (query_results->results_sequence != NULL);
+  }
+
+  return query_results->has_triples ? query_results->results_sequence : NULL;
+}
+
+
 /* Statement handler for loading graphs into query results */
 static void
 rasqal_query_results_statement_handler(void *user_data,
                                        raptor_statement *statement)
 {
   rasqal_query_results* query_results = (rasqal_query_results*)user_data;
+  raptor_sequence* triples;
   raptor_statement* copied_triple;
 
   if(!query_results || !statement)
@@ -319,17 +340,13 @@ rasqal_query_results_statement_handler(void *user_data,
   if(query_results->type != RASQAL_QUERY_RESULTS_GRAPH)
     return;
 
-
-  if(!query_results->results_sequence) {
-    query_results->results_sequence = raptor_new_sequence(rasqal_raptor_statement_free_handler,
-                                                         rasqal_raptor_statement_print_handler);
-    if(!query_results->results_sequence)
-      return;
-  }
+  triples = rasqal_query_results_get_triple_sequence(query_results);
+  if(!triples)
+    return;
 
   copied_triple = raptor_statement_copy(statement);
   if(copied_triple)
-    raptor_sequence_push(query_results->results_sequence, copied_triple);
+    raptor_sequence_push(triples, copied_triple);
 }
 
 
@@ -1143,8 +1160,9 @@ rasqal_query_results_rewind(rasqal_query_results* query_results)
 
   size = raptor_sequence_size(query_results->results_sequence);
 
-  /* This may be NULL for a static query result */
-  query = query_results->query;
+  /* This may be NULL for a static query result.  The modifiers and template
+   * of a query do not apply to the triples of a loaded graph. */
+  query = query_results->has_triples ? NULL : query_results->query;
 
   if(query) {
     limit = rasqal_query_get_limit(query);
@@ -1483,9 +1501,8 @@ rasqal_query_results_get_triple(rasqal_query_results* query_results)
   if(!rasqal_query_results_is_graph(query_results))
     return NULL;
 
-  /* If this is a loaded graph (no query constructs), read from results_sequence */
-  if(query_results->results_sequence &&
-     (!query_results->query || !query_results->query->constructs)) {
+  /* If this is a loaded graph, read from results_sequence */
+  if(query_results->has_triples) {
     int size = raptor_sequence_size(query_results->results_sequence);
     if(query_results->current_triple_result < 0)
       query_results->current_triple_result = 0;
@@ -1593,8 +1610,7 @@ rasqal_query_results_next_triple(rasqal_query_results* query_results)
     return 1;
 
   /* Advance within loaded graph results sequence */
-  if(query_results->results_sequence &&
-     (!query_results->query || !query_results->query->constructs)) {
+  if(query_results->has_triples) {
     int size = raptor_sequence_size(query_results->results_sequence);
     if(++query_results->current_triple_result >= size) {
       query_results->finished = 1;
@@ -1808,6 +1824,8 @@ rasqal_query_results_read(raptor_iostream *iostr,
  * Append an RDF graph from an iostream. On failure, discard only the
  * triples added by this call.
  *
+ * This fails if @query_results has the stored results of a query.
+ *
  * Return value: non-0 on failure
  */
 int
@@ -1824,6 +1842,10 @@ rasqal_query_results_load_graph_iostream(rasqal_query_results* query_results,
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(iostr, raptor_iostream, 1);
 
   if(!rasqal_query_results_is_graph(query_results))
+    return 1;
+
+  /* Stored rows cannot be mixed with triples */
+  if(query_results->results_sequence && !query_results->has_triples)
     return 1;
 
   if(name) {
@@ -1865,8 +1887,9 @@ rasqal_query_results_load_graph_iostream(rasqal_query_results* query_results,
 int
 rasqal_query_results_ensure_row_sequence(rasqal_query_results* results)
 {
+  /* The triples of a loaded graph cannot be mixed with rows */
   if(results->results_sequence)
-    return 0;
+    return results->has_triples;
 
   results->results_sequence = rasqal_result_sequence_new(
       rasqal_row_free_handler,
@@ -1921,6 +1944,7 @@ rasqal_query_results_execute_and_store_results(rasqal_query_results* query_resul
 
   if(query_results->results_sequence)
      raptor_free_sequence(query_results->results_sequence);
+  query_results->has_triples = 0;
 
   if(query_results->execution_factory->get_all_rows) {
     rasqal_engine_error execution_error = RASQAL_ENGINE_OK;
@@ -2034,7 +2058,8 @@ rasqal_query_results_get_world(rasqal_query_results* query_results)
  * The result_offset index is 0-indexed into the subset of results
  * constrained by any query limit and offset.
  *
- * Return value: row or NULL if @result_offset is out of range
+ * Return value: row or NULL if @result_offset is out of range or the
+ * results are a loaded graph, which has no rows
  */
 rasqal_row*
 rasqal_query_results_get_row_by_offset(rasqal_query_results* query_results,
@@ -2047,7 +2072,7 @@ rasqal_query_results_get_row_by_offset(rasqal_query_results* query_results,
   
   RASQAL_ASSERT_OBJECT_POINTER_RETURN_VALUE(query_results, rasqal_query_results, NULL);
 
-  if(!query_results->results_sequence)
+  if(!query_results->results_sequence || query_results->has_triples)
     return NULL;
 
   if(result_offset < 0)
@@ -2144,6 +2169,10 @@ rasqal_query_results_sort(rasqal_query_results* query_results)
   int size;
   int i;
   int rc = 1;
+
+  /* A loaded graph has no rows to sort */
+  if(query_results->has_triples)
+    return 1;
 
   if(query_results->execution_factory && !query_results->results_sequence) {
     int execute_rc = rasqal_query_results_execute_and_store_results(query_results);
@@ -2323,24 +2352,24 @@ int
 rasqal_query_results_add_triple(rasqal_query_results* query_results,
                                raptor_statement* triple)
 {
+  raptor_sequence* triples;
+  raptor_statement* copied_triple;
+
   if(!query_results || !triple)
     return 1;
 
   if(query_results->type != RASQAL_QUERY_RESULTS_GRAPH)
     return 1;
 
-  if(!query_results->results_sequence) {
-    query_results->results_sequence = raptor_new_sequence(rasqal_raptor_statement_free_handler,
-                                                          rasqal_raptor_statement_print_handler);
-    if(!query_results->results_sequence)
-      return 1;
-  }
+  triples = rasqal_query_results_get_triple_sequence(query_results);
+  if(!triples)
+    return 1;
 
-  raptor_statement* copied_triple = raptor_statement_copy(triple);
+  copied_triple = raptor_statement_copy(triple);
   if(!copied_triple)
     return 1;
 
-  raptor_sequence_push(query_results->results_sequence, copied_triple);
+  raptor_sequence_push(triples, copied_triple);
 
   return 0;
 }

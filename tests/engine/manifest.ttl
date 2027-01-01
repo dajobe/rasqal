@@ -14,6 +14,10 @@
        rdfs:comment "NOW() has one value in each query execution" ;
        mf:action "./rasqal_now_test" ]
      [ a t:PositiveTest ;
+       mf:name "rasqal_stored_graph_test" ;
+       rdfs:comment "Stored rows and the triples of a loaded graph are not confused" ;
+       mf:action "./rasqal_stored_graph_test" ]
+     [ a t:PositiveTest ;
        mf:name "rasqal_order_test" ;
        rdfs:comment "sparql query rasqal_order_test" ;
        mf:action "./rasqal_order_test ../../data/" ]

@@ -6,4 +6,5 @@ rasqal_limit_test
 rasqal_now_test
 rasqal_order_test
 rasqal_reuse_test
+rasqal_stored_graph_test
 rasqal_triples_test
