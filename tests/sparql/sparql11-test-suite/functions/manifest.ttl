@@ -4,10 +4,11 @@
 @prefix mf:     <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#> .
 @prefix qt:     <http://www.w3.org/2001/sw/DataAccess/tests/test-query#> .
 @prefix dawgt:   <http://www.w3.org/2001/sw/DataAccess/tests/test-dawg#> .
-@prefix sparql:  <http://www.w3.org/ns/sparql#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
 
 <>  rdf:type mf:Manifest ;
     rdfs:label "Built-in Functions" ;
+    mf:specVersion sparql:version-1.1 ;
     mf:entries
     ( 
         :strdt01
@@ -16,6 +17,7 @@
         :strlang01
         :strlang02
         :strlang03-rdf11
+        :strlang04
         :isnumeric01
         :abs01
         :ceil01
@@ -48,6 +50,8 @@
         :sha1-02
         :sha256-01
         :sha256-02
+        :sha384-01
+        :sha384-02
         :sha512-01
         :sha512-02
         :minutes
@@ -67,9 +71,11 @@
         :now01
         :rand01
         :iri01
+        :iri02
         :if01
         :if02
         :coalesce01
+        :coalesce-empty
         :strbefore01a
         :strbefore02
         :strafter01a
@@ -77,6 +83,7 @@
         :replace01
         :replace02
         :replace03
+        :replace-case-insensitive
         :uuid01
         :uuid02
         :struuid01
@@ -108,7 +115,6 @@
 :strdt03-rdf11 rdf:type mf:QueryEvaluationTest ;
     mf:name    "STRDT() TypeErrors (updated for RDF 1.1)" ;
     mf:feature sparql:strdt ;
-    dawgt:approval dawgt:Proposed ;
     mf:action
          [ qt:query  <strdt03.rq> ;
            qt:data   <data.ttl> ] ;
@@ -140,7 +146,6 @@
 :strlang03-rdf11 rdf:type mf:QueryEvaluationTest ;
     mf:name    "STRLANG() TypeErrors (updated for RDF 1.1)" ;
     mf:feature sparql:strlang ;
-    dawgt:approval dawgt:Proposed ;
     mf:action
          [ qt:query  <strlang03.rq> ;
            qt:data   <data.ttl> ] ;
@@ -254,7 +259,6 @@
 :substring01-non-bmp rdf:type mf:QueryEvaluationTest ;
     mf:name    "SUBSTR() (3-argument) on non-BMP unicode strings" ;
     mf:feature sparql:substr ;
-    dawgt:approval dawgt:Proposed ;
     mf:action
          [ qt:query  <substring01.rq> ;
            qt:data   <data5.ttl> ] ;
@@ -275,7 +279,6 @@
 :substring02-non-bmp rdf:type mf:QueryEvaluationTest ;
     mf:name    "SUBSTR() (2-argument) on non-BMP unicode strings" ;
     mf:feature sparql:substr ;
-    dawgt:approval dawgt:Proposed ;
     mf:action
          [ qt:query  <substring02.rq> ;
            qt:data   <data5.ttl> ] ;
@@ -296,7 +299,6 @@
 :length01-non-bmp rdf:type mf:QueryEvaluationTest ;
     mf:name    "STRLEN() on non-BMP unicode strings" ;
     mf:feature sparql:strlen ;
-    dawgt:approval dawgt:Proposed ;
     mf:action
          [ qt:query  <length01.rq> ;
            qt:data   <data5.ttl> ] ;
@@ -317,7 +319,6 @@
 :ucase01-non-bmp rdf:type mf:QueryEvaluationTest ;
     mf:name    "UCASE() on non-BMP unicode strings" ;
     mf:feature sparql:ucase ;
-    dawgt:approval dawgt:Proposed ;
     mf:action
          [ qt:query  <ucase01.rq> ;
            qt:data   <data5.ttl> ] ;
@@ -338,7 +339,6 @@
 :lcase01-non-bmp rdf:type mf:QueryEvaluationTest ;
     mf:name    "LCASE() on non-BMP unicode strings" ;
     mf:feature sparql:lcase ;
-    dawgt:approval dawgt:Proposed ;
     mf:action
          [ qt:query  <lcase01.rq> ;
            qt:data   <data5.ttl> ] ;
@@ -359,7 +359,6 @@
 :encode01-non-bmp rdf:type mf:QueryEvaluationTest ;
     mf:name    "ENCODE_FOR_URI() on non-BMP unicode strings" ;
     mf:feature sparql:encode_for_uri ;
-    dawgt:approval dawgt:Proposed ;
     mf:action
          [ qt:query  <encode01.rq> ;
            qt:data   <data5.ttl> ] ;
@@ -402,7 +401,6 @@
 :plus-1-corrected a mf:QueryEvaluationTest ;
     mf:name    "plus-1-corrected" ;
     rdfs:comment    "plus operator on ?x + ?y on string and numeric values" ;
-    dawgt:approval dawgt:Proposed ;
     mf:action
        [ qt:query  <plus-1-corrected.rq> ;
     qt:data   <data-builtin-3.ttl> ] ;
@@ -412,7 +410,6 @@
 :plus-2-corrected a mf:QueryEvaluationTest ;
     mf:name    "plus-2-corrected" ;
     rdfs:comment    "plus operator in combination with str(), i.e.  str(?x) + str(?y), on string and numeric values" ;
-    dawgt:approval dawgt:Proposed ;
     mf:action
        [ qt:query  <plus-2-corrected.rq> ;
     qt:data   <data-builtin-3.ttl> ] ;
@@ -483,6 +480,26 @@
          [ qt:query  <sha256-02.rq> ;
            qt:data   <hash-unicode.ttl> ] ;
     mf:result  <sha256-02.srx> ;
+    .
+
+:sha384-01 rdf:type mf:QueryEvaluationTest ;
+    mf:name    "SHA384()" ;
+    mf:feature sparql:sha384 ;
+    dawgt:approvedBy <http://www.w3.org/2009/sparql/meeting/2012-01-31#resolution_3> ;
+    mf:action
+         [ qt:query  <sha384-01.rq> ;
+           qt:data   <data.ttl> ] ;
+    mf:result  <sha384-01.srx> ;
+    .
+
+:sha384-02 rdf:type mf:QueryEvaluationTest ;
+    mf:name    "SHA384() on Unicode data" ;
+    mf:feature sparql:sha384 ;
+    dawgt:approvedBy <http://www.w3.org/2009/sparql/meeting/2012-01-31#resolution_3> ;
+    mf:action
+         [ qt:query  <sha384-02.rq> ;
+           qt:data   <hash-unicode.ttl> ] ;
+    mf:result  <sha384-02.srx> ;
     .
 
 :sha512-01 rdf:type mf:QueryEvaluationTest ;
@@ -697,6 +714,16 @@
     mf:result  <iri01.srx> ;
     .
 
+:iri02 rdf:type mf:QueryEvaluationTest ;
+    mf:name    "IRI()/URI() when the input is an IRI" ;
+    mf:feature sparql:iri ;
+    mf:feature sparql:uri ;
+    mf:action
+         [ qt:query  <iri02.rq> ;
+           qt:data   <data.ttl> ] ;
+    mf:result  <iri02.srx> ;
+    .
+
 :if01 rdf:type mf:QueryEvaluationTest ;
     mf:name    "IF()" ;
     mf:feature sparql:if ;
@@ -728,6 +755,15 @@
          [ qt:query  <coalesce01.rq> ;
            qt:data   <data-coalesce.ttl> ] ;
     mf:result  <coalesce01.srx> ;
+    .
+
+:coalesce-empty rdf:type mf:QueryEvaluationTest ;
+    mf:name    "COALESCE() without arguments" ;
+    mf:feature sparql:coalesce ;
+    mf:action
+         [ qt:query  <coalesce-empty.rq> ;
+           qt:data   <data-coalesce.ttl> ] ;
+    mf:result  <coalesce-empty.srx> ;
     .
 
 :strbefore01a rdf:type mf:QueryEvaluationTest ;
@@ -807,6 +843,14 @@
     mf:result  <replace03.srx> ;
     .
 
+:replace-case-insensitive rdf:type mf:QueryEvaluationTest ;
+    mf:name    "REPLACE() with the 'i' option" ;
+    mf:feature sparql:replace ;
+    mf:action
+         [ qt:query  <replace-case-insensitive.rq> ] ;
+    mf:result  <replace-case-insensitive.srx> ;
+    .
+
 :uuid01 rdf:type mf:QueryEvaluationTest ;
     mf:name    "UUID() pattern match" ;
     mf:feature sparql:uuid ;
@@ -823,7 +867,6 @@
     rdfs:comment "UUID() calls generate results per invocation, not per query" ;
     rdfs:seeAlso <https://github.com/w3c/sparql-12/issues/102> ;
 	mf:feature sparql:uuid ;
-    dawgt:approval dawgt:Proposed ;
     mf:action
          [ qt:query  <uuid02.rq> ;
            qt:data   <data-empty.nt> ] ;
@@ -841,3 +884,13 @@
     mf:result  <struuid01.srx> ;
     .
 
+
+:strlang04 rdf:type mf:QueryEvaluationTest ;
+    mf:name    "STRLANG() with language tags differing in case" ;
+    rdfs:comment "STRLANG(\"abc\", \"en\") = STRLANG(\"abc\", \"EN\") and STRLANG(\"abc\", \"EN\") = \"abc\"@en are both true" ;
+    mf:feature sparql:strlang ;
+    mf:action
+         [ qt:query  <strlang04.rq> ;
+           qt:data   <data-empty.nt> ] ;
+    mf:result  <strlang04.srx> ;
+    .

@@ -4,9 +4,11 @@
 @prefix mf:     <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#> .
 @prefix qt:     <http://www.w3.org/2001/sw/DataAccess/tests/test-query#> .
 @prefix dawgt:   <http://www.w3.org/2001/sw/DataAccess/tests/test-dawg#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
 
 <>  rdf:type mf:Manifest ;
     rdfs:label "CSV/TSV Result Format" ;
+    mf:specVersion sparql:version-1.1 ;
     mf:entries
     ( 
     :csv01
@@ -15,6 +17,7 @@
     :tsv02
     :csv03
     :tsv03
+    :csv04
     ) .
 
 :csv01 rdf:type mf:CSVResultFormatTest ;
@@ -81,4 +84,13 @@
          [ qt:query  <csvtsv01.rq> ;
            qt:data   <data2.ttl> ] ;
     mf:result  <csvtsv03.tsv>
+    .
+
+:csv04 rdf:type mf:CSVResultFormatTest ;
+    mf:name    "csv04 - CSV Result Format with CRLF line endings" ;
+    rdfs:comment "As csv03, with every line of the expected result ending in CRLF, the end-of-line given in SPARQL 1.1 Query Results CSV and TSV Formats, section 2. csv01 to csv03 end lines with LF, which section 2 also asks readers to accept.";
+    mf:action
+         [ qt:query  <csvtsv01.rq> ;
+           qt:data   <data2.ttl> ] ;
+    mf:result  <csvtsv04.csv>
     .

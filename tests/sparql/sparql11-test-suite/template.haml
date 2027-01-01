@@ -3,6 +3,7 @@
   %head
     %meta{"http-equiv" => "Content-Type", content: "text/html;charset=utf-8"}
     %meta{name: "viewport", content: "width=device-width, initial-scale=1.0"}
+    %link{rel: "alternate", type: "text/turtle", href: ttl}
     %link{rel: "stylesheet", type: "text/css", href: "https://www.w3.org/StyleSheets/TR/base"}
     :css
       body {background-image: none;}
@@ -82,9 +83,13 @@
         %h2
           Referenced Manifests
         %ul
-          - Array(man['include']).map{|m| m.sub('manifest.ttl', '')}.sort.each do |uri|
+          - Array(man['include']).map{|m| m.sub(/manifest([^\/]*)\.ttl/, 'index\1.html')}.sort.each do |uri|
             %li
-              %a{property: 'mf:include', inlist: true, href: "#{uri}index.html"}=uri
+              %a{property: 'mf:include', inlist: true, href: uri}=uri.sub('index.html', '')
+
+    - if show_all_tests
+      %p
+        %a{href: "index-all.html"} All SPARQL 1.1 tests
 
     - if man['entries']
       %div
@@ -161,6 +166,14 @@
                         %dt='data'
                         %dd
                           %a{property: "ut:data", href: test['action']['ut:data']}<~test['action']['ut:data']
+                      - if test['action']['graphData']
+                        %dt='graphData'
+                        %dd
+                          %table.test-detail
+                            - test['action']['graphData'].each do |gd|
+                              %tr{property: 'qt:graphData', resource: gd}
+                                %td
+                                  %a{property: "qt:graphData", href: gd}<~gd
                       - if test['action']['ut:graphData']
                         %dt='graphData'
                         %dd

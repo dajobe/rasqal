@@ -1,0 +1,9 @@
+This directory is an unmodified copy of the W3C SPARQL 1.1 tests, apart from
+Makefile.am and this file.
+
+Repository: https://github.com/w3c/rdf-tests
+Directory:  sparql/sparql11
+Commit:     d50a26826f57e04c356d5c30f47fc03125d2a370
+
+To update it, replace everything except Makefile.am and this file from a newer
+upstream commit, and record that commit here. Do not edit the other files.

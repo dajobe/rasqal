@@ -223,7 +223,7 @@ class TestSparqlTestRunner(SparqlTestFrameworkTestBase):
             config for config in configs
             if config.test_type == TestType.CSV_RESULT_FORMAT_TEST.value
         ]
-        self.assertEqual(len(csv_tests), 3)
+        self.assertEqual(len(csv_tests), 4)
         runner = SparqlTestRunner()
         runner.args = SimpleNamespace(use_rasqal_compare=False)
         runner.setup_components()
