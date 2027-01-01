@@ -111,9 +111,16 @@ $(srcdir)/README: $(srcdir)/README.html
 	$(HTML_TO_TEXT) $< > $@
 
 # Edit README.html and commit the generated README.md for GitHub.
-$(srcdir)/README.md: $(srcdir)/README.html $(top_srcdir)/scripts/fix-readme-html.py
+README_BASE_URL = https://librdf.org/rasqal/
+$(srcdir)/README.md: $(srcdir)/README.html $(top_srcdir)/scripts/fix-readme-html.py \
+                     $(srcdir)/Makefile.am
 	@set -e; trap 'rm -f "$@.html" "$@.tmp"' 0; \
-	$(PYTHON3) "$(top_srcdir)/scripts/fix-readme-html.py" "$<" > "$@.html"; \
+	$(PYTHON3) "$(top_srcdir)/scripts/fix-readme-html.py" \
+	  --base-url "$(README_BASE_URL)" \
+	  --link utils/rasqal-compare.html utils/rasqal-compare.1 \
+	  --link INSTALL.html INSTALL.html \
+	  --link 'INSTALL.html#sec-cmake' INSTALL.html \
+	  "$<" > "$@.html"; \
 	$(PANDOC) --from=html --to=gfm --wrap=auto --columns=80 "$@.html" --output="$@.tmp"; \
 	mv "$@.tmp" "$@"
 

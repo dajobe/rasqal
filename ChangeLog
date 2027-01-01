@@ -1,5 +1,8 @@
 2026-12-31  Dave Beckett <dave@dajobe.org>
 
+	* scripts/fix-readme-html.py, Makefile.am: Used the script shared with
+	Raptor and librdf to prepare README.html for README.md
+
 	* RELEASE.html: Added the graph results rewind fix to the release
 	notes (#202)
 
