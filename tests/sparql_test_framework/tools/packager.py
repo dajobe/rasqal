@@ -70,6 +70,12 @@ class TestPackager:
             # Get all test configurations
             test_configs = manifest_parser.get_tests(srcdir)
 
+            # Keep the copies of W3C tests whole, apart from tests such as
+            # updates, whose files are not described as those of a query.
+            test_configs += [
+                config for config in manifest_parser.skipped_tests if config.test_file
+            ]
+
             all_files = set()
 
             # Add included manifest files, found by get_tests()

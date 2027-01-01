@@ -681,6 +681,13 @@ class Testsuite:
             # Step 8: Cleanup log file
             LogProcessor.cleanup_log_file(log_file_path, self.args)
 
+        # run-sparql-tests passes a negative test when the query is refused
+        if (
+            "run-sparql-tests" in action_cmd
+            and expected_status_enum == TestResult.FAILED
+        ):
+            expected_status_enum = TestResult.PASSED
+
         # Step 9: Determine final test result
         result = TestResultDeterminer.determine_final_result(
             result, expected_status_enum, actual_run_status, test_details
@@ -921,6 +928,8 @@ class ResultParser:
                 "actual_run_status": TestResult.UXPASSED,
                 "detail": "Test passed unexpectedly (XFail test)",
             }
+        elif "INFO: - SKIPPED:" in log_content:
+            return {"actual_run_status": TestResult.SKIPPED, "detail": ""}
         elif "INFO: ✓ PASSED:" in log_content:
             return {
                 "actual_run_status": TestResult.PASSED,

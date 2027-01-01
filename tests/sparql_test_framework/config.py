@@ -26,7 +26,7 @@ from enum import Enum
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 
-from .test_types import TestResult, TestType, Namespaces
+from .test_types import TestResult, TestType, TestTypeResolver, Namespaces
 
 
 class TestExecutionMode(Enum):
@@ -62,13 +62,14 @@ class TestConfig:
     # Unsupported test types that should be skipped
     UNSUPPORTED_TEST_TYPES = [
         TestType.UPDATE_EVALUATION_TEST.value,
-        f"{Namespaces.MF}UpdateEvaluationTest",
         TestType.PROTOCOL_TEST.value,
+        TestType.GRAPH_STORE_PROTOCOL_TEST.value,
+        TestType.SERVICE_DESCRIPTION_TEST.value,
     ]
 
     name: str
     test_uri: str
-    test_file: Path
+    test_file: Optional[Path]  # None only for skipped tests and those in error
     expect: TestResult
     language: str = "sparql"
     execute: bool = True
@@ -82,6 +83,8 @@ class TestConfig:
     result_file: Optional[Path] = None
     extra_files: List[Path] = field(default_factory=list)
     warning_level: int = 0
+    skip_reason: Optional[str] = None  # Set when Rasqal cannot run the test
+    error: Optional[str] = None  # Set when the manifest does not describe a test
 
     def _get_skip_condition(self, approved_only: bool = False) -> Optional[str]:
         """
@@ -218,12 +221,10 @@ class TestConfigBuilder:
             "lax" if cardinality == f"{Namespaces.MF}LaxCardinality" else "strict"
         )
 
-        # Extract entailment regime (check both legacy and SPARQL 1.1 predicates)
-        has_entailment_regime = bool(
-            self.extractor.get_obj_val(action_node, f"<{Namespaces.T}entailmentRegime>")
-            or self.extractor.get_obj_val(
-                action_node, f"<{Namespaces.SPARQL}entailmentRegime>"
-            )
+        # Extract entailment regime. The W3C SPARQL 1.1 tests use sd:
+        has_entailment_regime = any(
+            self.extractor.get_obj_val(action_node, f"<{namespace}entailmentRegime>")
+            for namespace in (Namespaces.T, Namespaces.SPARQL, Namespaces.SD)
         )
 
         return {
@@ -233,12 +234,37 @@ class TestConfigBuilder:
             "has_entailment_regime": has_entailment_regime,
         }
 
+    def _find_skip_reason(
+        self, entry_uri_full: str, query_type: str, execute: bool,
+        has_entailment_regime: bool,
+    ) -> Optional[str]:
+        """Find whether a test needs a feature that Rasqal or roqet lacks.
+
+        Args:
+            entry_uri_full: Full URI of the test entry
+            query_type: Test type string
+            execute: Whether the test runs the query
+            has_entailment_regime: Whether the test names an entailment regime
+
+        Returns:
+            Reason to skip the test, or None if it can run
+        """
+        reason = TestTypeResolver.get_skip_reason(query_type)
+        if reason or not execute:
+            return reason
+        if has_entailment_regime:
+            return "entailment is not supported"
+        features = self.extractor.get_obj_vals(entry_uri_full, f"<{Namespaces.MF}feature>")
+        if f"<{Namespaces.SD}BasicFederatedQuery>" in features:
+            return "it needs live SERVICE endpoints"
+        return None
+
     def build_test_config(
         self,
         entry_uri_full: str,
-        action_node: str,
-        query_node: str,
-        test_file: Path,
+        action_node: Optional[str],
+        query_node: Optional[str],
+        test_file: Optional[Path],
         execute: bool,
         expect: TestResult,
         language: str,
@@ -248,9 +274,9 @@ class TestConfigBuilder:
 
         Args:
             entry_uri_full: Full URI of the test entry
-            action_node: URI of the action node
-            query_node: URI of the query node
-            test_file: Path to the test file
+            action_node: URI of the action node, or None if it has no action
+            query_node: URI of the query node, or None if it has no query
+            test_file: Path to the test file, or None if it has no query
             execute: Whether to execute the test
             expect: Expected test result
             language: SPARQL language version
@@ -288,6 +314,10 @@ class TestConfigBuilder:
             is_withdrawn=test_flags["is_withdrawn"],
             is_approved=test_flags["is_approved"],
             has_entailment_regime=test_flags["has_entailment_regime"],
+            skip_reason=self._find_skip_reason(
+                entry_uri_full, query_type, execute,
+                test_flags["has_entailment_regime"],
+            ),
         )
 
 

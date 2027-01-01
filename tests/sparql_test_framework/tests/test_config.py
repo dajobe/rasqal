@@ -28,7 +28,7 @@ import os
 
 sys.path.insert(0, os.path.dirname(__file__))
 from test_base import SparqlTestFrameworkTestBase
-from sparql_test_framework import TestConfig, TestResult, TestType, Namespaces
+from sparql_test_framework import TestConfig, TestResult, TestType
 from pathlib import Path
 
 
@@ -43,8 +43,9 @@ class TestTestConfig(SparqlTestFrameworkTestBase):
         """Test that UNSUPPORTED_TEST_TYPES constant contains expected types."""
         expected_types = [
             TestType.UPDATE_EVALUATION_TEST.value,
-            f"{Namespaces.MF}UpdateEvaluationTest",
             TestType.PROTOCOL_TEST.value,
+            TestType.GRAPH_STORE_PROTOCOL_TEST.value,
+            TestType.SERVICE_DESCRIPTION_TEST.value,
         ]
         self.assertEqual(TestConfig.UNSUPPORTED_TEST_TYPES, expected_types)
 

@@ -26,7 +26,6 @@ import io
 import json
 import logging
 import re
-import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Optional
 
@@ -34,29 +33,9 @@ from ..config import TestConfig
 from ..test_types import TestType
 from .rdf_results import (
     RDF_FORMATS, XSD_STRING, equivalent, json_boolean, json_rows, rdf_boolean, rdf_rows,
-    same_bindings, triples,
+    same_bindings, triples, xml_boolean, xml_rows,
 )
-from .xml_processor import SPARQL_NS
 from ..utils import find_tool
-
-
-def _srx_rows(normalized: str):
-    """Separate blank node labels from the normalized XML of each solution."""
-    ns = f"{{{SPARQL_NS}}}"
-    root = ET.fromstring(normalized)
-    results = root.find(f"{ns}results")
-    rows = []
-    if results is not None:
-        for result in results.findall(f"{ns}result"):
-            labels = []
-            for node in result.findall(f"{ns}binding/{ns}bnode"):
-                labels.append("_:" + (node.text or ""))
-                node.text = None
-            # Keep binding positions, term types and literal metadata intact.
-            rows.append((ET.tostring(result, encoding="unicode"), *labels))
-        results.clear()
-    # SRX normalization already treats solutions as unordered.
-    return ET.tostring(root, encoding="unicode"), rows, False
 
 
 def expected_boolean(content: str, source: Optional[Path]) -> bool:
@@ -64,28 +43,10 @@ def expected_boolean(content: str, source: Optional[Path]) -> bool:
     if source is None or source.suffix == ".srj":
         return json_boolean(content)
     if source.suffix in RDF_FORMATS:
-        value = rdf_boolean(content, source)
-    elif source.suffix == ".srx":
-        root = ET.fromstring(content)
-        ns = f"{{{SPARQL_NS}}}"
-        elements = root.findall(ns + "boolean")
-        if (
-            root.tag != ns + "sparql"
-            or len(elements) != 1
-            or len(elements[0])
-            or root.find(ns + "results") is not None
-        ):
-            raise ValueError("Expected a single SPARQL XML boolean result")
-        value = elements[0].text or ""
-    else:
-        raise ValueError(f"Unsupported ASK result format: {source.suffix}")
-
-    value = value.strip()
-    if value in ("true", "1"):
-        return True
-    if value in ("false", "0"):
-        return False
-    raise ValueError(f"Invalid boolean result: {value!r}")
+        return rdf_boolean(content, source)
+    if source.suffix == ".srx" or content.lstrip().startswith("<"):
+        return xml_boolean(content)
+    raise ValueError(f"Unsupported ASK result format: {source.suffix}")
 
 
 _TSV_STRING = re.compile(r'("(?:[^"\\]|\\.)*")\^\^<' + re.escape(XSD_STRING) + '>')
@@ -122,6 +83,29 @@ def tabular_rows(content: str, fmt: str, ordered: bool):
             raise ValueError(f"Wrong field count on {fmt.upper()} line {records.line_num}")
         rows.append(tuple(map(_tsv_term, row)) if fmt == "tsv" else tuple(row))
     return header, rows, ordered
+
+
+def check_expected(content: str, query_type, config: TestConfig) -> None:
+    """Raise an error if an expected result is not one for the query.
+
+    This is for a query that failed, which leaves nothing to compare it with.
+    """
+    path = config.result_file
+    suffix = path.suffix if path else ""
+    if query_type.is_construct or query_type.is_describe:
+        triples(content, path)
+    elif query_type.is_ask:
+        expected_boolean(content, path)
+    elif config.test_type == TestType.CSV_RESULT_FORMAT_TEST.value:
+        tabular_rows(content, "csv", False)
+    elif suffix in (".csv", ".tsv"):
+        tabular_rows(content, suffix[1:], False)
+    elif suffix in RDF_FORMATS:
+        rdf_rows(content, path)
+    elif suffix == ".srj":
+        json_rows(content)
+    elif suffix == ".srx" or content.lstrip().startswith(("<?xml", "<sparql")):
+        xml_rows(content)
 
 
 class ComparisonResult:
@@ -173,19 +157,21 @@ class ResultComparer:
                 return self.compare_graph_results(actual, expected, config)
             elif result_type == "bindings":
                 path = config.result_file
+                lax = config.cardinality_mode == "lax"
                 csv_test = config.test_type == TestType.CSV_RESULT_FORMAT_TEST.value
                 if csv_test or (path and path.suffix in (".csv", ".tsv")):
                     fmt = "csv" if csv_test else path.suffix[1:]
                     match = same_bindings(
                         tabular_rows(actual, fmt, csv_test),
                         tabular_rows(expected, fmt, csv_test),
+                        lax,
                     )
                     return ComparisonResult(
                         match, None if match else self._generate_simple_diff(actual, expected),
                         comparison_method=fmt,
                     )
                 if path and path.suffix in RDF_FORMATS:
-                    match = same_bindings(rdf_rows(actual), rdf_rows(expected, path))
+                    match = same_bindings(rdf_rows(actual), rdf_rows(expected, path), lax)
                     return ComparisonResult(
                         match, None if match else self._generate_simple_diff(actual, expected),
                         comparison_method="rdf-bindings",
@@ -202,8 +188,10 @@ class ResultComparer:
                 else:
                     return self.compare_bindings_results(actual, expected, config)
             elif result_type == "boolean":
+                # roqet writes ASK results as XML or JSON
+                read = xml_boolean if actual.startswith("<") else json_boolean
                 return self.compare_boolean_results(
-                    json_boolean(actual), expected_boolean(expected, config.result_file)
+                    read(actual), expected_boolean(expected, config.result_file)
                 )
             elif result_type == "srj":
                 return self.compare_srj_results(actual, expected, config)
@@ -309,7 +297,8 @@ class ResultComparer:
     ) -> ComparisonResult:
         """Compare SRJ results."""
         try:
-            if same_bindings(json_rows(actual), json_rows(expected)):
+            lax = config.cardinality_mode == "lax"
+            if same_bindings(json_rows(actual), json_rows(expected), lax):
                 return ComparisonResult(is_match=True, comparison_method="srj")
             else:
                 # Generate diff output
@@ -330,56 +319,14 @@ class ResultComparer:
     ) -> ComparisonResult:
         """Compare SRX (SPARQL Results XML) results."""
         try:
-            self.logger.debug("SRX comparison called")
-
-            # Normalize SRX content by removing formatting differences
-            actual_normalized = self._normalize_srx_content(actual)
-            expected_normalized = self._normalize_srx_content(expected)
-
-            self.logger.debug(f"Actual normalized: {actual_normalized}")
-            self.logger.debug(f"Expected normalized: {expected_normalized}")
-
-            is_match = actual_normalized == expected_normalized
-            if (
-                not is_match
-                and "bnode" in actual_normalized
-                and "bnode" in expected_normalized
-            ):
-                is_match = same_bindings(
-                    _srx_rows(actual_normalized), _srx_rows(expected_normalized)
-                )
-            self.logger.debug(f"SRX comparison result: {is_match}")
-
-            if not is_match:
-                self.logger.debug(f"Actual normalized length: {len(actual_normalized)}")
-                self.logger.debug(
-                    f"Expected normalized length: {len(expected_normalized)}"
-                )
-
-                # Find first difference
-                for i, (a, e) in enumerate(zip(actual_normalized, expected_normalized)):
-                    if a != e:
-                        self.logger.debug(
-                            f"First difference at position {i}: '{a}' vs '{e}'"
-                        )
-                        self.logger.debug(
-                            f"Actual context: {actual_normalized[max(0, i-20):i+20]}"
-                        )
-                        self.logger.debug(
-                            f"Expected context: {expected_normalized[max(0, i-20):i+20]}"
-                        )
-                        break
-
-            if is_match:
+            lax = config.cardinality_mode == "lax"
+            if same_bindings(xml_rows(actual), xml_rows(expected), lax):
                 return ComparisonResult(is_match=True, comparison_method="srx")
-            else:
-                # Generate diff output
-                diff_output = self._generate_srx_diff(
-                    actual_normalized, expected_normalized
-                )
-                return ComparisonResult(
-                    is_match=False, diff_output=diff_output, comparison_method="srx"
-                )
+            return ComparisonResult(
+                is_match=False,
+                diff_output=self._generate_srx_diff(actual, expected),
+                comparison_method="srx",
+            )
 
         except Exception as e:
             return ComparisonResult(
@@ -387,119 +334,6 @@ class ResultComparer:
                 error_message=f"Error comparing SRX results: {e}",
                 comparison_method="srx",
             )
-
-    def _normalize_srx_content(self, content: str) -> str:
-        """Normalize SRX content for comparison."""
-        # For SRX, we'll normalize XML by:
-        # 1. Removing unnecessary whitespace between tags
-        # 2. Sorting result elements to handle order differences
-        # 3. Normalizing attribute order
-
-        try:
-            # Parse XML and reformat
-            root = ET.fromstring(content)
-
-            ns = f"{{{SPARQL_NS}}}"
-            if (
-                root.tag != ns + "sparql"
-                or len(root.findall(ns + "head")) != 1
-                or len(root.findall(ns + "results")) != 1
-                or root.find(ns + "boolean") is not None
-            ):
-                raise ValueError("Expected a SPARQL XML bindings result")
-
-            # Remove namespace declarations for comparison
-            for elem in root.iter():
-                if "xmlns" in elem.attrib:
-                    del elem.attrib["xmlns"]
-
-            # RDF language tags are case-insensitive. Keep literal text intact.
-            xml_lang = "{http://www.w3.org/XML/1998/namespace}lang"
-            for literal in root.iter(ns + "literal"):
-                if xml_lang in literal.attrib:
-                    literal.attrib[xml_lang] = literal.attrib[xml_lang].lower()
-
-            # Sort variables in the header for consistent comparison
-            head_elem = root.find(".//{http://www.w3.org/2005/sparql-results#}head")
-            if head_elem is not None:
-                variable_elements = head_elem.findall(
-                    ".//{http://www.w3.org/2005/sparql-results#}variable"
-                )
-                # Sort by variable name
-                variable_elements.sort(key=lambda var: var.get("name", ""))
-
-                # Clear and re-add sorted variables
-                head_elem.clear()
-                head_elem.extend(variable_elements)
-
-            # Sort result elements by their binding values for consistent comparison
-            results_elem = root.find(
-                ".//{http://www.w3.org/2005/sparql-results#}results"
-            )
-            if results_elem is not None:
-                result_elements = results_elem.findall(
-                    ".//{http://www.w3.org/2005/sparql-results#}result"
-                )
-
-                # Sort bindings within each result by variable name
-                for result in result_elements:
-                    binding_elements = result.findall(
-                        ".//{http://www.w3.org/2005/sparql-results#}binding"
-                    )
-                    # Rasqal writes <unbound/> where SRX omits the binding.
-                    # Normalize both sides without changing projected names.
-                    unbound = "{http://www.w3.org/2005/sparql-results#}unbound"
-                    binding_elements = [
-                        binding for binding in binding_elements
-                        if binding.find(unbound) is None
-                    ]
-                    binding_elements.sort(key=lambda binding: binding.get("name", ""))
-                    # Clear and re-add sorted bindings
-                    result.clear()
-                    result.extend(binding_elements)
-
-                # Sort by concatenating all binding values
-                def sort_key(result):
-                    binding_values = []
-                    for binding in result.findall(
-                        ".//{http://www.w3.org/2005/sparql-results#}binding"
-                    ):
-                        # Get the variable name and value
-                        var_name = binding.get("name")
-                        value_elem = binding.find(".//*")
-                        if value_elem is not None:
-                            if value_elem.tag.endswith("literal"):
-                                binding_values.append(f"{var_name}:{value_elem.text}")
-                            elif value_elem.tag.endswith("uri"):
-                                binding_values.append(f"{var_name}:{value_elem.text}")
-                            elif value_elem.tag.endswith("bnode"):
-                                binding_values.append(f"{var_name}:{value_elem.text}")
-                    return "|".join(sorted(binding_values))
-
-                result_elements.sort(key=sort_key)
-
-                # Clear and re-add sorted results
-                results_elem.clear()
-                results_elem.extend(result_elements)
-
-            # Convert back to string with consistent formatting
-            normalized_xml = ET.tostring(root, encoding="unicode", method="xml")
-
-            # Clean up formatting
-            normalized_xml = re.sub(
-                r">\s*<", "><", normalized_xml
-            )  # Remove whitespace between tags
-            normalized_xml = re.sub(r"\s+", " ", normalized_xml)  # Normalize whitespace
-            normalized_xml = normalized_xml.replace(
-                "><", ">\n<"
-            )  # Add newline between tags
-            normalized_xml = normalized_xml.replace(
-                "?>", "?>\n"
-            )  # Add newline after XML declaration
-
-            return normalized_xml.strip()
-        except ET.ParseError as exc:
-            raise ValueError(f"Invalid SPARQL results XML: {exc}") from exc
 
     def _generate_srj_diff(self, actual: str, expected: str) -> str:
         """Generate diff output for SRJ comparison."""

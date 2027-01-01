@@ -27,6 +27,7 @@ FRAMEWORK_MODULES = \
 	__init__.py \
 	config.py \
 	execution.py \
+	expected_failures.py \
 	manifest.py \
 	test_types.py
 
@@ -59,8 +60,7 @@ RUNNER_MODULES = \
 	runners/result_processor.py \
 	runners/sparql.py \
 	runners/srj_processor.py \
-	runners/srx_parser.py \
-	runners/xml_processor.py
+	runners/srx_parser.py
 
 # Tool modules  
 TOOL_MODULES = \

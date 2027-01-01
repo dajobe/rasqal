@@ -21,6 +21,7 @@ complete terms and further detail along with the license texts for
 the licenses in COPYING.LIB, COPYING and LICENSE-2.0.txt respectively.
 """
 
+import itertools
 import json
 import os
 import subprocess
@@ -92,10 +93,6 @@ class TestResultComparer(unittest.TestCase):
 
     def test_srx_unbound_projection(self):
         """An omitted binding still has a column and preserves other values."""
-        from sparql_test_framework.runners.xml_processor import (
-            normalize_expected_variables,
-        )
-
         template = (
             '<sparql xmlns="http://www.w3.org/2005/sparql-results#">'
             '<head><variable name="x"/><variable name="z"/></head>'
@@ -114,22 +111,14 @@ class TestResultComparer(unittest.TestCase):
             (unbound, bound, False),
             (bound, omitted, False),
             (unbound, missing, False),
+            (missing, omitted, False),
+            (unbound.replace("<literal>one</literal>", "<unbound/>"), bound, False),
         ):
             with self.subTest(actual=actual, expected=expected):
-                normalized = normalize_expected_variables(expected, actual)
                 result = self.comparer.compare_srx_results(
-                    actual, normalized, self.mock_config
+                    actual, expected, self.mock_config
                 )
                 self.assertEqual(result.is_match, matches)
-
-        # The legacy normalizer drops missing columns and can rewrite all
-        # expected values as unbound. Check the strict comparator separately.
-        all_unbound = unbound.replace("<literal>one</literal>", "<unbound/>")
-        for actual, expected in ((missing, omitted), (all_unbound, bound)):
-            result = self.comparer.compare_srx_results(
-                actual, expected, self.mock_config
-            )
-            self.assertFalse(result.is_match)
 
     def test_srx_literal_language_tags(self):
         def document(value, language=None):
@@ -229,12 +218,11 @@ class TestResultComparer(unittest.TestCase):
         self.assertIn("Unknown result type", result.error_message)
 
     def test_ask_result_formats(self):
-        # QueryExecutor always asks roqet for ASK results in SRJ.
         roqet = find_tool("roqet")
         self.assertIsNotNone(roqet)
         help_text = subprocess.check_output([roqet, "-h"], text=True)
-        if "srj" not in help_text.split():
-            self.skipTest("SRJ writer is disabled")
+        # A build without the SRJ writer can run tests with other results
+        suffixes = [".srx", ".srj"] if "srj" in help_text.split() else [".srx"]
         root = Path(__file__).resolve().parents[2] / "sparql"
         functions = root / "sparql11-test-suite/functions"
         query = Path(self.temp_dir) / "ask.rq"
@@ -244,7 +232,8 @@ class TestResultComparer(unittest.TestCase):
             result_file=query.with_suffix(".srj"),
         )
         executor = QueryExecutor()
-        for actual in (True, False):
+        for actual, suffix in itertools.product((True, False), suffixes):
+            config.result_file = query.with_suffix(suffix)
             # An inner SELECT must not switch ASK output to CSV.
             query.write_text(
                 "ASK WHERE { { SELECT (1 AS ?n) WHERE {} } }"
@@ -252,6 +241,7 @@ class TestResultComparer(unittest.TestCase):
             )
             result = executor.execute_query(config)
             self.assertIs(result.boolean_value, actual)
+            self.assertEqual(result.format, "srj" if suffix == ".srj" else "xml")
             for expected in (True, False):
                 value = str(expected).lower()
                 srj = query.with_suffix(".srj")
@@ -413,7 +403,8 @@ class TestResultComparer(unittest.TestCase):
             (result("cat", en), result("cat", {"xml:lang": "fr"}), False),
             (result("cat", en), result("cat", {}), False),
             (result("cat", en), result("Cat", en), False),
-            (result("01", integer), result("1", integer), False),
+            (result("01", integer), result("1", integer), True),
+            (result("1", integer), result("2", integer), False),
             (result("1", integer), result("1", {"datatype": xsd + "decimal"}), False),
         ]:
             with self.subTest(left=left, right=right):

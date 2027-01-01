@@ -29,6 +29,8 @@ import time
 import re
 import subprocess
 import xml.etree.ElementTree as ET
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from typing import List, Dict, Any, Optional, Tuple, Union
 from dataclasses import dataclass, field
 from enum import Enum
@@ -48,8 +50,12 @@ from ..utils import (
     get_temp_file_path,
     cleanup_temp_files,
 )
+from ..expected_failures import ExpectedFailures
 from ..manifest import ManifestParser, UtilityNotFoundError
 from ..execution import run_roqet_with_format, filter_format_output
+from .query_executor import (
+    AbnormalExitError, QueryExecutor, QueryFailedError, UnsupportedTestError,
+)
 
 # Create namespace instance for backward compatibility
 NS = Namespaces()
@@ -59,6 +65,9 @@ logger = logging.getLogger(__name__)
 
 
 CURDIR = Path.cwd()
+
+# How much of a wrong result to show in the summary
+DIFF_LINES = 40
 
 
 # --- Custom Exceptions ---
@@ -895,18 +904,26 @@ def generate_junit_report(
         logger.error(f"Error generating JUnit report: {e}")
 
 
-def _compare_query_result(summary, config, query_result, use_rasqal_compare):
+def _set_comparison_error(summary, config, exc):
+    """Report that there are no two results to compare."""
+    error = isinstance(exc, OSError) and exc.strerror or str(exc) or type(exc).__name__
+    source = f"{config.result_file}: " if config.result_file else ""
+    message = f"Comparison error: {source}{error}"
+    summary.update(
+        result="failed",
+        is_success=False,
+        stderr=message,
+        detail=message,
+        detail_message=message,
+        comparison_error=True,
+    )
+
+
+def _compare_query_result(summary, config, query_result, expected, use_rasqal_compare):
     """Apply expectations only after both results have been compared."""
     from .result_comparer import ResultComparer
-    from .xml_processor import normalize_expected_variables
 
-    path = config.result_file
     try:
-        if path is None:
-            raise ValueError("Missing expected result file")
-        expected = path.read_text(encoding="utf-8")
-        if query_result.format == "xml":
-            expected = normalize_expected_variables(expected, query_result.content)
         comparison = ResultComparer(use_rasqal_compare).compare_results(
             actual=query_result.content,
             expected=expected,
@@ -914,23 +931,10 @@ def _compare_query_result(summary, config, query_result, use_rasqal_compare):
             config=config,
         )
         summary["diff"] = comparison.diff_output or ""
-        error = comparison.error_message
-    except OSError as exc:
-        error = exc.strerror or str(exc)
+        if comparison.error_message is not None:
+            raise ValueError(comparison.error_message)
     except Exception as exc:
-        error = str(exc) or type(exc).__name__
-
-    if error is not None:
-        source = f"{path}: " if path else ""
-        message = f"Comparison error: {source}{error}"
-        summary.update(
-            result="failed",
-            is_success=False,
-            stderr=message,
-            detail=message,
-            detail_message=message,
-            comparison_error=True,
-        )
+        _set_comparison_error(summary, config, exc)
         return
 
     actual = TestResult.PASSED if comparison.is_match else TestResult.FAILED
@@ -942,23 +946,90 @@ def _compare_query_result(summary, config, query_result, use_rasqal_compare):
     )
 
 
+def _run_syntax_test(
+    summary: Dict[str, Any], config: TestConfig, executor: QueryExecutor
+) -> None:
+    """Compare roqet's verdict on the syntax of a query with the expected one."""
+    accepted, stderr = executor.check_syntax(config)
+    if accepted == (config.expect == TestResult.PASSED):
+        summary.update(result=TestResult.PASSED.value, is_success=True)
+    else:
+        summary["stderr"] = stderr if stderr else "roqet accepted a query with bad syntax"
+    summary["roqet-status-code"] = EXIT_SUCCESS if accepted else EXIT_FAILURE
+
+
+def _run_query_test(
+    summary: Dict[str, Any], config: TestConfig, executor: QueryExecutor,
+    use_rasqal_compare: bool,
+) -> None:
+    """Run a query and check its results, or its warnings for a warning test."""
+    # A test of any other type is compared too, if it has a result
+    compare = config.test_type in (
+        TestType.QUERY_EVALUATION_TEST.value,
+        TestType.CSV_RESULT_FORMAT_TEST.value,
+        TestType.XFAIL_TEST.value,
+    ) or (config.result_file and config.test_type != TestType.WARNING_TEST.value)
+    if compare:
+        # Read this first. A test without it is wrong even if the query fails.
+        try:
+            if config.result_file is None:
+                raise ValueError("Missing expected result file")
+            expected = config.result_file.read_text(encoding="utf-8")
+        except (OSError, ValueError) as exc:
+            _set_comparison_error(summary, config, exc)
+            return
+
+    try:
+        query_result = executor.execute_query(config)
+    except QueryFailedError:
+        if compare:
+            from .result_comparer import check_expected
+            try:
+                check_expected(expected, executor.detect_query_type(config), config)
+            except Exception as exc:
+                _set_comparison_error(summary, config, exc)
+                return
+        raise
+    summary["stdout"] = query_result.content
+    summary["roqet-status-code"] = EXIT_SUCCESS
+
+    if compare:
+        _compare_query_result(
+            summary, config, query_result, expected, use_rasqal_compare
+        )
+    elif config.test_type != TestType.WARNING_TEST.value:
+        # For any other test it is enough that the query runs
+        summary.update(result=TestResult.PASSED.value, is_success=True)
+    elif query_result.metadata.get("warnings_generated", False):
+        summary.update(
+            result=TestResult.PASSED.value,
+            is_success=True,
+            stderr="Warning test succeeded (warnings generated)",
+        )
+    else:
+        summary["stderr"] = (
+            f"Warning test got exit code {EXIT_SUCCESS}, expected warnings"
+        )
+
+
 def run_single_test(
-    config: TestConfig, global_debug_level: int, use_rasqal_compare: bool = False
+    config: TestConfig,
+    global_debug_level: int,
+    use_rasqal_compare: bool = False,
+    executor: Optional[QueryExecutor] = None,
 ) -> Dict[str, Any]:
     """
     Runs a single SPARQL test using roqet and compares results.
     Returns a dictionary summarizing the test outcome.
     """
-    logger.debug(f"run_single_test called with debug_level={global_debug_level}")
-
-    test_result_summary: Dict[str, Any] = {
+    summary: Dict[str, Any] = {
         "name": config.name,
         "uri": config.test_uri,
-        "result": "failed",
+        "result": TestResult.FAILED.value,
         "is_success": False,
         "stdout": "",
         "stderr": "",
-        "query": "",
+        "query": f"roqet query execution for {config.name}",
         "elapsed-time": 0,
         "roqet-status-code": -1,
         "diff": "",
@@ -968,62 +1039,22 @@ def run_single_test(
         _log_test_config_details(config)
 
     try:
-        # Execute query using QueryExecutor (replaces all old monolithic functions)
-        from .query_executor import QueryExecutor
-
-        query_executor = QueryExecutor()
-        query_result = query_executor.execute_query(config)
-
-        # Set basic result information
-        test_result_summary["stdout"] = query_result.content
-        test_result_summary["stderr"] = ""
-        test_result_summary["roqet-status-code"] = EXIT_SUCCESS
-        test_result_summary["elapsed-time"] = 0.0
-        test_result_summary["query"] = f"roqet query execution for {config.name}"
-
-        # Handle different test types
-        if config.test_type in (
-            TestType.QUERY_EVALUATION_TEST.value,
-            TestType.CSV_RESULT_FORMAT_TEST.value,
-            TestType.XFAIL_TEST.value,
-        ):
-            _compare_query_result(
-                test_result_summary, config, query_result, use_rasqal_compare
-            )
-        elif config.test_type == TestType.WARNING_TEST.value:
-            # For warning tests, check if warnings were generated
-            # In the new architecture, warnings are handled by QueryExecutor
-            warnings_generated = query_result.metadata.get("warnings_generated", False)
-            if warnings_generated:
-                # Warnings were generated - test passes
-                test_result_summary["result"] = "passed"
-                test_result_summary["is_success"] = True
-                test_result_summary["stderr"] = (
-                    "Warning test succeeded (warnings generated)"
-                )
-            else:
-                # No warnings generated - test fails
-                test_result_summary["result"] = "failed"
-                test_result_summary["is_success"] = False
-                test_result_summary["stderr"] = (
-                    f"Warning test got exit code {EXIT_SUCCESS}, expected warnings"
-                )
+        if config.error:
+            raise AbnormalExitError(config.error)
+        executor = executor or QueryExecutor()
+        if config.execute:
+            _run_query_test(summary, config, executor, use_rasqal_compare)
         else:
-            # For other non-evaluation tests (syntax), success is based on query execution
-            test_result_summary["result"] = "passed"
-            test_result_summary["is_success"] = True
-
-        return test_result_summary
-
+            _run_syntax_test(summary, config, executor)
+    except UnsupportedTestError as e:
+        summary["result"] = TestResult.SKIPPED.value
+        summary["detail_message"] = str(e)
     except Exception as e:
-        import traceback
-
-        logger.error(f"Unexpected error in run_single_test for '{config.name}': {e}")
-        traceback.print_exc()
-        test_result_summary["result"] = "failed"
-        test_result_summary["stderr"] = str(e)
-        finalize_test_result(test_result_summary, config.expect)
-        return test_result_summary
+        logger.debug(f"Error running test '{config.name}'", exc_info=True)
+        summary["stderr"] = str(e) or type(e).__name__
+        # Any other error, such as for output that cannot be read, gives no result
+        summary["abnormal"] = not isinstance(e, QueryFailedError)
+    return summary
 
 
 def _log_test_config_details(config: TestConfig):
@@ -1173,8 +1204,28 @@ Examples:
             "--manifest-file",
             "-m",
             type=Path,
+            action="append",
             required=True,
-            help="Manifest file to use (e.g., manifest.n3, manifest.ttl)",
+            help="Manifest file to use (e.g., manifest.n3, manifest.ttl). Can be specified multiple times.",
+        )
+        parser.add_argument(
+            "--expected-failures",
+            type=Path,
+            metavar="FILE",
+            help="List of the tests that are expected to fail. Any other failure is an error, and so is a listed test that passes or does not exist.",
+        )
+        parser.add_argument(
+            "-j",
+            "--jobs",
+            type=int,
+            default=1,
+            help="Number of tests to run at the same time (default: %(default)s)",
+        )
+        parser.add_argument(
+            "-q",
+            "--quiet",
+            action="store_true",
+            help="Do not report each test, only the summary and the failures",
         )
         parser.add_argument(
             "--test-case",
@@ -1236,7 +1287,9 @@ Examples:
                 level=logging.DEBUG, format="%(levelname)s: %(message)s"
             )
         else:
-            logging.getLogger().setLevel(logging.INFO)
+            logging.getLogger().setLevel(
+                logging.WARNING if args.quiet else logging.INFO
+            )
 
         # Initialize component classes
         self.setup_components()
@@ -1246,7 +1299,6 @@ Examples:
 
     def setup_components(self):
         """Initialize all component classes."""
-        from ..runners.query_executor import QueryExecutor
         from ..runners.result_processor import ResultProcessor
         from ..runners.result_comparer import ResultComparer
         from ..runners.debug_output_manager import DebugOutputManager
@@ -1259,104 +1311,21 @@ Examples:
     def run_single_test_with_components(self, config: TestConfig) -> Dict[str, Any]:
         """Run a single test using the new component-based architecture.
 
-        This method provides an alternative execution path using the new
-        QueryExecutor, ResultProcessor, and ResultComparer classes.
         It maintains the same interface as run_single_test for compatibility.
         """
-        logger.debug(f"run_single_test_with_components called for test: {config.name}")
-
-        test_result_summary: Dict[str, Any] = {
-            "name": config.name,
-            "uri": config.test_uri,
-            "result": "failed",
-            "is_success": False,
-            "stdout": "",
-            "stderr": "",
-            "query": "",
-            "elapsed-time": 0,
-            "roqet-status-code": -1,
-            "diff": "",
-        }
-
-        # Log test configuration details if debug level is high enough
-        if self.global_debug_level > 0:
-            logger.debug(
-                f"Test config: {config.name}, type: {config.test_type}, files: {config.test_file}"
-            )
-
-        try:
-            # 1. Execute query using QueryExecutor
-            query_result = self.query_executor.execute_query(config)
-
-            # Debug: log query result details
-            logger.debug(f"Query result type: {query_result.result_type}")
-            logger.debug(f"Query result format: {query_result.format}")
-            logger.debug(f"Query result count: {query_result.count}")
-            logger.debug(f"Query result content length: {len(query_result.content)}")
-            if query_result.content:
-                logger.debug(
-                    f"Query result content (first 500 chars): {repr(query_result.content[:500])}"
-                )
-            else:
-                logger.debug("Query result content is EMPTY!")
-
-            test_result_summary["stdout"] = query_result.content
-            test_result_summary["stderr"] = (
-                ""  # QueryExecutor doesn't capture stderr separately
-            )
-            test_result_summary["roqet-status-code"] = EXIT_SUCCESS  # Assume success for now
-            test_result_summary["elapsed-time"] = 0.0
-            test_result_summary["query"] = f"roqet query execution for {config.name}"
-
-            # 2. Handle different test types
-            if config.test_type in (
-                TestType.QUERY_EVALUATION_TEST.value,
-                TestType.CSV_RESULT_FORMAT_TEST.value,
-                TestType.XFAIL_TEST.value,
-            ):
-                _compare_query_result(
-                    test_result_summary, config, query_result, self.args.use_rasqal_compare
-                )
-            elif config.test_type == TestType.WARNING_TEST.value:
-                # For warning tests, check if warnings were generated
-                # In the new architecture, warnings are handled by QueryExecutor
-                warnings_generated = query_result.metadata.get(
-                    "warnings_generated", False
-                )
-                if warnings_generated:
-                    # Warnings were generated - test passes
-                    test_result_summary["result"] = "passed"
-                    test_result_summary["is_success"] = True
-                    test_result_summary["stderr"] = (
-                        "Warning test succeeded (warnings generated)"
-                    )
-                else:
-                    # No warnings generated - test fails
-                    test_result_summary["result"] = "failed"
-                    test_result_summary["is_success"] = False
-                    test_result_summary["stderr"] = (
-                        f"Warning test got exit code {EXIT_SUCCESS}, expected warnings"
-                    )
-            else:
-                # For other non-evaluation tests (syntax), success is based on query execution
-                test_result_summary["result"] = "passed"
-                test_result_summary["is_success"] = True
-
-            return test_result_summary
-
-        except Exception as e:
-            logger.error(f"Error in run_single_test_with_components: {e}")
-            test_result_summary["stderr"] = str(e)
-            test_result_summary["roqet-status-code"] = -1
-        return test_result_summary
+        return run_single_test(
+            config,
+            self.global_debug_level,
+            self.args.use_rasqal_compare,
+            self.query_executor,
+        )
 
     def run_test_suite_with_components(
         self, manifest_file: Path, srcdir: Path
     ) -> List[Dict[str, Any]]:
         """Run a test suite using the new component-based architecture.
 
-        This method provides an alternative to run_test_suite using the new
-        component classes while maintaining the same interface.
+        Tests that Rasqal cannot run are in the results as skipped.
         """
         logger.info(f"Running test suite with components: {manifest_file}")
 
@@ -1366,25 +1335,85 @@ Examples:
         # Apply test case filter if specified
         unique_test_filter = getattr(self.args, "test_case", None)
         test_configs = manifest_parser.get_tests(srcdir, unique_test_filter)
+        if manifest_parser.unreadable_manifests:
+            raise SparqlTestError(
+                "Cannot read included manifests: "
+                + ", ".join(manifest_parser.unreadable_manifests)
+            )
 
         results = []
-        for config in test_configs:
-            logger.info(f"Running test: {config.name}")
-            result = self.run_single_test_with_components(config)
-            results.append(result)
+        jobs = getattr(self.args, "jobs", 1)
+        if jobs > 1:
+            # Each test only waits for the tools that it runs
+            with ThreadPoolExecutor(jobs) as pool:
+                run = pool.map(self.run_single_test_with_components, test_configs)
+                for config, result in zip(test_configs, run):
+                    results.append(self._report_test(config, result))
+        else:
+            for config in test_configs:
+                logger.info(f"Running test: {config.name}")
+                result = self.run_single_test_with_components(config)
+                results.append(self._report_test(config, result))
 
-            # Log result with proper result type
-            result_type = result.get("result", "unknown")
-            if result_type == "xfailed":
-                logger.info(f"✓ XFAILED: {config.name}")
-            elif result_type == "uxpassed":
-                logger.info(f"⚠ UXPASSED: {config.name}")
-            elif result["is_success"]:
-                logger.info(f"✓ PASSED: {config.name}")
-            else:
-                logger.info(f"✗ FAILED: {config.name}")
+        for config in manifest_parser.skipped_tests:
+            result = {
+                "name": config.name,
+                "uri": config.test_uri,
+                "result": TestResult.SKIPPED.value,
+                "is_success": False,
+                "detail_message": config.skip_reason,
+            }
+            results.append(self._report_test(config, result))
 
         return results
+
+    def _report_test(self, config: TestConfig, result: Dict[str, Any]) -> Dict[str, Any]:
+        """Log the result of a test in the form that the orchestrator looks for."""
+        result_type = result.get("result", "unknown")
+        if result_type == "xfailed":
+            logger.info(f"✓ XFAILED: {config.name}")
+        elif result_type == "uxpassed":
+            logger.info(f"⚠ UXPASSED: {config.name}")
+        elif result_type == "skipped":
+            logger.info(f"- SKIPPED: {config.name}: {result['detail_message']}")
+        elif result["is_success"]:
+            logger.info(f"✓ PASSED: {config.name}")
+        else:
+            logger.info(f"✗ FAILED: {config.name}")
+        return result
+
+    def _print_summary(self, results: List[Dict[str, Any]]) -> None:
+        """Print the number of each result, and details of skips and failures."""
+        count = Counter(r.get("result") for r in results)
+
+        print(f"\nTest Results Summary:")
+        print(f"  Total: {len(results)}")
+        print(f"  Passed: {count['passed']}")
+        print(f"  XFailed: {count['xfailed']}")
+        if count["uxpassed"] > 0:
+            print(f"  Uxpassed: {count['uxpassed']}")
+        print(f"  Failed: {count['failed']}")
+        if count["skipped"] > 0:
+            print(f"  Skipped: {count['skipped']}")
+            reasons = Counter(
+                r["detail_message"] for r in results if r.get("result") == "skipped"
+            )
+            for reason, number in sorted(reasons.items()):
+                print(f"    {number} because {reason}")
+
+        if count["failed"] > 0:
+            print(f"\nFailed tests:")
+            for result in results:
+                if result.get("result") == "failed":
+                    print(f"  {result['name']}")
+                    print(f"    {result['uri']}")
+                    if result.get("stderr"):
+                        print(f"    {result['stderr']}")
+                    elif result.get("diff"):
+                        lines = result["diff"].splitlines()
+                        print("\n".join("    " + line for line in lines[:DIFF_LINES]))
+                        if len(lines) > DIFF_LINES:
+                            print(f"    ... and {len(lines) - DIFF_LINES} more lines")
 
     def main(self):
         """Main method to run the SPARQL test runner."""
@@ -1399,31 +1428,27 @@ Examples:
 
         # Run the test suite
         try:
-            results = self.run_test_suite_with_components(
-                args.manifest_file, args.srcdir
+            expected_failures = (
+                ExpectedFailures(args.expected_failures)
+                if args.expected_failures else None
             )
+            results = []
+            for manifest_file in args.manifest_file:
+                results += self.run_test_suite_with_components(
+                    manifest_file, args.srcdir
+                )
 
-            # Print summary with proper result type counting
-            passed = sum(1 for r in results if r.get("result") == "passed")
-            xfailed = sum(1 for r in results if r.get("result") == "xfailed")
-            uxpassed = sum(1 for r in results if r.get("result") == "uxpassed")
-            failed = sum(1 for r in results if r.get("result") == "failed")
+            problems = []
+            if expected_failures:
+                problems += expected_failures.apply(results, not args.test_case)
+            if args.test_case and not results:
+                problems.append(f"No test matches '{args.test_case}'")
 
-            print(f"\nTest Results Summary:")
-            print(f"  Total: {len(results)}")
-            print(f"  Passed: {passed}")
-            print(f"  XFailed: {xfailed}")
-            if uxpassed > 0:
-                print(f"  Uxpassed: {uxpassed}")
-            print(f"  Failed: {failed}")
-
-            if failed > 0:
-                print(f"\nFailed tests:")
-                for result in results:
-                    if result.get("result") == "failed":
-                        print(f"  {result['name']}")
-                        if result.get("stderr"):
-                            print(f"    {result['stderr']}")
+            self._print_summary(results)
+            if problems:
+                print("\nErrors:")
+                for problem in problems:
+                    print(f"  {problem}")
 
             # Clean up temporary files
             cleanup_temp_files()
@@ -1432,7 +1457,8 @@ Examples:
                 return EXIT_COMPARISON_ERROR
 
             # XFAILED and UXPASSED are considered successful outcomes
-            return EXIT_FAILURE if failed else EXIT_SUCCESS
+            failed = any(r.get("result") == "failed" for r in results)
+            return EXIT_FAILURE if failed or problems else EXIT_SUCCESS
 
         except Exception as e:
             logger.error(f"Error running tests: {e}")

@@ -28,26 +28,123 @@ import logging
 import xml.etree.ElementTree as ET
 import re
 from pathlib import Path
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Tuple
+from urllib.parse import unquote, urljoin, urlsplit
 
 from ..config import TestConfig
-from ..test_types import EXIT_SUCCESS, ROQET_EXIT_WARNINGS, TestType
-from .rdf_results import RDF_FORMATS, json_boolean, rdf_rows, triples
-from ..utils import run_command, find_tool
+from ..test_types import (
+    EXIT_FAILURE, EXIT_SUCCESS, ROQET_EXIT_WARNINGS, SYNTAX_TEST_TYPES, TestType,
+)
+from .rdf_results import RDF_FORMATS, json_boolean, rdf_rows, triples, xml_boolean
+from ..utils import QueryExecutionError, run_command, find_tool
+
+
+# The parts of a query in which a word is not a keyword, and then words.
+# The longest match wins for an IRI, as in the SPARQL grammar.
+_QUERY_TOKEN = re.compile(
+    r"""
+      (?P<iri><[^<>"{}|^`\\\x00-\x20]*>)
+    | \#[^\r\n]*                                       # comment
+    | \"\"\"(?:[^"\\]|\\.|"(?!""))*\"\"\"               # strings
+    | '''(?:[^'\\]|\\.|'(?!''))*'''
+    | "(?:[^"\\\r\n]|\\.)*"
+    | '(?:[^'\\\r\n]|\\.)*'
+    | [?$@][\w-]+                                      # variable or language
+    | (?P<name>(?:\w[\w.\-\u0080-\U0010ffff]*)?:       # prefixed name
+         (?:[\w.:\-\u0080-\U0010ffff]|%[0-9A-Fa-f]{2}|\\.)*)
+    | (?P<word>\w+)
+    """,
+    re.VERBOSE | re.DOTALL,
+)
+
+
+def query_words(query_content: str) -> List[str]:
+    """List the keywords, function names and numbers of a query in upper case."""
+    return [
+        match["word"].upper()
+        for match in _QUERY_TOKEN.finditer(query_content)
+        if match["word"]
+    ]
+
+
+def dataset_graphs(query_content: str, base: str) -> List[str]:
+    """List the IRIs of FROM and FROM NAMED.
+
+    Args:
+        query_content: The query
+        base: The URI of the query, for the relative IRIs in it
+    """
+    prefixes: Dict[str, str] = {}
+    graphs = []
+    before = ["", ""]
+    for match in _QUERY_TOKEN.finditer(query_content):
+        kind, token = match.lastgroup, match[0]
+        if kind is None:
+            continue
+        words = [word.upper() for word in before]
+        if kind == "iri":
+            iri = urljoin(base, token[1:-1])
+            # urljoin() omits an empty fragment, which is usual in a prefix
+            if token.endswith("#>") and not iri.endswith("#"):
+                iri += "#"
+            if words[1] == "BASE":
+                base = iri
+            elif words[0] == "PREFIX":
+                prefixes[before[1]] = iri
+        elif kind == "name":
+            prefix, colon, local = token.partition(":")
+            iri = prefixes.get(prefix + colon, "") + re.sub(r"\\(.)", r"\1", local)
+        if kind != "word" and (words[1] == "FROM" or words == ["FROM", "NAMED"]):
+            graphs.append(iri)
+        before = [before[1], token]
+    return graphs
+
+
+def is_file_uri(uri: str) -> bool:
+    """Check whether a URI is that of a whole file, which roqet can read."""
+    parts = urlsplit(uri)
+    return parts.scheme == "file" and not parts.fragment
+
+
+# What roqet prints when it refuses a query, which has the query inside.
+# This is its last message, so look for the last end.
+_PARSING_FAILED = re.compile(
+    r"^\S+: Parsing query '.*'(?: \([0-9]+ bytes\))? failed$",
+    re.MULTILINE | re.DOTALL,
+)
 
 
 class QueryType:
     """Represents the type of SPARQL query."""
 
     def __init__(self, query_content: str):
-        self.is_construct = "CONSTRUCT" in query_content.upper()
-        self.is_ask = "ASK" in query_content.upper()
-        self.is_select = "SELECT" in query_content.upper()
-        self.is_describe = "DESCRIBE" in query_content.upper()
-        self.is_update = any(
-            keyword in query_content.upper()
-            for keyword in ["INSERT", "DELETE", "LOAD", "CLEAR", "CREATE", "DROP"]
-        )
+        words = query_words(query_content)
+        # Only BASE and PREFIX can come before the word that gives the form.
+        form = next((word for word in words if word not in ("BASE", "PREFIX")), None)
+        self.is_construct = form == "CONSTRUCT"
+        self.is_ask = form == "ASK"
+        self.is_select = form == "SELECT"
+        self.is_describe = form == "DESCRIBE"
+        # FROM is not a keyword anywhere else in a query
+        self.has_dataset = "FROM" in words
+
+
+class UnsupportedTestError(QueryExecutionError):
+    """Raised when roqet has no way to run a test."""
+
+
+class QueryFailedError(QueryExecutionError):
+    """Raised when roqet ran and reported that the query failed.
+
+    This is the only error that can be an expected failure.
+    """
+
+
+class AbnormalExitError(QueryExecutionError):
+    """Raised when a test could not run, or roqet crashed or timed out.
+
+    Such a test has no result, so it can never be an expected failure.
+    """
 
 
 class QueryResult:
@@ -100,6 +197,56 @@ class QueryExecutor:
             query_content = ""
         return QueryType(query_content)
 
+    def _run_roqet(self, config: TestConfig, args: List[str]) -> Tuple[int, str, str]:
+        """Run roqet and return its status, output and errors.
+
+        The status is that of a success, a warning or a failure. Anything else
+        raises an error, as does a file that is missing or cannot be read, for
+        which roqet has the same status as for a bad query.
+        """
+        for path in [config.test_file, *config.data_files, *config.named_data_files]:
+            if str(path) not in args:
+                continue  # A query with FROM does not use the data files
+            if not path.is_file():
+                raise AbnormalExitError(f"Missing test file {path}")
+            try:
+                path.open("rb").close()
+            except OSError as e:
+                raise AbnormalExitError(f"Cannot read test file {path}: {e.strerror}")
+
+        self.logger.debug(f"Running: {' '.join(args)}")
+        returncode, stdout, stderr = run_command(cmd=args, cwd=str(Path.cwd()))
+
+        # The sanitizers can exit with the same status as a failed query.
+        sanitizer = re.search(
+            r"ERROR: \w+Sanitizer|runtime error:", _PARSING_FAILED.sub("", stderr)
+        )
+        if sanitizer or returncode not in (
+            EXIT_SUCCESS, EXIT_FAILURE, ROQET_EXIT_WARNINGS
+        ):
+            raise AbnormalExitError(
+                f"roqet stopped abnormally with exit code {returncode}: {stderr}"
+            )
+        return returncode, stdout, stderr
+
+    def check_syntax(self, config: TestConfig) -> Tuple[bool, str]:
+        """Parse the query without running it.
+
+        Returns:
+            Tuple of (whether roqet accepts the query, its error messages)
+
+        Raises:
+            AbnormalExitError: If roqet failed before it could parse the query
+        """
+        args = [
+            self._ensure_roqet_available(), "-q", "-n", "-W", "0", str(config.test_file)
+        ]
+        returncode, _, stderr = self._run_roqet(config, args)
+        # roqet has the same status for every error. Only the parser says this.
+        if returncode == EXIT_FAILURE and not _PARSING_FAILED.search(stderr):
+            raise AbnormalExitError(f"roqet did not parse the query: {stderr}")
+        return returncode != EXIT_FAILURE, stderr
+
     def build_roqet_args(
         self, config: TestConfig, query_type: QueryType, result_format: str = None
     ) -> List[str]:
@@ -113,19 +260,19 @@ class QueryExecutor:
 
         if test_type:
             # Check if this is actually a syntax test type from the manifest
-            from ..test_types import SYNTAX_TEST_TYPES
-
             is_syntax_test = test_type in SYNTAX_TEST_TYPES
 
         if is_syntax_test:
             # For actual syntax tests, only parse, don't execute
             args.extend(["-n", "-W", "0"])
         else:
-            # Add data files for regular tests
-            for data_file in config.data_files:
-                args.extend(["-D", str(data_file)])
-            for graph_file in config.named_data_files:
-                args.extend(["-G", str(graph_file)])
+            # Add data files for regular tests. A query with FROM or FROM NAMED
+            # chooses from the available graphs, so do not add them all.
+            if not query_type.has_dataset:
+                for data_file in config.data_files:
+                    args.extend(["-D", str(data_file)])
+                for graph_file in config.named_data_files:
+                    args.extend(["-G", str(graph_file)])
 
             # Add result format - use provided format or default based on query type
             if result_format:
@@ -147,12 +294,12 @@ class QueryExecutor:
             raise ValueError("Query is not a CONSTRUCT or DESCRIBE query")
 
         args = self.build_roqet_args(config, query_type)
-        self.logger.debug(f"Executing CONSTRUCT/DESCRIBE query: {' '.join(args)}")
+        returncode, stdout, stderr = self._run_roqet(config, args)
 
-        returncode, stdout, stderr = run_command(cmd=args, cwd=str(Path.cwd()))
-
-        if returncode not in (EXIT_SUCCESS, ROQET_EXIT_WARNINGS):
-            raise RuntimeError(f"roqet failed with exit code {returncode}: {stderr}")
+        if returncode == EXIT_FAILURE:
+            raise QueryFailedError(
+                f"roqet failed with exit code {returncode}: {stderr}"
+            )
 
         triple_count = len(triples(stdout))
 
@@ -177,13 +324,16 @@ class QueryExecutor:
         if not query_type.is_ask:
             raise ValueError("Query is not an ASK query")
 
-        args = self.build_roqet_args(config, query_type, result_format="srj")
-        self.logger.debug(f"Executing ASK query: {' '.join(args)}")
+        # Every build can write XML, but SRJ needs YAJL. Use it only to test it.
+        srj = bool(config.result_file) and config.result_file.suffix == ".srj"
+        result_format = "srj" if srj else "xml"
+        args = self.build_roqet_args(config, query_type, result_format)
+        returncode, stdout, stderr = self._run_roqet(config, args)
 
-        returncode, stdout, stderr = run_command(cmd=args, cwd=str(Path.cwd()))
-
-        if returncode not in (EXIT_SUCCESS, ROQET_EXIT_WARNINGS):
-            raise RuntimeError(f"roqet failed with exit code {returncode}: {stderr}")
+        if returncode == EXIT_FAILURE:
+            raise QueryFailedError(
+                f"roqet failed with exit code {returncode}: {stderr}"
+            )
 
         # Parse-only syntax checks produce no result document.
         boolean_value = None if "-n" in args else self._parse_ask_result(stdout)
@@ -200,7 +350,7 @@ class QueryExecutor:
             result_type="boolean",
             count=1,
             boolean_value=boolean_value,
-            format="srj",
+            format=result_format,
             metadata=metadata,
         )
 
@@ -214,10 +364,7 @@ class QueryExecutor:
         result_format = self._determine_result_format(config)
 
         args = self.build_roqet_args(config, query_type, result_format)
-        self.logger.debug(f"Executing SELECT query: {' '.join(args)}")
-        self.logger.debug(f"Working directory: {Path.cwd()}")
-
-        returncode, stdout, stderr = run_command(cmd=args, cwd=str(Path.cwd()))
+        returncode, stdout, stderr = self._run_roqet(config, args)
 
         self.logger.debug(f"Roqet return code: {returncode}")
         self.logger.debug(f"Roqet stdout length: {len(stdout)}")
@@ -227,8 +374,10 @@ class QueryExecutor:
         if stderr:
             self.logger.debug(f"Roqet stderr (first 500 chars): {repr(stderr[:500])}")
 
-        if returncode not in (EXIT_SUCCESS, ROQET_EXIT_WARNINGS):
-            raise RuntimeError(f"roqet failed with exit code {returncode}: {stderr}")
+        if returncode == EXIT_FAILURE:
+            raise QueryFailedError(
+                f"roqet failed with exit code {returncode}: {stderr}"
+            )
 
         # Extract variable order and count bindings
         try:
@@ -306,6 +455,22 @@ class QueryExecutor:
         """Execute a query based on its type and return the result."""
         query_type = self.detect_query_type(config)
 
+        if query_type.has_dataset:
+            # roqet reads the graphs that are files
+            graphs = dataset_graphs(
+                config.test_file.read_text(encoding="utf-8"),
+                config.test_file.absolute().as_uri(),
+            )
+            for iri in filter(is_file_uri, graphs):
+                if not Path(unquote(urlsplit(iri).path)).is_file():
+                    raise AbnormalExitError(f"Missing graph file {iri}")
+            if any(path.suffix == ".trig" for path in config.data_files) and not all(
+                is_file_uri(iri) for iri in graphs
+            ):
+                raise UnsupportedTestError(
+                    "roqet cannot offer the named graphs of a TriG file to FROM"
+                )
+
         if query_type.is_construct or query_type.is_describe:
             return self.execute_construct_query(config)
         elif query_type.is_ask:
@@ -316,9 +481,9 @@ class QueryExecutor:
             # Default to SELECT for unknown query types
             return self.execute_select_query(config)
 
-    def _parse_ask_result(self, srj_output: str) -> bool:
-        """Parse boolean result from SRJ output."""
-        return json_boolean(srj_output)
+    def _parse_ask_result(self, output: str) -> bool:
+        """Parse boolean result from XML or SRJ output."""
+        return xml_boolean(output) if output.startswith("<") else json_boolean(output)
 
     def _extract_variables_from_query(self, query_content: str) -> List[str]:
         """Extract variable names from SELECT query."""

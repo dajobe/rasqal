@@ -35,6 +35,7 @@ CORE_TESTS = \
 	test_comparison_debug_classes.py \
 	test_data_models.py \
 	test_execution.py \
+	test_expected_failures.py \
 	test_integration.py \
 	test_manifest.py \
 	test_manifest_parser.py \
@@ -52,6 +53,8 @@ RUNNER_TESTS = \
 	runners/test_csv_tsv.py \
 	runners/test_format_base.py \
 	runners/test_orchestrator.py \
+	runners/test_query_executor.py \
+	runners/test_rdf_results.py \
 	runners/test_sparql.py
 
 # Tool test files

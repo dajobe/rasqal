@@ -197,9 +197,13 @@ def run_command(
 
     try:
         result = subprocess.run(
-            cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout
+            cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout,
+            encoding="utf-8", errors="surrogateescape",
         )
-        return result.returncode, result.stdout, result.stderr
+        # An error message can end inside a character, but a result cannot
+        result.stdout.encode("utf-8")
+        stderr = result.stderr.encode("utf-8", "surrogateescape")
+        return result.returncode, result.stdout, stderr.decode("utf-8", "replace")
     except subprocess.TimeoutExpired:
         return -1, "", f"Command timed out after {timeout} seconds"
 

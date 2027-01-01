@@ -124,6 +124,27 @@ class TestPackagerIncludedManifests(SparqlTestFrameworkTestBase):
             if path.is_file()
         }
 
+    def test_skipped_tests_keep_their_files(self):
+        """The files of tests that Rasqal cannot run are packaged too."""
+        self.write(
+            "manifest.ttl",
+            f"""{PREFIXES}
+@prefix sd: <http://www.w3.org/ns/sparql-service-description#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+<> a mf:Manifest ; mf:entries ( <#t1> <#t2> ) .
+<#t1> a mf:QueryEvaluationTest ; mf:name "t1" ; mf:result <r.srx> ;
+  mf:action [ qt:query <q.rq> ; qt:data <d.ttl> ; sparql:entailmentRegime <urn:x> ] .
+<#t2> a mf:ProtocolTest ; mf:name "t2" ; mf:action [] .
+""",
+        )
+        for name in ("q.rq", "d.ttl", "r.srx", "unused"):
+            self.write(name, name)
+        distdir, count = self.package(self.srcdir, "dist")
+        self.assertEqual(
+            self.files(distdir), {"manifest.ttl", "q.rq", "d.ttl", "r.srx"}
+        )
+        self.assertEqual(count, 3)
+
     def test_repackaging_a_distribution_keeps_all_files(self):
         """Packaging an unpacked distribution gives the same files (#189)."""
         # Reach a/ both directly and through another including manifest

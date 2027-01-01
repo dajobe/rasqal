@@ -169,18 +169,11 @@ class TestManifestParserHelpers(SparqlTestFrameworkTestBase):
             "path_resolver": MagicMock(),
             "config_builder": MagicMock(),
         }
-        helpers["extractor"].get_obj_vals.return_value = []
-        # Make extractor return None for action node so no config is built
-        helpers["extractor"].get_obj_val.return_value = None
 
-        # Add mock triples with mf:entries to the parser
+        # Add mock triples with an empty mf:entries to the parser
         self.parser.triples_by_subject = {
             manifest_node_uri: [
-                {"p": f"<{Namespaces.MF}entries>", "o_full": "_:list1"}
-            ],
-            "_:list1": [
-                {"p": f"<{Namespaces.RDF}first>", "o_full": "_:entry1"},
-                {"p": f"<{Namespaces.RDF}rest>", "o_full": f"<{Namespaces.RDF}nil>"},
+                {"p": f"<{Namespaces.MF}entries>", "o_full": f"<{Namespaces.RDF}nil>"}
             ],
         }
 
@@ -189,8 +182,7 @@ class TestManifestParserHelpers(SparqlTestFrameworkTestBase):
         )
 
         self.assertEqual(result, [])
-        # The method calls get_obj_val, not get_obj_vals
-        helpers["extractor"].get_obj_val.assert_called()
+        helpers["config_builder"].build_test_config.assert_not_called()
 
 
 class TestManifestParserIntegration(SparqlTestFrameworkTestBase):

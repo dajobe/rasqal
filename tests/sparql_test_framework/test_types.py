@@ -22,7 +22,7 @@ the licenses in COPYING.LIB, COPYING and LICENSE-2.0.txt respectively.
 """
 
 from enum import Enum
-from typing import Tuple
+from typing import Optional, Tuple
 
 
 # run-sparql-tests exit statuses. argparse sets the usage error status.
@@ -53,6 +53,7 @@ class Namespaces:
     RS = "http://www.w3.org/2001/sw/DataAccess/tests/result-set#"
     MFX = "http://jena.hpl.hp.com/2005/05/test-manifest-extra#"
     SPARQL = "http://www.w3.org/ns/sparql#"
+    SD = "http://www.w3.org/ns/sparql-service-description#"
 
     # Configuration mapping namespace URIs to their short prefixes
     _NAMESPACE_PREFIXES = {
@@ -66,6 +67,7 @@ class Namespaces:
         DAWGT: "dawgt",
         RS: "rs",
         SPARQL: "sparql",
+        SD: "sd",
     }
 
     # Reverse mapping for efficient prefix-to-namespace lookup
@@ -179,12 +181,14 @@ class TestType(Enum):
     CSV_RESULT_FORMAT_TEST = f"{Namespaces.MF}CSVResultFormatTest"
     POSITIVE_SYNTAX_TEST = f"{Namespaces.MF}PositiveSyntaxTest"
     POSITIVE_SYNTAX_TEST_11 = f"{Namespaces.MF}PositiveSyntaxTest11"
-    POSITIVE_UPDATE_SYNTAX_TEST_11 = f"{Namespaces.UT}PositiveUpdateSyntaxTest11"
+    POSITIVE_UPDATE_SYNTAX_TEST_11 = f"{Namespaces.MF}PositiveUpdateSyntaxTest11"
     NEGATIVE_SYNTAX_TEST = f"{Namespaces.MF}NegativeSyntaxTest"
     NEGATIVE_SYNTAX_TEST_11 = f"{Namespaces.MF}NegativeSyntaxTest11"
-    NEGATIVE_UPDATE_SYNTAX_TEST_11 = f"{Namespaces.UT}NegativeUpdateSyntaxTest11"
-    UPDATE_EVALUATION_TEST = f"{Namespaces.UT}UpdateEvaluationTest"
+    NEGATIVE_UPDATE_SYNTAX_TEST_11 = f"{Namespaces.MF}NegativeUpdateSyntaxTest11"
+    UPDATE_EVALUATION_TEST = f"{Namespaces.MF}UpdateEvaluationTest"
     PROTOCOL_TEST = f"{Namespaces.MF}ProtocolTest"
+    GRAPH_STORE_PROTOCOL_TEST = f"{Namespaces.MF}GraphStoreProtocolTest"
+    SERVICE_DESCRIPTION_TEST = f"{Namespaces.MF}ServiceDescriptionTest"
     BAD_SYNTAX_TEST = f"{Namespaces.MFX}TestBadSyntax"
     TEST_SYNTAX = f"{Namespaces.MFX}TestSyntax"
     # SPARQL 1.1 specific test types
@@ -211,10 +215,15 @@ class TestTypeResolver:
     _SKIP_TEST = (False, TestResult.SKIPPED, "sparql")
     _EXECUTE_XFAIL = (True, TestResult.XFAILED, "sparql")
 
-    # Test types that should be entirely skipped
+    # Test types for features that Rasqal does not have, with the reason to
+    # report when skipping them
     _SKIPPED_TEST_TYPES = {
-        TestType.UPDATE_EVALUATION_TEST.value,
-        TestType.PROTOCOL_TEST.value,
+        TestType.UPDATE_EVALUATION_TEST.value: "update evaluation is not supported",
+        TestType.PROTOCOL_TEST.value: "the SPARQL protocol is not supported",
+        TestType.GRAPH_STORE_PROTOCOL_TEST.value:
+            "the graph store protocol is not supported",
+        TestType.SERVICE_DESCRIPTION_TEST.value:
+            "service descriptions are not supported",
     }
 
     # Test type behavior mapping: test_type -> (execute, expect, language)
@@ -229,6 +238,8 @@ class TestTypeResolver:
         TestType.TEST_SYNTAX.value: _SYNTAX_ONLY_PASS_SPARQL,
         TestType.UPDATE_EVALUATION_TEST.value: _SKIP_TEST,
         TestType.PROTOCOL_TEST.value: _SKIP_TEST,
+        TestType.GRAPH_STORE_PROTOCOL_TEST.value: _SKIP_TEST,
+        TestType.SERVICE_DESCRIPTION_TEST.value: _SKIP_TEST,
         TestType.QUERY_EVALUATION_TEST.value: _EXECUTE_PASS_SPARQL11,
         TestType.CSV_RESULT_FORMAT_TEST.value: _EXECUTE_PASS_SPARQL,
         TestType.SERVICE_TEST.value: _EXECUTE_PASS_SPARQL11,
@@ -270,6 +281,11 @@ class TestTypeResolver:
             True if the test type is not supported and should be skipped
         """
         return query_type in TestTypeResolver._SKIPPED_TEST_TYPES
+
+    @staticmethod
+    def get_skip_reason(query_type: str) -> Optional[str]:
+        """Say why a test type is skipped, or return None if it can run."""
+        return TestTypeResolver._SKIPPED_TEST_TYPES.get(query_type)
 
     @staticmethod
     def classify_test_type(type_uri: str, suite_name: str, default_type: str) -> str:
@@ -319,6 +335,10 @@ class TestTypeResolver:
         Returns:
             Tuple of (final_result, detail_message)
         """
+        # A test that did not run has no other result
+        if actual_status == TestResult.SKIPPED:
+            return TestResult.SKIPPED, "Test skipped"
+
         # Handle XFailTests (expected to fail)
         if expected_status == TestResult.XFAILED:
             if (
@@ -348,10 +368,7 @@ class TestTypeResolver:
 
         # Handle skipped tests
         elif expected_status == TestResult.SKIPPED:
-            if actual_status == TestResult.SKIPPED:
-                return TestResult.SKIPPED, "Test skipped as expected"
-            else:
-                return actual_status, "Test was expected to be skipped"
+            return actual_status, "Test was expected to be skipped"
 
         # Default case: return actual status
         else:
@@ -374,4 +391,5 @@ SYNTAX_TEST_TYPES = [
     "http://ns.librdf.org/2009/test-manifest#TestSyntax",
     # Jena HP syntax test types (extensively used in SyntaxDev)
     "http://jena.hpl.hp.com/2005/05/test-manifest-extra#TestSyntax",
+    "http://jena.hpl.hp.com/2005/05/test-manifest-extra#TestBadSyntax",
 ]

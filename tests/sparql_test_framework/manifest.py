@@ -98,6 +98,11 @@ class ManifestParser:
         # Resolved paths of the manifests reached through mf:include, at any
         # depth.  Filled in by get_tests().
         self.included_manifests: Set[Path] = set()
+        # Entries of the same manifests that get_tests() does not return,
+        # because Rasqal cannot run them.  Each has a skip_reason.
+        self.skipped_tests: List[TestConfig] = []
+        # Included manifests that could not be read.
+        self.unreadable_manifests: List[str] = []
         if not skip_tool_validation:
             self._parse()
 
@@ -366,11 +371,15 @@ class ManifestParser:
                         )
                         tests.extend(nested_tests)
                         self.included_manifests |= nested_parser.included_manifests
+                        self.skipped_tests += nested_parser.skipped_tests
+                        self.unreadable_manifests += nested_parser.unreadable_manifests
                     except Exception as e:
+                        self.unreadable_manifests.append(str(included_path))
                         logger.warning(
                             f"Failed to process included manifest {included_path}: {e}"
                         )
                 else:
+                    self.unreadable_manifests.append(str(included_path or included_file))
                     logger.warning(
                         f"Could not resolve included manifest: {included_file}"
                     )
@@ -406,37 +415,26 @@ class ManifestParser:
             action_node = extractor.get_obj_val(
                 entry_uri_full, f"<{Namespaces.MF}action>"
             )
-            if not action_node:
-                continue
-
             query_type = extractor.unquote(
                 extractor.get_obj_val(entry_uri_full, f"<{Namespaces.RDF}type>")
             )
-
-            # Skip unsupported test types
-            if TestTypeResolver.should_skip_test_type(query_type):
-                continue
 
             # Determine test behavior and query node
             execute, expect, language = TestTypeResolver.resolve_test_behavior(
                 query_type
             )
 
-            # For syntax tests, the action node is the query node
-            if not execute:
+            # The action node of a syntax test can be the query node
+            query_node = extractor.get_obj_val(action_node, f"<{Namespaces.QT}query>")
+            if not query_node and not execute:
                 query_node = action_node
-            else:
-                query_node = extractor.get_obj_val(
-                    action_node, f"<{Namespaces.QT}query>"
-                )
-                if not query_node:
-                    continue
+            # Tests that are skipped by type have no use for a query file, and
+            # the action of a protocol test is only a description.
+            if TestTypeResolver.should_skip_test_type(query_type):
+                query_node = None
 
             # Resolve test file path
             test_file = path_resolver.resolve_path(query_node)
-            if test_file is None:
-                logger.warning(f"Could not resolve test file for {entry_uri_full}")
-                continue
 
             # Build the test config
             config = config_builder.build_test_config(
@@ -454,9 +452,20 @@ class ManifestParser:
                 f"Test config created: name={config.name}, expect={config.expect.value}, test_type={config.test_type}"
             )
 
+            if not config.skip_reason:
+                if not action_node:
+                    config.error = "The test has no mf:action"
+                    config.name = config.name or config.test_uri
+                    logger.warning(f"{config.test_uri} has no mf:action")
+                elif test_file is None:
+                    config.skip_reason = "it has no query"
+
             # Apply filtering
             if self._should_include_test(config, unique_test_filter):
-                tests.append(config)
+                if config.skip_reason:
+                    self.skipped_tests.append(config)
+                else:
+                    tests.append(config)
                 if unique_test_filter and self._matches_filter(
                     config, unique_test_filter
                 ):
@@ -492,6 +501,13 @@ class ManifestParser:
         """
         return (
             config.name == unique_test_filter or unique_test_filter in config.test_uri
+        )
+
+    def _has_entries(self, manifest_node_uri: str) -> bool:
+        """Check if this manifest has mf:entries, perhaps besides mf:include."""
+        return any(
+            triple["p"] == f"<{Namespaces.MF}entries>"
+            for triple in self.triples_by_subject.get(manifest_node_uri, [])
         )
 
     def iter_manifest_entries(self, manifest_node_uri: str):
@@ -577,6 +593,8 @@ class ManifestParser:
         """
         Parses the full manifest to extract a list of TestConfig objects.
 
+        Tests that Rasqal cannot run are in skipped_tests afterwards instead.
+
         Args:
             srcdir: Source directory for resolving file paths
             unique_test_filter: Optional filter to select specific test
@@ -584,21 +602,27 @@ class ManifestParser:
         Returns:
             List of TestConfig objects representing all tests in the manifest
         """
+        self.skipped_tests = []
+        self.unreadable_manifests = []
+
         # Create helper instances
         helpers = self._create_helpers(srcdir)
 
         # Find the manifest node
         manifest_node_uri = self.find_manifest_node()
 
-        # Check if this manifest includes other manifests (SPARQL 1.1 style)
+        # A manifest can include others (SPARQL 1.1 style) and have entries too
+        tests: List[TestConfig] = []
         if self._has_nested_manifests(manifest_node_uri, helpers["extractor"]):
-            return self._process_nested_manifests(
+            tests += self._process_nested_manifests(
                 manifest_node_uri, srcdir, unique_test_filter, helpers
             )
-        else:
-            return self._process_direct_entries(
-                manifest_node_uri, srcdir, unique_test_filter, helpers
-            )
+            if not self._has_entries(manifest_node_uri):
+                return tests
+        tests += self._process_direct_entries(
+            manifest_node_uri, srcdir, unique_test_filter, helpers
+        )
+        return tests
 
     def get_test_ids_from_manifest(self, suite_name: str) -> List[str]:
         """
@@ -666,13 +690,16 @@ class ManifestParser:
                         logger.warning(
                             f"Failed to process included file {included_file}: {e}"
                         )
-        else:
-            # Process direct entries
-            for entry_uri_full in self.iter_manifest_entries(manifest_node_uri):
-                test_id_value = self.get_test_id_from_entry(entry_uri_full, predicate)
-                if test_id_value:
-                    test_ids.add(test_id_value)
-                    logger.debug(f"Found test ID: {test_id_value}")
+
+            if not self._has_entries(manifest_node_uri):
+                return list(test_ids)
+
+        # Process direct entries, which a manifest with includes can have too
+        for entry_uri_full in self.iter_manifest_entries(manifest_node_uri):
+            test_id_value = self.get_test_id_from_entry(entry_uri_full, predicate)
+            if test_id_value:
+                test_ids.add(test_id_value)
+                logger.debug(f"Found test ID: {test_id_value}")
 
         return list(test_ids)
 

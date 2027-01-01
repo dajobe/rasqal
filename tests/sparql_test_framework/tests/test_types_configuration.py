@@ -158,16 +158,22 @@ class TestTypeResolverConfiguration(SparqlTestFrameworkTestBase):
 
     def test_skipped_test_types_constant(self):
         """Test that _SKIPPED_TEST_TYPES constant exists and contains expected types."""
-        self.assertIsInstance(TestTypeResolver._SKIPPED_TEST_TYPES, set)
+        self.assertIsInstance(TestTypeResolver._SKIPPED_TEST_TYPES, dict)
 
         # Test that known skipped types are included
         skipped_types = [
             TestType.UPDATE_EVALUATION_TEST.value,
             TestType.PROTOCOL_TEST.value,
+            TestType.GRAPH_STORE_PROTOCOL_TEST.value,
+            TestType.SERVICE_DESCRIPTION_TEST.value,
         ]
 
         for test_type in skipped_types:
             self.assertIn(test_type, TestTypeResolver._SKIPPED_TEST_TYPES)
+            self.assertTrue(TestTypeResolver.get_skip_reason(test_type))
+        self.assertIsNone(
+            TestTypeResolver.get_skip_reason(TestType.QUERY_EVALUATION_TEST.value)
+        )
 
     def test_behavior_pattern_constants_used(self):
         """Test that behavior pattern constants are used in the behavior map."""

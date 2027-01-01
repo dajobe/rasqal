@@ -236,7 +236,9 @@ class TestSparqlTestRunner(SparqlTestFrameworkTestBase):
         from sparql_test_framework.runners.result_comparer import ResultComparer
 
         comparer = ResultComparer()
-        config = SimpleNamespace(result_file=Path("result.tsv"), test_type=None)
+        config = self.create_mock_test_config(
+            result_file=Path("result.tsv"), test_type=None
+        )
         suffix = "^^<http://www.w3.org/2001/XMLSchema#string>"
         escaped = r'"a\"b\\c\t\n"'
         for left, right, match in [
