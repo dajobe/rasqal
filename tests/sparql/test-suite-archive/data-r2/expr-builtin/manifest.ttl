@@ -1,4 +1,4 @@
-# $Id: manifest.ttl,v 1.13 2007/09/05 17:32:28 lfeigenb Exp $
+# $Id: manifest.ttl,v 1.14 2010/11/30 14:17:22 apollere2 Exp $
 
 @prefix rdf:    <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix : <http://www.w3.org/2001/sw/DataAccess/tests/data-r2/expr-builtin/manifest#> .
@@ -6,8 +6,11 @@
 @prefix mf:     <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#> .
 @prefix qt:     <http://www.w3.org/2001/sw/DataAccess/tests/test-query#> .
 @prefix dawgt:   <http://www.w3.org/2001/sw/DataAccess/tests/test-dawg#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
 
 <>  rdf:type mf:Manifest ;
+    rdfs:label  "Built-ins" ;
+    mf:specVersion sparql:version-1.0 ;
     rdfs:comment  "DAWG Expression tests: Built-ins" ;
     mf:entries
     ( :dawg-str-1 :dawg-str-2 :dawg-str-3 :dawg-str-4
@@ -18,6 +21,7 @@
       :lang-case-insensitive-eq
       :lang-case-insensitive-ne
       :sameTerm-simple :sameTerm-eq :sameTerm-not-eq
+      :case-insensitive-booleans
     ).
 
 :dawg-isLiteral-1 a mf:QueryEvaluationTest ;
@@ -270,4 +274,10 @@
      dawgt:approvedBy <http://lists.w3.org/Archives/Public/public-rdf-dawg/2007JulSep/att-0118/04-dawg-minutes.html> ;
     mf:result  <result-sameTerm-not-eq.ttl> .
 
-
+:case-insensitive-booleans rdf:type mf:QueryEvaluationTest ;
+    mf:name "case-insensitive booleans";
+    rdfs:comment    "Boolean keywords are case insensitive, and produce valid boolean literals" ;
+    mf:action
+         [ qt:query  <case-insensitive-booleans.rq> ] ;
+    mf:result  <case-insensitive-booleans.srx>
+    .

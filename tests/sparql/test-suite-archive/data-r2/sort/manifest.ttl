@@ -4,8 +4,11 @@
 @prefix mf:     <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#> .
 @prefix qt:     <http://www.w3.org/2001/sw/DataAccess/tests/test-query#> .
 @prefix dawgt:   <http://www.w3.org/2001/sw/DataAccess/tests/test-dawg#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
 
 <>  rdf:type mf:Manifest ;
+    rdfs:label "SORT" ;
+    mf:specVersion sparql:version-1.0 ;
     rdfs:comment "Sorting test cases." ;
     mf:entries
     ( :dawg-sort-1 :dawg-sort-2 :dawg-sort-3 :dawg-sort-4
@@ -14,6 +17,7 @@
     :dawg-sort-numbers
     :dawg-sort-builtin
     :dawg-sort-function
+    :sort-not-projected
     ).
 
 :dawg-sort-1 a mf:QueryEvaluationTest;
@@ -146,3 +150,10 @@
     dawgt:approval dawgt:Approved ;
          mf:result  <result-sort-function.ttl> .
 
+:sort-not-projected a mf:QueryEvaluationTest;
+	 mf:name "sort on a non-projected variable" ;
+         rdfs:comment "ORDER BY is applied before the projection so can access non-projected variables" ;
+         mf:action
+            [ qt:query  <sort-not-projected.rq> ;
+              qt:data   <data-sort-not-projected.ttl> ] ;
+         mf:result  <result-sort-not-projected.ttl> .

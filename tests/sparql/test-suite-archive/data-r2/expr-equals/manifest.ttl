@@ -4,13 +4,17 @@
 @prefix mf:     <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#> .
 @prefix qt:     <http://www.w3.org/2001/sw/DataAccess/tests/test-query#> .
 @prefix dawgt:   <http://www.w3.org/2001/sw/DataAccess/tests/test-dawg#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
 
 <>  rdf:type mf:Manifest ;
+    rdfs:label "equality of values" ;
+    mf:specVersion sparql:version-1.0 ;
     rdfs:comment "Some SPARQL test cases - equality of values" ;
     mf:entries
     ( 
         :eq-1 :eq-2 :eq-3 :eq-4 :eq-5 :eq-2-1 :eq-2-2
         :eq-graph-1 :eq-graph-2 :eq-graph-3 :eq-graph-4 :eq-graph-5
+        :eq-float :eq-bool :eq-dateTime
     ).
 
 :eq-1 a mf:QueryEvaluationTest ;
@@ -139,5 +143,27 @@
               qt:data   <data-eq.ttl> ] ;
          mf:result  <result-eq-graph-5.ttl>
       .
-
-
+:eq-float a mf:QueryEvaluationTest ;
+        rdfs:comment "= with float" ;
+         mf:name    "Equality with float" ;
+         mf:action
+            [ qt:query  <query-eq-float.rq> ;
+              qt:data   <data-eq-float.ttl> ] ;
+         mf:result  <result-eq-float.ttl>
+      .
+:eq-bool a mf:QueryEvaluationTest ;
+        rdfs:comment "= with bool" ;
+         mf:name    "Equality with bool" ;
+         mf:action
+            [ qt:query  <query-eq-bool.rq> ;
+              qt:data   <data-eq-bool.ttl>  ] ;
+         mf:result  <result-eq-bool.ttl>
+      .
+:eq-dateTime a mf:QueryEvaluationTest ;
+        rdfs:comment "= with dateTime" ;
+         mf:name    "Equality with dateTime" ;
+         mf:action
+            [ qt:query  <query-eq-dateTime.rq> ;
+              qt:data   <data-eq-dateTime.ttl>  ] ;
+         mf:result  <result-eq-dateTime.ttl>
+      .

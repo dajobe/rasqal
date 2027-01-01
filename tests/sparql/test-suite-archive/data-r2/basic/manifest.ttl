@@ -4,9 +4,12 @@
 @prefix mf:     <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#> .
 @prefix qt:     <http://www.w3.org/2001/sw/DataAccess/tests/test-query#> .
 @prefix dawgt:   <http://www.w3.org/2001/sw/DataAccess/tests/test-dawg#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
 
 <>  rdf:type mf:Manifest ;
-    rdfs:label "Basic test cases" ;
+    rdfs:label "Basic" ;
+    mf:specVersion sparql:version-1.0 ;
+    rdfs:comment "Basic test cases" ;
     mf:entries
     ( 
       :base-prefix-1
@@ -14,6 +17,7 @@
       :base-prefix-3
       :base-prefix-4
       :base-prefix-5
+      :base-prefix-6
 
       :list-1
       :list-2
@@ -312,3 +316,12 @@
     mf:result  <var-2.srx>
     .
 
+
+:base-prefix-6 rdf:type mf:QueryEvaluationTest ;
+    mf:name    "Basic - Prefix/Base 6" ;
+    rdfs:comment "Relative IRI references (<>, <def>, <#ghi>, <./jkl>, <../mno>, </pqr>) resolved against a base IRI whose path does not end in '/'. Each reference is matched in its own OPTIONAL, so an unbound variable identifies the reference that was resolved incorrectly." ;
+    mf:action
+         [ qt:query  <base-prefix-6.rq> ;
+           qt:data   <data-base-relative.ttl> ] ;
+    mf:result  <base-prefix-6.srx>
+    .

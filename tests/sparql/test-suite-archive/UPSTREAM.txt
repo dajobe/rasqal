@@ -1,0 +1,8 @@
+The data-r2 directory is an unmodified copy of the W3C SPARQL 1.0 tests.
+
+Repository: https://github.com/w3c/rdf-tests
+Directory:  sparql/sparql10
+Commit:     d50a26826f57e04c356d5c30f47fc03125d2a370
+
+To update it, replace the whole directory from a newer upstream commit and
+record that commit here. Do not edit the files in data-r2.
