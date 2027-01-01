@@ -327,14 +327,6 @@ rasqal_builtin_agg_expression_execute_step(void* user_data,
         continue;
       }
 
-      /* Keep the first tagged literal only while all tags agree. */
-      if(!b->count && l->language)
-        b->l = rasqal_new_literal_from_literal(l);
-      else if(b->l && (!l->language || strcmp(b->l->language, l->language))) {
-        rasqal_free_literal(b->l);
-        b->l = NULL;
-      }
-
       if((b->count && raptor_stringbuffer_append_string(b->sb, b->separator, 1)) ||
          raptor_stringbuffer_append_string(b->sb, str, 1)) {
         b->error = 1;
@@ -421,7 +413,6 @@ rasqal_builtin_agg_expression_execute_result(void* user_data)
   if(b->expr->op == RASQAL_EXPR_GROUP_CONCAT) {
     size_t len;
     unsigned char* str;
-    char* language = NULL;
       
     len = raptor_stringbuffer_length(b->sb);
     str = RASQAL_MALLOC(unsigned char*, len + 1);
@@ -437,16 +428,7 @@ rasqal_builtin_agg_expression_execute_result(void* user_data)
     str[len] = '\0';
 #endif
 
-    if(b->l) {
-      size_t size = strlen(b->l->language) + 1;
-      language = RASQAL_MALLOC(char*, size);
-      if(!language) {
-        RASQAL_FREE(char*, str);
-        return NULL;
-      }
-      memcpy(language, b->l->language, size);
-    }
-    return rasqal_new_string_literal(b->world, str, language, NULL, NULL);
+    return rasqal_new_string_literal(b->world, str, NULL, NULL, NULL);
   }
   
     

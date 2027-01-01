@@ -676,12 +676,15 @@ test_group_concat(rasqal_world* world)
     "(GROUP_CONCAT(?o) AS ?default) WHERE { VALUES (?k ?o) { "
     "(1 ''@en) (1 ''@en) (2 'b'@en) (2 'b'@fr) "
     "(3 'c'@fr) (3 'c'@fr) (4 'd') (4 'd'@fr) "
+    "(5 'e'@en) (6 'f'@fr) (6 'f') "
     "} } GROUP BY ?k ORDER BY ?k";
-  static const char* const expected[][4] = {
-    { "::", "", " ", "en" },
-    { "b::b", "bb", "b b", NULL },
-    { "c::c", "cc", "c c", "fr" },
-    { "d::d", "dd", "d d", NULL }
+  static const char* const expected[][3] = {
+    { "::", "", " " },
+    { "b::b", "bb", "b b" },
+    { "c::c", "cc", "c c" },
+    { "d::d", "dd", "d d" },
+    { "e", "e", "e" },
+    { "f::f", "ff", "f f" }
   };
   rasqal_query* query = rasqal_new_query(world, "sparql11", NULL);
   rasqal_query_results* results = NULL;
@@ -695,16 +698,14 @@ test_group_concat(rasqal_world* world)
   results = rasqal_query_execute(query);
   if(!results)
     goto tidy;
-  for(row = 0; row < 4; row++) {
-    const char* language = expected[row][3];
+  for(row = 0; row < 6; row++) {
     if(rasqal_query_results_finished(results))
       goto tidy;
     for(col = 0; col < 3; col++) {
       rasqal_literal* value = rasqal_query_results_get_binding_value(results, col);
-      if(!value || !value->string ||
+      if(!value || value->type != RASQAL_LITERAL_STRING || !value->string ||
          strcmp((const char*)value->string, expected[row][col]) ||
-         (language ? (!value->language || strcmp(value->language, language)) :
-                     value->language != NULL)) {
+         value->language != NULL || value->datatype != NULL) {
         fprintf(stderr, "Unexpected GROUP_CONCAT row %d column %d\n", row, col);
         goto tidy;
       }
