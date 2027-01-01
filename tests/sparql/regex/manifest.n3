@@ -38,6 +38,13 @@
               qt:data   <regex-data-01.n3> ] ;
         mf:result  <regex-result-004.n3>
       ]
+      [ mf:name    "regex-query-005" ;
+        rdfs:comment
+            "REPLACE of every match with an escaped dollar sign" ;
+        mf:action
+            [ qt:query  <regex-query-005.rq> ] ;
+        mf:result  <regex-result-005.n3>
+      ]
 
     # End of tests
    ).

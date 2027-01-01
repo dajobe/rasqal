@@ -1,0 +1,2 @@
+SELECT (REPLACE("abba", "b", "\\$1") AS ?val)
+WHERE {}
