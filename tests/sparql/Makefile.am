@@ -33,6 +33,7 @@ negation \
 values \
 sparql11 \
 sparql11-test-suite \
+test-suite-archive \
 federated \
 warnings \
 errors \

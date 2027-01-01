@@ -6,3 +6,5 @@ Commit:     d50a26826f57e04c356d5c30f47fc03125d2a370
 
 To update it, replace the whole directory from a newer upstream commit and
 record that commit here. Do not edit the files in data-r2.
+
+Then run 'make check' here and correct expected-failures.txt.

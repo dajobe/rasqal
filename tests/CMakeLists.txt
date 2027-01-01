@@ -50,6 +50,24 @@ IF(Python3_Interpreter_FOUND)
 
 ADD_SUBDIRECTORY(algebra)
 
+# RASQAL_RUN_SPARQL_TESTS(<test name> <source directory> <option>...)
+#
+# Add a test that runs run-sparql-tests with the built utilities.
+FUNCTION(RASQAL_RUN_SPARQL_TESTS TEST_NAME SUITE_DIR)
+  ADD_TEST(NAME ${TEST_NAME}
+    COMMAND ${CMAKE_COMMAND} -E env
+            "PATH=$<TARGET_FILE_DIR:roqet>${RASQAL_PATH_SEPARATOR}$ENV{PATH}"
+            ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/bin/run-sparql-tests
+            --srcdir ${SUITE_DIR}
+            ${ARGN}
+  )
+  SET_TESTS_PROPERTIES(${TEST_NAME} PROPERTIES
+    ENVIRONMENT "${RASQAL_TEST_TOOLS_ENVIRONMENT}"
+    LABELS sparql
+  )
+ENDFUNCTION()
+
 # RASQAL_SPARQL_TEST_SUITE(<directory> [<manifest file>])
 #
 # Run the query tests of a manifest in tests/sparql/<directory> with roqet,
@@ -67,17 +85,8 @@ FUNCTION(RASQAL_SPARQL_TEST_SUITE DIRECTORY)
     SET(TEST_NAME sparql-${DIRECTORY}-${MANIFEST_NAME})
   ENDIF()
   SET(SUITE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/sparql/${DIRECTORY})
-  ADD_TEST(NAME ${TEST_NAME}
-    COMMAND ${CMAKE_COMMAND} -E env
-            "PATH=$<TARGET_FILE_DIR:roqet>${RASQAL_PATH_SEPARATOR}$ENV{PATH}"
-            ${Python3_EXECUTABLE}
-            ${CMAKE_CURRENT_SOURCE_DIR}/bin/run-sparql-tests
-            --srcdir ${SUITE_DIR}
-            --manifest-file ${SUITE_DIR}/${MANIFEST}
-  )
-  SET_TESTS_PROPERTIES(${TEST_NAME} PROPERTIES
-    ENVIRONMENT "${RASQAL_TEST_TOOLS_ENVIRONMENT}"
-    LABELS sparql
+  RASQAL_RUN_SPARQL_TESTS(${TEST_NAME} ${SUITE_DIR}
+    --manifest-file ${SUITE_DIR}/${MANIFEST}
   )
 ENDFUNCTION()
 
@@ -111,6 +120,18 @@ IF(RASQAL_RESULT_FORMAT_SRJ)
   RASQAL_SPARQL_TEST_SUITE(srj)
   RASQAL_SPARQL_TEST_SUITE(srj manifest-writer.ttl)
 ENDIF()
+
+# The W3C SPARQL 1.0 tests
+SET(W3C_TESTS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/sparql/test-suite-archive)
+SET(W3C_TEST_JOBS 4)
+RASQAL_RUN_SPARQL_TESTS(sparql-w3c-sparql10 ${W3C_TESTS_DIR}/data-r2
+  --quiet
+  --jobs ${W3C_TEST_JOBS}
+  --manifest-file ${W3C_TESTS_DIR}/data-r2/manifest-evaluation.ttl
+  --manifest-file ${W3C_TESTS_DIR}/data-r2/manifest-syntax.ttl
+  --expected-failures ${W3C_TESTS_DIR}/expected-failures.txt
+)
+SET_TESTS_PROPERTIES(sparql-w3c-sparql10 PROPERTIES PROCESSORS ${W3C_TEST_JOBS})
 
 ELSE(Python3_Interpreter_FOUND)
   MESSAGE(STATUS "Python 3 was not found: not running the SPARQL test suites")

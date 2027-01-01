@@ -1,0 +1,40 @@
+# Tests of the W3C SPARQL 1.0 suite that Rasqal is expected to fail.
+#
+#   fail   TEST REASON   the test must fail
+#   either TEST REASON   the result depends on how Rasqal was built
+#
+# Remove the line of a test when it passes. See "W3C SPARQL Test Suites" in
+# tests/testing.md.
+
+base http://www.w3.org/2001/sw/DataAccess/tests/data-r2/
+
+# Expressions
+fail   expr-builtin/manifest#dawg-datatype-2 DATATYPE() of a literal with a language is an error
+
+fail   expr-equals/manifest#eq-bool a boolean and a number can be equal
+
+# Of the flags of REGEX() only i works. The q flag is for SPARQL 1.1.
+either regex/manifest#regex-dot-all                             no s flag, but . matches a newline in POSIX regex
+either regex/manifest#regex-dot                                 . matches a newline in POSIX regex
+either regex/manifest#regex-char-class-expression               no \n in a class in POSIX regex
+fail   regex/manifest#regex-no-metacharacters                   no q flag
+fail   regex/manifest#regex-no-metacharacters-case-insensitive  no q flag
+fail   regex/manifest#regex-start-end-multiline                 no m flag
+fail   regex/manifest#regex-ignore-whitespaces                  no x flag
+fail   regex/manifest#regex-ignore-whitespaces-class-expression no x flag
+
+# Blank node labels that the parser should refuse
+fail   syntax-sparql3/manifest#syn-bad-29                blank node in a FILTER is accepted
+fail   syntax-sparql3/manifest#syn-bad-30                blank node in a FILTER is accepted
+fail   syntax-sparql3/manifest#blabel-cross-graph-bad    label in two graph patterns is accepted
+fail   syntax-sparql3/manifest#blabel-cross-optional-bad label in two graph patterns is accepted
+fail   syntax-sparql3/manifest#blabel-cross-union-bad    label in two graph patterns is accepted
+
+fail   syntax-sparql4/manifest#syn-bad-34               label in two graph patterns is accepted
+fail   syntax-sparql4/manifest#syn-bad-35               label in two graph patterns is accepted
+fail   syntax-sparql4/manifest#syn-bad-36               label in two graph patterns is accepted
+fail   syntax-sparql4/manifest#syn-bad-37               label in two graph patterns is accepted
+fail   syntax-sparql4/manifest#syn-bad-38               label in two graph patterns is accepted
+fail   syntax-sparql4/manifest#syn-bad-OPT-breaks-BGP   label in two graph patterns is accepted
+fail   syntax-sparql4/manifest#syn-bad-UNION-breaks-BGP label in two graph patterns is accepted
+fail   syntax-sparql4/manifest#syn-bad-GRAPH-breaks-BGP label in two graph patterns is accepted

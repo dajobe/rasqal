@@ -1659,6 +1659,7 @@ tests/sparql/sparql11/Makefile
 tests/sparql/srj/Makefile
 tests/sparql/survey/Makefile
 tests/sparql/syntax/Makefile
+tests/sparql/test-suite-archive/Makefile
 tests/sparql/update/Makefile
 tests/sparql/values/Makefile
 tests/sparql/warnings/Makefile
