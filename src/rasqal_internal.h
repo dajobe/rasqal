@@ -342,6 +342,8 @@ typedef struct {
  * @having_conditions: sequence of (group by ...) having condition expressions (or NULL)
  * @limit: result limit LIMIT (>=0) or <0 if not given
  * @offset: result offset OFFSET (>=0) or <0 if not given
+ * @aggregate_expressions: aggregates extracted from HAVING and ORDER BY during planning of a query without a SELECT projection (or NULL)
+ * @aggregate_variables: result variable of each of @aggregate_expressions (or NULL)
  *
  * Query solution modifiers
  *
@@ -358,6 +360,10 @@ typedef struct {
   int limit;
 
   int offset;
+
+  raptor_sequence* aggregate_expressions;
+
+  raptor_sequence* aggregate_variables;
 } rasqal_solution_modifier;
 
 
@@ -2257,6 +2263,7 @@ rasqal_algebra_node* rasqal_algebra_query_add_slice(rasqal_query* query, rasqal_
 rasqal_algebra_node* rasqal_algebra_query_add_aggregation(rasqal_query* query, rasqal_algebra_aggregate* ae, rasqal_algebra_node* node);
 rasqal_algebra_node* rasqal_algebra_query_add_projection(rasqal_query* query, rasqal_algebra_node* node, rasqal_projection* projection);
 rasqal_algebra_node* rasqal_algebra_query_add_construct_projection(rasqal_query* query, rasqal_algebra_node* node);
+rasqal_algebra_node* rasqal_algebra_query_add_group_projection(rasqal_query* query, rasqal_algebra_node* node, rasqal_solution_modifier* modifier);
 rasqal_algebra_node* rasqal_algebra_query_add_distinct(rasqal_query* query, rasqal_algebra_node* node, rasqal_projection* projection);
 rasqal_algebra_node* rasqal_algebra_query_add_having(rasqal_query* query, rasqal_algebra_node* node, rasqal_solution_modifier* modifier);
 rasqal_algebra_node* rasqal_algebra_query_add_values(rasqal_query* query, rasqal_algebra_node* node, rasqal_bindings* bindings);
@@ -2442,6 +2449,8 @@ rasqal_service* rasqal_new_service_from_service(rasqal_service* svc);
 rasqal_solution_modifier* rasqal_new_solution_modifier(rasqal_query* query, raptor_sequence* order_conditions, raptor_sequence* group_conditions, raptor_sequence* having_conditions, int limit, int offset);
 void rasqal_free_solution_modifier(rasqal_solution_modifier* sm);
 int rasqal_solution_modifier_binds_group_alias(rasqal_solution_modifier* sm, rasqal_variable* v);
+int rasqal_solution_modifier_is_grouped(rasqal_solution_modifier* sm);
+int rasqal_solution_modifier_binds_group_variable(rasqal_solution_modifier* sm, rasqal_variable* v);
 
 /* rasqal_triples.c */
 int rasqal_triples_sequence_set_origin(raptor_sequence* dest_seq, raptor_sequence* src_seq, rasqal_literal* origin);

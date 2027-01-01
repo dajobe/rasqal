@@ -85,8 +85,10 @@ rasqal_project_rowsource_ensure_variables(rasqal_rowsource* rowsource,
 
   size = raptor_sequence_size(con->projection_variables);
 
-  con->projection = RASQAL_MALLOC(int*, RASQAL_GOOD_CAST(size_t,
-                                                         sizeof(int) * RASQAL_GOOD_CAST(size_t, size)));
+  /* There are no variables when grouping only by unnamed expressions.
+   * Allocating 0 bytes can return NULL. */
+  con->projection = RASQAL_MALLOC(int*, sizeof(int) *
+                                  RASQAL_GOOD_CAST(size_t, size ? size : 1));
   if(!con->projection)
     return 1;
   

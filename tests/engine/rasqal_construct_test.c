@@ -71,6 +71,212 @@ main(int argc, char **argv) {
 }
 #else
 
+/* Solutions: 2 for :a, 1 for :b and 3 for :c */
+#define GROUP_WHERE \
+  " WHERE { VALUES (?s ?o) " \
+  "{ (:a 1) (:a 2) (:b 3) (:c 4) (:c 5) (:c 6) } } "
+#define GROUP_EMPTY " WHERE { VALUES (?s ?o) { } } "
+
+#define GROUPED(template, modifiers, triples) \
+  { "CONSTRUCT { " template " }" GROUP_WHERE modifiers, triples }
+
+/* Issue #206: grouping in the CONSTRUCT itself.  The triples are in the order
+ * returned, without the namespace and datatypes.  A blank node is a number
+ * counting the different ones seen. */
+static const struct {
+  const char* query;
+  const char* triples;
+} grouped_tests[] = {
+  GROUPED("?s :n 1", "GROUP BY ?s", "a n 1\nb n 1\nc n 1\n"),
+  GROUPED("?s :n ?o", "GROUP BY ?s ?o ?s",
+          "a n 1\na n 2\nb n 3\nc n 4\nc n 5\nc n 6\n"),
+
+  /* A variable that is not grouped has no value, streamed or stored */
+  GROUPED("?s :m ?o . ?s :n 1", "GROUP BY ?s", "a n 1\nb n 1\nc n 1\n"),
+  GROUPED("?s :m ?o . ?s :n 1", "GROUP BY ?s ORDER BY ?s",
+          "a n 1\nb n 1\nc n 1\n"),
+  GROUPED("?s :m 1 . :x :n 1", "GROUP BY STR(?s)", "x n 1\nx n 1\nx n 1\n"),
+  GROUPED("?s :m 1 . ?x :n 1", "GROUP BY (?s AS ?x)",
+          "a n 1\nb n 1\nc n 1\n"),
+
+  GROUPED("?s :n ?x", "GROUP BY ?s (?o > 2 AS ?x)",
+          "a n false\nb n true\nc n true\n"),
+  GROUPED("?s :n ?x", "GROUP BY ?s (?o > 2 AS ?x) ORDER BY DESC(?x) DESC(?s)",
+          "c n true\nb n true\na n false\n"),
+
+  GROUPED("?s :n 1", "GROUP BY ?s HAVING (COUNT(?o) > 1)", "a n 1\nc n 1\n"),
+  GROUPED("?s :n 1", "GROUP BY ?s HAVING (?s != :a)", "b n 1\nc n 1\n"),
+  GROUPED("?s :m 1 . :x :n 1", "HAVING (COUNT(?o) = 6)", "x n 1\n"),
+  GROUPED(":x :n 1", "HAVING (COUNT(?o) > 6)", ""),
+  /* No aggregate so no groups */
+  GROUPED("?s :n ?o", "HAVING (?o > 4)", "c n 5\nc n 6\n"),
+
+  GROUPED("?s :n 1", "GROUP BY ?s ORDER BY DESC(COUNT(?o))",
+          "c n 1\na n 1\nb n 1\n"),
+  GROUPED("?s :m 1 . :x :n 1", "ORDER BY COUNT(?o)", "x n 1\n"),
+  GROUPED("?s :n 1",
+          "GROUP BY ?s HAVING (SUM(?o) > 2) ORDER BY DESC(SUM(?o)) "
+          "LIMIT 1 OFFSET 1", "a n 1\n"),
+  GROUPED("?s :n 1", "GROUP BY ?s LIMIT 1 OFFSET 1", "b n 1\n"),
+  GROUPED("?s :n 1", "GROUP BY ?s LIMIT 0", ""),
+
+  /* VALUES joins with the groups */
+  GROUPED("?s :n ?x", "GROUP BY ?s VALUES (?s ?x) { (:a 1) (:b 2) (:d 4) }",
+          "a n 1\nb n 2\n"),
+  GROUPED("?s :n ?o", "GROUP BY ?s VALUES ?o { 7 }", "a n 7\nb n 7\nc n 7\n"),
+  GROUPED("?s :n ?x",
+          "GROUP BY ?s HAVING (COUNT(?o) > 1) ORDER BY DESC(COUNT(?o)) "
+          "VALUES (?s ?x) { (:a 1) (:b 2) (:c 3) }", "c n 3\na n 1\n"),
+
+  { "CONSTRUCT { ?s :n 1 . :x :n 1 }" GROUP_EMPTY "GROUP BY ?s", "" },
+  { "CONSTRUCT { :x :n 1 }" GROUP_EMPTY "HAVING (COUNT(?o) = 0)", "x n 1\n" },
+  { "CONSTRUCT { :x :n 1 }" GROUP_EMPTY "HAVING (COUNT(?o) > 0)", "" },
+
+  /* Blank nodes are shared in a solution but not between them */
+  GROUPED("?s :n _:x . _:x :m []", "GROUP BY ?s",
+          "a n _1\n_1 m _2\nb n _3\n_3 m _4\nc n _5\n_5 m _6\n"),
+  GROUPED("?s :n _:x . ?s :m _:x", "GROUP BY ?s ORDER BY DESC(?s) LIMIT 2",
+          "c n _1\nc m _1\nb n _2\nb m _2\n"),
+
+  /* Grouping only in a subquery */
+  { "CONSTRUCT { ?s :n ?x } WHERE { { SELECT ?s (SUM(?o) AS ?x)"
+    GROUP_WHERE "GROUP BY ?s } }", "a n 3\nb n 3\nc n 15\n" },
+
+  /* Rasqal gives no triples for DESCRIBE but it must not fail */
+  { "DESCRIBE ?s" GROUP_WHERE "GROUP BY ?s", "" },
+  { "DESCRIBE ?s" GROUP_WHERE "GROUP BY ?s HAVING (COUNT(?o) > 1) "
+    "LIMIT 1 VALUES ?s { :a }", "" },
+  { NULL, NULL }
+};
+
+
+#define MAX_BNODES 8
+
+typedef struct {
+  char* labels[MAX_BNODES];
+  int count;
+} bnode_labels;
+
+
+static void
+append_term(raptor_stringbuffer* sb, raptor_term* term, bnode_labels* bnodes)
+{
+  const char* str;
+  int i;
+
+  switch(term->type) {
+    case RAPTOR_TERM_TYPE_URI:
+      str = (const char*)raptor_uri_as_string(term->value.uri);
+      str = strrchr(str, '/') + 1;
+      break;
+
+    case RAPTOR_TERM_TYPE_LITERAL:
+      str = (const char*)term->value.literal.string;
+      break;
+
+    case RAPTOR_TERM_TYPE_BLANK:
+      str = (const char*)term->value.blank.string;
+      for(i = 0; i < bnodes->count; i++) {
+        if(!strcmp(bnodes->labels[i], str))
+          break;
+      }
+      if(i == bnodes->count && i < MAX_BNODES) {
+        bnodes->labels[i] = RASQAL_MALLOC(char*, strlen(str) + 1);
+        strcpy(bnodes->labels[i], str);
+        bnodes->count++;
+      }
+      raptor_stringbuffer_append_string(sb, (const unsigned char*)"_", 1);
+      raptor_stringbuffer_append_decimal(sb, i + 1);
+      return;
+
+    case RAPTOR_TERM_TYPE_UNKNOWN:
+    default:
+      str = "?";
+  }
+
+  raptor_stringbuffer_append_string(sb, (const unsigned char*)str, 1);
+}
+
+
+/* Returns non-0 if the results are not as expected */
+static int
+check_grouped_results(rasqal_query_results* results, const char* expected)
+{
+  raptor_stringbuffer* sb = raptor_new_stringbuffer();
+  bnode_labels bnodes = { { NULL }, 0 };
+  const char* actual;
+  int rc;
+
+  while(1) {
+    raptor_statement* triple = rasqal_query_results_get_triple(results);
+
+    if(!triple)
+      break;
+    append_term(sb, triple->subject, &bnodes);
+    raptor_stringbuffer_append_string(sb, (const unsigned char*)" ", 1);
+    append_term(sb, triple->predicate, &bnodes);
+    raptor_stringbuffer_append_string(sb, (const unsigned char*)" ", 1);
+    append_term(sb, triple->object, &bnodes);
+    raptor_stringbuffer_append_string(sb, (const unsigned char*)"\n", 1);
+    if(rasqal_query_results_next_triple(results))
+      break;
+  }
+
+  actual = (const char*)raptor_stringbuffer_as_string(sb);
+  if(!actual)
+    actual = "";
+  rc = strcmp(actual, expected);
+  if(rc)
+    fprintf(stderr, "Expected:\n%sreceived:\n%s", expected, actual);
+
+  while(bnodes.count)
+    RASQAL_FREE(char*, bnodes.labels[--bnodes.count]);
+  raptor_free_stringbuffer(sb);
+  return rc;
+}
+
+
+static int
+test_grouped(rasqal_world* world, const char* program)
+{
+  int failures = 0;
+  int i;
+
+  for(i = 0; grouped_tests[i].query; i++) {
+    static const char prefix[] = "PREFIX : <http://example.org/> ";
+    const char* text = grouped_tests[i].query;
+    rasqal_query* query = rasqal_new_query(world, QUERY_LANGUAGE, NULL);
+    unsigned char* string;
+    int failed;
+    int run;
+
+    string = RASQAL_MALLOC(unsigned char*, sizeof(prefix) + strlen(text));
+    strcpy((char*)string, prefix);
+    strcat((char*)string, text);
+    failed = rasqal_query_prepare(query, string, NULL);
+
+    /* Planning changes the aggregates so check that the query can be reused */
+    for(run = 0; run < 2 && !failed; run++) {
+      rasqal_query_results* results = rasqal_query_execute(query);
+
+      failed = !results ||
+               check_grouped_results(results, grouped_tests[i].triples);
+      if(results)
+        rasqal_free_query_results(results);
+    }
+
+    if(failed) {
+      fprintf(stderr, "%s: grouped query '%s' FAILED\n", program, text);
+      failures++;
+    }
+    rasqal_free_query(query);
+    RASQAL_FREE(char*, string);
+  }
+
+  return failures;
+}
+
+
 int
 main(int argc, char **argv) {
   const char *program = rasqal_basename(argv[0]);
@@ -104,6 +310,9 @@ main(int argc, char **argv) {
     failures++;
     goto done;
   }
+
+  printf("%s: testing grouped queries\n", program);
+  failures += test_grouped(world, program);
 
   uri_string = raptor_uri_filename_to_uri_string("");
   base_uri = raptor_new_uri(world->raptor_world_ptr, uri_string);

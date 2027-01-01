@@ -2672,7 +2672,8 @@ rasqal_algebra_remove_znodes(rasqal_query* query, rasqal_algebra_node* node,
 }
 
 
-/* Collect bound variables in variables table order for CONSTRUCT. */
+/* Collect bound variables in variables table order for CONSTRUCT.
+ * GROUP BY aliases are bound outside the graph pattern. */
 static raptor_sequence*
 rasqal_algebra_get_bound_variables(rasqal_query* query)
 {
@@ -2692,7 +2693,8 @@ rasqal_algebra_get_bound_variables(rasqal_query* query)
     rasqal_variable* v;
 
     v = rasqal_variables_table_get(query->vars_table, i);
-    if(!v || !rasqal_query_variable_is_bound(query, v))
+    if(!v || (!rasqal_query_variable_is_bound(query, v) &&
+              !rasqal_solution_modifier_binds_group_alias(query->modifier, v)))
       continue;
 
     if(raptor_sequence_push(seq, rasqal_new_variable_from_variable(v))) {
@@ -2833,7 +2835,7 @@ rasqal_algebra_extract_condition_aggregates(rasqal_algebra_aggregate* ae,
  * @query: query supplying the variables table
  * @node: algebra node being prepared (unused)
  * @ae: aggregate state to initialise
- * @projection: SELECT projection
+ * @projection: SELECT projection, or NULL for the other query forms
  * @modifier: solution modifier containing HAVING and ORDER BY conditions
  *
  * INTERNAL - Collect aggregates for one SELECT, HAVING and ORDER BY.
@@ -2857,9 +2859,6 @@ rasqal_algebra_extract_aggregate_expressions(rasqal_query* query,
   rasqal_expression* expr;
   (void)node; /* unused parameter */
   
-  if(!projection)
-    return 0;
-
   ae->query = query;
   /* The map borrows expression keys and variable values from the two
    * owning sequences, so it needs no key or value destructors. */
@@ -2880,7 +2879,7 @@ rasqal_algebra_extract_aggregate_expressions(rasqal_query* query,
   if(!ae->agg_exprs || !ae->agg_vars_seq)
     return 1;
 
-  if ((seq = projection->variables)) {
+  if(projection && (seq = projection->variables)) {
     for(i = 0;
 	(v = (rasqal_variable*)raptor_sequence_get_at(seq, i));
 	i++) {
@@ -2982,10 +2981,13 @@ rasqal_free_algebra_aggregate(rasqal_algebra_aggregate* ae)
  * rasqal_algebra_query_prepare_aggregates:
  * @query: #rasqal_query to read from
  * @node: algebra node to prepare
- * @projection: variable projection to use
+ * @projection: variable projection to use, or NULL if the query is not a SELECT
  * @modifier: solution modifier to use
  *
  * INTERNAL - prepare query aggregates
+ *
+ * The extracted aggregates are saved in @projection, or in @modifier if
+ * there is no projection.
  *
  * Return value: aggregate expression data or NULL on failure
  */
@@ -2996,12 +2998,22 @@ rasqal_algebra_query_prepare_aggregates(rasqal_query* query,
                                         rasqal_solution_modifier* modifier)
 {
   rasqal_algebra_aggregate* ae;
+  raptor_sequence** exprs_p = NULL;
+  raptor_sequence** vars_p = NULL;
   
   ae = RASQAL_CALLOC(rasqal_algebra_aggregate*, 1, sizeof(*ae));
   if(!ae)
     return NULL;
 
-  if(projection && projection->aggregate_expressions)
+  if(projection) {
+    exprs_p = &projection->aggregate_expressions;
+    vars_p = &projection->aggregate_variables;
+  } else if(modifier) {
+    exprs_p = &modifier->aggregate_expressions;
+    vars_p = &modifier->aggregate_variables;
+  }
+
+  if(exprs_p && *exprs_p)
     goto copy_aggregates;
 
   if(rasqal_algebra_extract_aggregate_expressions(query, node, ae, projection,
@@ -3015,7 +3027,7 @@ rasqal_algebra_query_prepare_aggregates(rasqal_query* query,
 #ifdef RASQAL_DEBUG
   if(rasqal_get_debug_level() >= 2) {
     if(ae->counter) {
-      raptor_sequence* seq = projection->variables;
+      raptor_sequence* seq = projection ? projection->variables : NULL;
 
       if(seq) {
         RASQAL_DEBUG1("after aggregate expressions extracted:\n");
@@ -3032,21 +3044,20 @@ rasqal_algebra_query_prepare_aggregates(rasqal_query* query,
   }
 #endif
 
-  if(!ae->counter)
+  /* There is nowhere for an aggregate to be without either of these */
+  if(!ae->counter || !exprs_p)
     return ae;
 
   /* Save the extracted definitions for subsequent execution plans.
    * Preparation already diagnosed variable use in the original clauses.
    * The new variables are internal and need no user-facing diagnostics. */
-  projection->aggregate_expressions = ae->agg_exprs;
-  projection->aggregate_variables = ae->agg_vars_seq;
+  *exprs_p = ae->agg_exprs;
+  *vars_p = ae->agg_vars_seq;
 
   copy_aggregates:
-  ae->counter = raptor_sequence_size(projection->aggregate_expressions);
-  ae->agg_exprs = rasqal_expression_copy_expression_sequence(
-      projection->aggregate_expressions);
-  ae->agg_vars_seq = rasqal_variable_copy_variable_sequence(
-      projection->aggregate_variables);
+  ae->counter = raptor_sequence_size(*exprs_p);
+  ae->agg_exprs = rasqal_expression_copy_expression_sequence(*exprs_p);
+  ae->agg_vars_seq = rasqal_variable_copy_variable_sequence(*vars_p);
   if(!ae->agg_exprs || !ae->agg_vars_seq ||
      raptor_sequence_size(ae->agg_exprs) != ae->counter ||
      raptor_sequence_size(ae->agg_vars_seq) != ae->counter) {
@@ -3491,6 +3502,58 @@ rasqal_algebra_query_add_construct_projection(rasqal_query* query,
 #endif
 
   return node;
+}
+
+
+/**
+ * rasqal_algebra_query_add_group_projection:
+ * @query: #rasqal_query to read from
+ * @node: node to apply projection to
+ * @modifier: solution modifier to use
+ *
+ * Project only the variables with one value for each group, if the query
+ * makes groups.
+ *
+ * Aggregation samples the other variables for use in HAVING.  SELECT lists
+ * the variables it returns but the other query forms do not, so this
+ * removes the samples before they can join with a trailing VALUES or get
+ * into a CONSTRUCT template.
+ *
+ * Return value: node or NULL on failure
+ */
+rasqal_algebra_node*
+rasqal_algebra_query_add_group_projection(rasqal_query* query,
+                                          rasqal_algebra_node* node,
+                                          rasqal_solution_modifier* modifier)
+{
+  raptor_sequence* seq;
+  int size;
+  int i;
+
+  if(!rasqal_solution_modifier_is_grouped(modifier))
+    return node;
+
+  seq = raptor_new_sequence(rasqal_variable_free_handler,
+                            rasqal_variable_print_handler);
+  if(!seq)
+    goto failed;
+
+  size = rasqal_variables_table_get_total_variables_count(query->vars_table);
+  for(i = 0; i < size; i++) {
+    rasqal_variable* v = rasqal_variables_table_get(query->vars_table, i);
+
+    if(v && rasqal_solution_modifier_binds_group_variable(modifier, v) &&
+       raptor_sequence_push(seq, rasqal_new_variable_from_variable(v)))
+      goto failed;
+  }
+
+  return rasqal_new_project_algebra_node(query, node, seq);
+
+  failed:
+  if(seq)
+    raptor_free_sequence(seq);
+  rasqal_free_algebra_node(node);
+  return NULL;
 }
 
 

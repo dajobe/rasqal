@@ -969,6 +969,14 @@ rasqal_query_results_ensure_have_row_internal(rasqal_query_results* query_result
     }
   }
 
+  /* A CONSTRUCT template reads the query variables.  Evaluating groups
+   * leaves values there for variables that the row does not bind. */
+  if(query_results->row && query_results->query &&
+     query_results->query->constructs &&
+     rasqal_solution_modifier_is_grouped(query_results->query->modifier))
+    rasqal_query_results_update_query_bindings(query_results,
+                                               query_results->query);
+
   return (query_results->row == NULL);
 }
 

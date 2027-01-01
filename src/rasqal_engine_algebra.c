@@ -651,8 +651,9 @@ rasqal_query_engine_algebra_execute_init(void* ex_data,
   if(!node)
     return 1;
 
-  ae = rasqal_algebra_query_prepare_aggregates(query, node, projection,
-                                               modifier);
+  ae = rasqal_algebra_query_prepare_aggregates(query, node,
+         query->verb == RASQAL_QUERY_VERB_SELECT ? projection : NULL,
+         modifier);
   if(!ae)
     return 1;
 
@@ -666,6 +667,12 @@ rasqal_query_engine_algebra_execute_init(void* ex_data,
   node = rasqal_algebra_query_add_having(query, node, modifier);
   if(!node)
     return 1;
+
+  if(query->verb != RASQAL_QUERY_VERB_SELECT) {
+    node = rasqal_algebra_query_add_group_projection(query, node, modifier);
+    if(!node)
+      return 1;
+  }
 
   node = rasqal_algebra_query_add_values(query, node, query->bindings);
   if(!node)

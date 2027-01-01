@@ -102,6 +102,12 @@ rasqal_free_solution_modifier(rasqal_solution_modifier* sm)
 
   if(sm->having_conditions)
     raptor_free_sequence(sm->having_conditions);
+
+  if(sm->aggregate_expressions)
+    raptor_free_sequence(sm->aggregate_expressions);
+
+  if(sm->aggregate_variables)
+    raptor_free_sequence(sm->aggregate_variables);
   
   RASQAL_FREE(rasqal_solution_modifier, sm);
 }
@@ -127,5 +133,49 @@ rasqal_solution_modifier_binds_group_alias(rasqal_solution_modifier* sm,
     if(alias && alias->offset == v->offset && alias->type == v->type)
       return 1;
   }
+  return 0;
+}
+
+
+/* Test if a planned query without a SELECT projection makes groups, either
+ * with GROUP BY or with an aggregate in HAVING or ORDER BY. */
+int
+rasqal_solution_modifier_is_grouped(rasqal_solution_modifier* sm)
+{
+  return sm && (sm->group_conditions || sm->aggregate_variables);
+}
+
+
+/* Test if each group has one value for a variable: a GROUP BY variable or
+ * alias, or the result of an aggregate in HAVING or ORDER BY. */
+int
+rasqal_solution_modifier_binds_group_variable(rasqal_solution_modifier* sm,
+                                              rasqal_variable* v)
+{
+  rasqal_expression* key;
+  rasqal_variable* var;
+  int i;
+
+  if(!sm)
+    return 0;
+
+  for(i = 0;
+      sm->group_conditions &&
+      (key = (rasqal_expression*)raptor_sequence_get_at(sm->group_conditions, i));
+      i++) {
+    var = (key->op == RASQAL_EXPR_LITERAL) ?
+          rasqal_literal_as_variable(key->literal) : NULL;
+    if(var && var->offset == v->offset && var->type == v->type)
+      return 1;
+  }
+
+  for(i = 0;
+      sm->aggregate_variables &&
+      (var = (rasqal_variable*)raptor_sequence_get_at(sm->aggregate_variables, i));
+      i++) {
+    if(var->offset == v->offset && var->type == v->type)
+      return 1;
+  }
+
   return 0;
 }

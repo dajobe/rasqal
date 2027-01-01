@@ -322,5 +322,14 @@
         mf:result  <optional-filter-unbound-result.ttl>
      ]
 
+     [  mf:name    "206" ;
+        rdfs:comment
+            "CONSTRUCT with GROUP BY and trailing VALUES (W3C values-construct-group-by)" ;
+        mf:action
+            [ qt:query  <206.rq> ;
+              qt:data   <206.ttl> ] ;
+        mf:result  <206-result.ttl>
+     ]
+
     # End of tests
    ).
