@@ -282,6 +282,7 @@ rasqal_regex_replace_pcre(rasqal_world* world, raptor_locator* locator,
   int *ovector = NULL;
   int ovecsize;
   size_t startoffset;
+  size_t copyoffset;
   int matched_empty_options;
   char *result = NULL;
   size_t result_size; /* allocated size of result (excluding NUL) */
@@ -304,10 +305,11 @@ rasqal_regex_replace_pcre(rasqal_world* world, raptor_locator* locator,
 
   /* Match and replace loop; adjusting startoffset each time */
   startoffset = 0;
+  copyoffset = 0;
   matched_empty_options = 0;
   while(1) {
     int stringcount;
-    const char *subject_piece = subject + startoffset;
+    const char *subject_piece = subject + copyoffset;
 
     stringcount = pcre_exec(re,
                             NULL, /* no study */
@@ -436,6 +438,7 @@ rasqal_regex_replace_pcre(rasqal_world* world, raptor_locator* locator,
 
       /* continue at offset after all matches */
       startoffset = RASQAL_BAD_CAST(size_t, ovector[1]);
+      copyoffset = startoffset;
       
       /*
        * "It is possible to emulate Perl's behaviour after matching a
@@ -457,18 +460,18 @@ rasqal_regex_replace_pcre(rasqal_world* world, raptor_locator* locator,
       size_t new_result_len;
 
       if(matched_empty_options && (size_t)startoffset < subject_len) {
-        /* If the previous match was an empty string and there is
-         * still some input to try, move on one char and continue
-         * ordinary matches.
-         */
-        result[result_len++] = *subject_piece;
-        startoffset++;
+        /* Find the next UTF-8 character boundary. Leave the skipped
+         * character to be copied with the next unmatched piece. */
+        do {
+          startoffset++;
+        } while(startoffset < subject_len &&
+                (subject[startoffset] & 0xc0) == 0x80);
         matched_empty_options = 0;
         continue;
       }
 
       /* otherwise we are finished - copy the remaining input */
-      piece_len = subject_len - startoffset;
+      piece_len = subject_len - copyoffset;
       new_result_len = result_len + piece_len;
       
       if(new_result_len > result_size) {
@@ -924,7 +927,19 @@ rasqal_regex_replace(rasqal_world* world, raptor_locator* locator,
 int main(int argc, char *argv[]);
 
 
-#define NTESTS 1
+#if defined(RASQAL_REGEX_PCRE) || defined(RASQAL_REGEX_PCRE2)
+static const struct {
+  const char* subject;
+  const char* pattern;
+  const char* replace;
+  const char* expected;
+} replace_tests[] = {
+  { "abcd1234-^", "[^a-z0-9]", "-", "abcd1234--" },
+#ifdef RASQAL_REGEX_PCRE
+  { "\xc3\xa9" "a", "x*", "-", "-\xc3\xa9-a-" },
+#endif
+};
+#endif
 
 int
 main(int argc, char *argv[])
@@ -933,7 +948,7 @@ main(int argc, char *argv[])
   const char *program = rasqal_basename(argv[0]);
 #if defined(RASQAL_REGEX_PCRE) || defined(RASQAL_REGEX_PCRE2)
   raptor_locator* locator = NULL;
-  int test = 0;
+  size_t test;
 #endif
   int failures = 0;
   
@@ -951,18 +966,18 @@ main(int argc, char *argv[])
 #endif
 
 #if defined(RASQAL_REGEX_PCRE) || defined(RASQAL_REGEX_PCRE2)
-  for(test = 0; test < NTESTS; test++) {
+  for(test = 0; test < sizeof(replace_tests) / sizeof(replace_tests[0]); test++) {
     const char* regex_flags = "";
-    const char* subject = "abcd1234-^";
-    const char* pattern = "[^a-z0-9]";
-    const char* replace = "-";
-    const char* expected_result = "abcd1234--";
+    const char* subject = replace_tests[test].subject;
+    const char* pattern = replace_tests[test].pattern;
+    const char* replace = replace_tests[test].replace;
+    const char* expected_result = replace_tests[test].expected;
     size_t subject_len = strlen(RASQAL_GOOD_CAST(const char*, subject));
     size_t replace_len = strlen(RASQAL_GOOD_CAST(const char*, replace));
     char* result;
     size_t result_len = 0;
     
-    fprintf(stderr, "%s: Test %d pattern: '%s' subject '%s'\n",
+    fprintf(stderr, "%s: Test %zu pattern: '%s' subject '%s'\n",
             program, test, pattern, subject);
     
     result = rasqal_regex_replace(world, locator,
@@ -973,13 +988,13 @@ main(int argc, char *argv[])
     
     if(result) {
       if(strcmp(result, expected_result)) {
-        fprintf(stderr, "%s: Test %d failed - expected '%s' but got '%s'\n", 
+        fprintf(stderr, "%s: Test %zu failed - expected '%s' but got '%s'\n",
                 program, test, expected_result, result);
         failures++;
       }
       RASQAL_FREE(char*, result);
     } else {
-      fprintf(stderr, "%s: Test %d failed - result was NULL\n", program, test);
+      fprintf(stderr, "%s: Test %zu failed - result was NULL\n", program, test);
       failures++;
     }
   }
