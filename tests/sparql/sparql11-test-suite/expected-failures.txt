@@ -1,0 +1,132 @@
+# Tests of the W3C SPARQL 1.1 suite that Rasqal is expected to fail.
+#
+#   fail   TEST REASON   the test must fail
+#   either TEST REASON   the result depends on how Rasqal was built
+#
+# Remove the line of a test when it passes. See "W3C SPARQL Test Suites" in
+# tests/testing.md.
+
+base http://www.w3.org/2009/sparql/docs/tests/data-sparql11/
+
+# REPLACE() in POSIX regex builds
+either functions/manifest#replace01 wrong with POSIX regex
+either functions/manifest#replace03 wrong with POSIX regex
+
+# Libraries that are optional. SRJ is SPARQL Results JSON.
+either aggregates/manifest#agg-sum-01              the sum is not exact without MPFR or GMP
+either aggregates/manifest#agg-empty-group-count-1 writing SRJ needs YAJL
+either aggregates/manifest#agg-empty-group-count-2 writing SRJ needs YAJL
+
+either json-res/manifest#jsonres01 writing SRJ needs YAJL
+either json-res/manifest#jsonres02 writing SRJ needs YAJL
+either json-res/manifest#jsonres03 writing SRJ needs YAJL
+either json-res/manifest#jsonres04 writing SRJ needs YAJL
+
+either functions/manifest#sha256-01 SHA-2 needs libgcrypt or mhash
+either functions/manifest#sha256-02 SHA-2 needs libgcrypt or mhash
+either functions/manifest#sha384-01 SHA-2 needs libgcrypt or mhash
+either functions/manifest#sha384-02 SHA-2 needs libgcrypt or mhash
+either functions/manifest#sha512-01 SHA-2 needs libgcrypt or mhash
+either functions/manifest#sha512-02 SHA-2 needs libgcrypt or mhash
+
+# Expressions and results
+fail   functions/manifest#concat-empty    CONCAT() without arguments is a syntax error
+fail   functions/manifest#iri02           IRI() of an IRI is an error
+fail   functions/manifest#strdt03-rdf11   STRDT() of an xsd:string is an error
+fail   functions/manifest#strlang03-rdf11 STRLANG() of an xsd:string is an error
+
+fail   cast/manifest#cast-string xsd:string() of a number or boolean is not canonical
+
+fail   csv-tsv-res/manifest#tsv03 the double 1.0e6 is written as 1.0E6
+
+# Grouping errors that the parser should refuse
+fail   aggregates/manifest#agg08 expression of GROUP BY in SELECT is accepted
+fail   aggregates/manifest#agg09 variable that is not in GROUP BY is accepted
+fail   aggregates/manifest#agg10 variable that is not in GROUP BY is accepted
+fail   aggregates/manifest#agg11 variable that is not in GROUP BY is accepted
+fail   aggregates/manifest#agg12 variable that is not in GROUP BY is accepted
+
+fail   grouping/manifest#group06 variable that is not in GROUP BY is accepted
+fail   grouping/manifest#group07 variable that is not in GROUP BY is accepted
+
+fail   syntax-query/manifest#test_43 SELECT * with GROUP BY is accepted
+fail   syntax-query/manifest#test_44 variable that is not in GROUP BY is accepted
+
+# Variable scope errors that the parser should refuse
+fail   syntax-query/manifest#test_45  two AS with the same variable are accepted
+fail   syntax-query/manifest#test_60  BIND of a variable in scope is accepted
+fail   syntax-query/manifest#test_61a BIND of a variable in scope is accepted
+fail   syntax-query/manifest#test_62a BIND of a variable in scope is accepted
+fail   syntax-query/manifest#test_65  AS with a variable in scope is accepted
+
+# Property paths
+fail   property-path/manifest#nps_a                  no property paths
+fail   property-path/manifest#nps_a_inverse          no property paths
+fail   property-path/manifest#nps_direct_and_inverse no property paths
+fail   property-path/manifest#nps_inverse            no property paths
+fail   property-path/manifest#pp01                   no property paths
+fail   property-path/manifest#pp02                   no property paths
+fail   property-path/manifest#pp03                   no property paths
+fail   property-path/manifest#pp06                   no property paths
+fail   property-path/manifest#pp07                   no property paths
+fail   property-path/manifest#pp08                   no property paths
+fail   property-path/manifest#pp09                   no property paths
+fail   property-path/manifest#pp10                   no property paths
+fail   property-path/manifest#pp11                   no property paths
+fail   property-path/manifest#pp12                   no property paths
+fail   property-path/manifest#pp14                   no property paths
+fail   property-path/manifest#pp16                   no property paths
+fail   property-path/manifest#pp21                   no property paths
+fail   property-path/manifest#pp23                   no property paths
+fail   property-path/manifest#pp25                   no property paths
+fail   property-path/manifest#pp28a                  no property paths
+fail   property-path/manifest#pp30                   no property paths
+fail   property-path/manifest#pp31                   no property paths
+fail   property-path/manifest#pp32                   no property paths
+fail   property-path/manifest#pp33                   no property paths
+fail   property-path/manifest#pp34                   no property paths
+fail   property-path/manifest#pp35                   no property paths
+fail   property-path/manifest#pp36                   no property paths
+fail   property-path/manifest#pp37                   no property paths
+fail   property-path/manifest#values_and_path        no property paths
+fail   property-path/manifest#zero_or_more_set_end   no property paths
+fail   property-path/manifest#zero_or_more_set_start no property paths
+fail   property-path/manifest#zero_or_one_set_end    no property paths
+fail   property-path/manifest#zero_or_one_set_start  no property paths
+
+fail   syntax-query/manifest#test_63      no property paths
+fail   syntax-query/manifest#test_pp_coll no property paths
+
+# Prefixed names and escapes
+fail   syntax-query/manifest#test_53                               % in a prefixed name is a syntax error
+fail   syntax-query/manifest#test_pn_07                            % in a prefixed name is a syntax error
+fail   syntax-query/manifest#test_54                               a second : in a prefixed name is a syntax error
+fail   syntax-query/manifest#test_pn_04                            a second : in a prefixed name is a syntax error
+fail   syntax-query/manifest#test_pn_05                            a second : in a prefixed name is a syntax error
+fail   syntax-query/manifest#test_pn_09                            a second : in a prefixed name is a syntax error
+fail   syntax-query/manifest#test_pn_06                            \ in a prefixed name is a syntax error
+fail   syntax-query/manifest#test_pn_bad_08                        :a:b:c is accepted as a triple
+fail   syntax-query/manifest#test_codepoint_invalid_escaped_bad_06 a surrogate code point is accepted
+
+# SPARQL Update syntax
+fail   syntax-update-1/manifest#test_25 triples and GRAPH together are a syntax error
+fail   syntax-update-1/manifest#test_31 triples and GRAPH together are a syntax error
+fail   syntax-update-1/manifest#test_27 INSERT DATA without triples is a syntax error
+fail   syntax-update-1/manifest#test_28 INSERT DATA without triples is a syntax error
+fail   syntax-update-1/manifest#test_38 an update without an operation is a syntax error
+fail   syntax-update-1/manifest#test_39 an update without an operation is a syntax error
+fail   syntax-update-1/manifest#test_40 an update without an operation is a syntax error
+fail   syntax-update-1/manifest#test_43 variable in DELETE DATA is accepted
+fail   syntax-update-1/manifest#test_51 blank node in DELETE is accepted
+fail   syntax-update-1/manifest#test_52 blank node in DELETE is accepted
+fail   syntax-update-1/manifest#test_53 two GRAPH in INSERT DATA are a syntax error
+fail   syntax-update-1/manifest#test_54 label in two operations is accepted
+
+fail   delete-insert/manifest#dawg-delete-insert-03  blank node in DELETE is accepted
+fail   delete-insert/manifest#dawg-delete-insert-03b blank node in DELETE is accepted
+fail   delete-insert/manifest#dawg-delete-insert-05  blank node in DELETE is accepted
+fail   delete-insert/manifest#dawg-delete-insert-06  blank node in DELETE is accepted
+fail   delete-insert/manifest#dawg-delete-insert-07  blank node in DELETE is accepted
+fail   delete-insert/manifest#dawg-delete-insert-07b blank node in DELETE is accepted
+fail   delete-insert/manifest#dawg-delete-insert-08  blank node in DELETE is accepted
+fail   delete-insert/manifest#dawg-delete-insert-09  blank node in DELETE is accepted

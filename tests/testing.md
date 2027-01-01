@@ -130,7 +130,9 @@ Test suites follow the format: `<language>-<testtype>-<mode>`
 - **`mf:QueryEvaluationTest`**: Standard query execution tests
 - **`mf:PositiveSyntaxTest11`**: Valid syntax tests (SPARQL 1.1)
 - **`mf:NegativeSyntaxTest11`**: Invalid syntax tests (SPARQL 1.1)
-- **`mf:UpdateEvaluationTest`**: SPARQL Update tests
+- **`mf:UpdateEvaluationTest`**, **`mf:ProtocolTest`**,
+  **`mf:GraphStoreProtocolTest`** and **`mf:ServiceDescriptionTest`**: not
+  supported by Rasqal, so they are reported as skipped
 
 ### Custom Test Types
 
@@ -202,6 +204,67 @@ KNOWN_TEST_SUITES = {
 
 - **`engine`**: Core engine functionality tests
 - **`engine-limit`**: Engine boundary/limit tests
+
+## W3C SPARQL Test Suites
+
+The W3C tests are copies of <https://github.com/w3c/rdf-tests>. `UPSTREAM.txt`
+beside each copy has the commit. Do not edit the copied files.
+
+| Suite      | Directory in `tests/sparql`  | How to run it                              |
+|:-----------|:-----------------------------|:-------------------------------------------|
+| SPARQL 1.0 | `test-suite-archive/data-r2` | `make check`, or `ctest -R w3c` with CMake |
+| SPARQL 1.1 | `sparql11-test-suite`        | `make check-sparql11` in that directory    |
+
+Both use `run-sparql-tests`, which runs all the tests of the manifests given to
+it. To run one of them, use `--test-case` with its name or the end of its URI:
+
+```bash
+cd tests/sparql/test-suite-archive
+python3 ../../bin/run-sparql-tests -s data-r2 \
+  -m data-r2/manifest-evaluation.ttl --test-case '#regex-dot'
+```
+
+### Expected Failures
+
+`expected-failures.txt` beside each copy lists the tests that Rasqal is known to
+fail, with a reason. It is used with the option `--expected-failures FILE`:
+
+```text
+base http://www.w3.org/2001/sw/DataAccess/tests/data-r2/
+
+fail   expr-equals/manifest#eq-bool a boolean and a number can be equal
+either regex/manifest#regex-dot     . matches a newline in POSIX regex
+```
+
+A test is given by its URI, relative to the `base` above it. A test marked
+`fail` must fail. Use `either` only when the result depends on the libraries
+that Rasqal was built with. The run fails when:
+
+- a test that is not in the list fails
+- a test marked `fail` passes: remove its line
+- a listed test is skipped or is not in the manifests: remove its line
+- roqet crashes, or a result cannot be read or is missing, even for a listed
+  test
+- roqet cannot read a query, even if the test expects bad syntax
+- an entry of a manifest has no `mf:action`
+
+### Skipped Tests
+
+Tests are reported as skipped, with the reason, when they need something that
+Rasqal or roqet does not have: update evaluation, the SPARQL protocol, the graph
+store protocol, service descriptions, entailment, live `SERVICE` endpoints, or
+the named graphs of a TriG file for `FROM` or `FROM NAMED`.
+
+### How Results Are Compared
+
+- A query with `FROM` or `FROM NAMED` chooses its own graphs. The data files of
+  the manifest are used only for other queries.
+- A plain literal is equal to an `xsd:string`.
+- Numbers with the same datatype and value are equal, if they are valid in that
+  datatype. In CSV and TSV results the text must be the same.
+- With `mf:LaxCardinality`, which is for `REDUCED`, each expected solution must
+  be found at least once and at most the expected number of times. Solutions
+  with `rs:index` must also be in that order.
 
 ## Special Test Suite Details
 
