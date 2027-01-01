@@ -24,12 +24,12 @@
 /releases/
 /setup*
 /specs
-INSTALL
-LICENSE.txt
+/INSTALL
+/LICENSE.txt
 Makefile
 Makefile.in
-NEWS
-README
+/NEWS
+/README
 TAGS
 TODO
 aclocal.m4
@@ -43,7 +43,6 @@ cov-int
 diff.out
 dmalloc*
 do-*
-example?
 git-version.h
 gtk-doc.make
 install-sh
