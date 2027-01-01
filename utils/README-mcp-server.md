@@ -88,10 +88,14 @@ Problems with a request are JSON-RPC errors:
 |:---------|:--------------------------------------------------------------------|
 | `-32700` | The request is not JSON                                             |
 | `-32600` | The request is not JSON-RPC 2.0, has no method or has an invalid id |
+| `-32600` | The request is over one of the limits below                         |
 | `-32601` | Unknown method                                                      |
 | `-32602` | Unknown tool, or invalid `_meta` key, `arguments` or `cursor`       |
 | `-32603` | Internal error such as being out of memory                          |
 | `-32022` | Unsupported protocol version in `_meta`; `data` has those supported |
+
+A request can be at most 16 MiB and can have at most 128 arrays and objects
+inside each other. The error for a request over a limit has no id.
 
 Problems that the caller of a tool may be able to correct are tool results with
 `isError` set to true: invalid tool arguments, query syntax errors and data that

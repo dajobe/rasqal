@@ -83,6 +83,13 @@ static const char* const mcp_initialize_versions[] = {
 /* Initial size of the buffer for reading a request; it grows as needed */
 #define LINE_BUFFER_SIZE 4096
 
+/* Largest request in bytes, without the newline: 16 MiB */
+#define MAX_REQUEST_SIZE (16 * 1024 * 1024)
+
+/* Most arrays and objects inside each other in a request.  The YAJL tree
+ * functions are recursive, so without a limit they can use all the stack. */
+#define MAX_REQUEST_DEPTH 128
+
 /* MCP Server constants */
 #define MCP_SERVER_CAPABILITIES "{\"tools\":{\"listChanged\":false}}"
 static const char* const MCP_SERVER_NAME = "rasqal-mcp-server";
@@ -1860,6 +1867,112 @@ handle_jsonrpc_request(yajl_val request, char** response_p)
 }
 
 
+/* YAJL handler for the start of an array or object.  Returns 0 to stop. */
+static int
+depth_start_handler(void* user_data)
+{
+  int* depth_p = (int*)user_data;
+
+  return ++(*depth_p) <= MAX_REQUEST_DEPTH;
+}
+
+
+/* YAJL handler for the end of an array or object */
+static int
+depth_end_handler(void* user_data)
+{
+  int* depth_p = (int*)user_data;
+
+  (*depth_p)--;
+
+  return 1;
+}
+
+
+/*
+ * check_request_json:
+ * @json: request text
+ *
+ * Check the syntax and depth of a request before making a tree of it.
+ *
+ * This uses the YAJL parser with the same options as yajl_tree_parse(), so
+ * that both find the same arrays and objects.
+ *
+ * Return value: yajl_status_ok, yajl_status_client_canceled if the request
+ * is too deep or yajl_status_error if it is not JSON or on failure
+ */
+static yajl_status
+check_request_json(const char* json)
+{
+  yajl_callbacks callbacks;
+  yajl_handle handle;
+  yajl_status status;
+  int depth = 0;
+
+  memset(&callbacks, 0, sizeof(callbacks));
+  callbacks.yajl_start_map = depth_start_handler;
+  callbacks.yajl_end_map = depth_end_handler;
+  callbacks.yajl_start_array = depth_start_handler;
+  callbacks.yajl_end_array = depth_end_handler;
+
+  handle = yajl_alloc(&callbacks, NULL, &depth);
+  if(!handle)
+    return yajl_status_error;
+
+  yajl_config(handle, yajl_allow_comments, 1);
+
+  status = yajl_parse(handle, (const unsigned char*)json, strlen(json));
+  if(status == yajl_status_ok)
+    status = yajl_complete_parse(handle);
+
+  yajl_free(handle);
+
+  return status;
+}
+
+
+/*
+ * handle_line:
+ * @line: request text
+ * @response_p: pointer to store the response, set to NULL if there is none
+ *
+ * Handle a line of input.
+ *
+ * Return value: non-0 on failure
+ */
+static int
+handle_line(const char* line, char** response_p)
+{
+  yajl_val request = NULL;
+  yajl_status status;
+  int rc;
+
+  *response_p = NULL;
+
+  status = check_request_json(line);
+  if(status == yajl_status_client_canceled) {
+    log_message(RAPTOR_LOG_LEVEL_WARN, "JSON-RPC request is too deep");
+    return create_error_response(-32600, "Invalid Request",
+                                 "Too many nested arrays and objects", NULL,
+                                 response_p);
+  }
+
+  if(status == yajl_status_ok)
+    request = yajl_tree_parse(line, NULL, 0);
+
+  if(!request) {
+    log_message(RAPTOR_LOG_LEVEL_WARN, "Failed to parse JSON-RPC request");
+    return create_error_response(-32700, "Parse error", NULL, NULL,
+                                 response_p);
+  }
+
+  rc = handle_jsonrpc_request(request, response_p);
+  yajl_tree_free(request);
+
+  return rc;
+}
+
+
 /* Help text macros */
 #ifdef HAVE_GETOPT_LONG
 #define HELP_TEXT(short, long, description) "  -" short ", --" long "  " description
@@ -1991,17 +2104,26 @@ static void print_version(void)
  * @size_p: pointer to size of buffer
  * @len_p: pointer to store length of line
  *
- * Read a line of any length from stdin without the newline.
+ * Read a line from stdin without the newline.
  *
- * Return value: <0 on failure, 0 at end of input, >0 if there is a line
+ * A line of more than MAX_REQUEST_SIZE bytes is read to its end but not kept.
+ *
+ * Return value: <0 on failure, 0 at end of input, 1 if there is a line or
+ * 2 if there is a line that is too long
  */
 static int
 read_line(char** buffer_p, size_t* size_p, size_t* len_p)
 {
   size_t len = 0;
+  int too_long = 0;
   int c;
 
   while((c = getchar()) != EOF && c != '\n') {
+    if(len == MAX_REQUEST_SIZE)
+      too_long = 1;
+    if(too_long)
+      continue;
+
     /* Leave space for this byte and a NUL */
     if(len + 2 > *size_p) {
       size_t new_size = *size_p * 2;
@@ -2020,6 +2142,9 @@ read_line(char** buffer_p, size_t* size_p, size_t* len_p)
 
   (*buffer_p)[len] = '\0';
   *len_p = len;
+
+  if(too_long)
+    return 2;
 
   return (c != EOF || len > 0);
 }
@@ -2088,7 +2213,6 @@ int main(int argc, char *argv[])
 
   /* Main MCP server loop */
   while(1) {
-    yajl_val request;
     char* response = NULL;
     size_t response_len;
     size_t written;
@@ -2107,16 +2231,13 @@ int main(int argc, char *argv[])
     if(!len)
       continue;
 
-    log_message(RAPTOR_LOG_LEVEL_DEBUG, "Received request: %s", line_buffer);
-
-    /* Parse JSON-RPC request */
-    request = yajl_tree_parse(line_buffer, NULL, 0);
-    if(request) {
-      rc = handle_jsonrpc_request(request, &response);
-      yajl_tree_free(request);
+    if(rc == 2) {
+      log_message(RAPTOR_LOG_LEVEL_WARN, "JSON-RPC request is too long");
+      rc = create_error_response(-32600, "Invalid Request",
+                                 "The request is too long", NULL, &response);
     } else {
-      log_message(RAPTOR_LOG_LEVEL_WARN, "Failed to parse JSON-RPC request");
-      rc = create_error_response(-32700, "Parse error", NULL, NULL, &response);
+      log_message(RAPTOR_LOG_LEVEL_DEBUG, "Received request: %s", line_buffer);
+      rc = handle_line(line_buffer, &response);
     }
 
     if(rc) {

@@ -674,6 +674,69 @@ class MCPServerTester:
         print("  ✅ long messages working")
         return True
 
+    def test_limits(self) -> bool:
+        """Test requests at and over the size and depth limits"""
+        print("Testing limits...")
+
+        max_size = 16 * 1024 * 1024
+        max_depth = 128
+
+        def request(value: str) -> str:
+            # value is inside 3 objects
+            return (
+                '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":'
+                '{"name":"list_formats","arguments":{"x":%s}}}' % value
+            )
+
+        def arrays(count: int) -> str:
+            return "[" * count + "]" * count
+
+        def objects(count: int) -> str:
+            return '{"a":' * count + "1" + "}" * count
+
+        deep = 1000000
+        for name, text in (
+            ("arrays one too deep", request(arrays(max_depth - 2))),
+            ("objects one too deep", request(objects(max_depth - 2))),
+            ("very deep arrays", arrays(deep)),
+            ("very deep objects", objects(deep)),
+            ("very deep arrays that do not end", "[" * deep),
+            # YAJL allows comments
+            ("very deep arrays after a comment", '/*"*/' + arrays(deep)),
+            ("request one byte too long", " " * (max_size + 1)),
+        ):
+            if not self.expect_error(name, text, -32600, None):
+                return False
+
+        def call(value: Any) -> Dict[str, Any]:
+            return {
+                "jsonrpc": "2.0",
+                "method": "tools/call",
+                "params": {"name": "list_formats", "arguments": {"x": value}},
+                "id": 1,
+            }
+
+        # Without the newline, and with the _meta that send_request() adds
+        empty = call("")
+        if self.version == MODERN_VERSION:
+            empty = self.add_meta(empty)
+        padding = max_size - len(json.dumps(empty))
+
+        # These also test that the server still works after the errors
+        for name, value in (
+            ("arrays at the limit", json.loads(arrays(max_depth - 3))),
+            ("brackets in a string", '"' + "[{" * max_depth),
+            ("arrays side by side", [[]] * (max_depth * 2)),
+            ("request at the size limit", "x" * padding),
+        ):
+            response = self.send_request(call(value))
+            if not response or "result" not in response:
+                print(f"  ❌ No valid response for {name}")
+                return False
+
+        print("  ✅ limits working")
+        return True
+
     def test_initialize(self) -> bool:
         """Test the initialize method"""
         print("Testing initialize...")
@@ -1001,6 +1064,7 @@ class MCPServerTester:
             self.test_tool_errors,
             self.test_notifications,
             self.test_long_messages,
+            self.test_limits,
         ]
         legacy_tests = [
             self.test_before_initialize,
