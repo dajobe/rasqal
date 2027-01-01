@@ -125,6 +125,10 @@
 <li><a href="https://github.com/dajobe/rasqal/issues/192">192</a>: CSV and TSV results readers treat NA, NULL and \N as unbound</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/200">200</a>: NOW() can change between rows when another query executes in the same world</li>
 <li><a href="https://github.com/dajobe/rasqal/issues/202">202</a>: Rewinding CONSTRUCT or loaded graph results loses triples</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/204">204</a>: Update the copies of the W3C SPARQL 1.0 and 1.1 tests</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/205">205</a>: REPLACE and REGEX give wrong results when built with PCRE2</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/206">206</a>: CONSTRUCT and DESCRIBE with GROUP BY fail with &quot;Query execution failed&quot;</li>
+<li><a href="https://github.com/dajobe/rasqal/issues/207">207</a>: GROUP_CONCAT should not keep a shared language tag</li>
 </ul>
 
 <h3>Changes that may affect existing queries and programs</h3>
@@ -331,8 +335,14 @@ variables and aggregates that are not selected.
 Fixes <a href="https://github.com/dajobe/rasqal/issues/54">Issue #54</a>, <a href="https://github.com/dajobe/rasqal/issues/95">Issue #95</a> and <a href="https://github.com/dajobe/rasqal/issues/100">Issue #100</a></li>
 <li><code>COUNT</code> ignores unbound values and
 <code>COUNT(DISTINCT *)</code> counts distinct rows.  Fixes <a href="https://github.com/dajobe/rasqal/issues/97">Issue #97</a></li>
-<li><code>GROUP_CONCAT</code> uses its <code>SEPARATOR</code> and keeps a
-language shared by all values.  Fixes <a href="https://github.com/dajobe/rasqal/issues/59">Issue #59</a></li>
+<li><code>GROUP_CONCAT</code> uses its <code>SEPARATOR</code>.  The
+result has no language, even when all the values have the same one.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/59">Issue #59</a> and <a href="https://github.com/dajobe/rasqal/issues/207">Issue #207</a></li>
+<li><code>CONSTRUCT</code> with <code>GROUP BY</code> uses the template
+once for each group, not for each row, and triples with a variable that is
+not grouped are left out.  <code>CONSTRUCT</code> and
+<code>DESCRIBE</code> can use aggregates in <code>HAVING</code> and
+<code>ORDER BY</code>.  Fixes <a href="https://github.com/dajobe/rasqal/issues/206">Issue #206</a></li>
 <li><code>GROUP BY</code> keeps apart groups that differ in a key after
 an unbound one, and keeps the rows where a key is an error.
 Fixes <a href="https://github.com/dajobe/rasqal/issues/164">Issue #164</a> and <a href="https://github.com/dajobe/rasqal/issues/165">Issue #165</a></li>
@@ -436,6 +446,9 @@ Fixes <a href="https://github.com/dajobe/rasqal/issues/162">Issue #162</a></li>
 <li><code>REPLACE()</code> no longer removes the language or datatype of
 the value it is given, which changed later uses of the same variable.
 Fixes <a href="https://github.com/dajobe/rasqal/issues/168">Issue #168</a></li>
+<li><code>REPLACE()</code> with a pattern that can match an empty string
+no longer fails when the text has characters outside ASCII.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/205">Issue #205</a></li>
 <li><code>STRSTARTS()</code>, <code>STRENDS()</code> and
 <code>CONTAINS()</code> no longer free a value twice when their second
 argument is an error.  Fixes <a href="https://github.com/dajobe/rasqal/issues/149">Issue #149</a></li>
@@ -559,6 +572,11 @@ triple of stored <code>CONSTRUCT</code> results and loaded graphs.  Reading
 the triples again could miss some or all of them.
 Fixes <a href="https://github.com/dajobe/rasqal/issues/202">Issue #202</a></p>
 
+<p>Kept stored rows apart from the triples of a loaded graph in query
+results.  Loading a graph into results that have stored rows now fails,
+and <code>rasqal_query_results_get_row_by_offset()</code> returns no row
+for a loaded graph.  Fixes <a href="https://github.com/dajobe/rasqal/issues/206">Issue #206</a></p>
+
 <p>Added <code>rasqal_evaluation_context_set_graph_origin()</code> and
 <code>rasqal_evaluation_context_get_graph_origin()</code>.</p>
 
@@ -617,7 +635,12 @@ Fixes <a href="https://github.com/dajobe/rasqal/issues/77">Issue #77</a></p>
 and <code>--disable-static</code>.  Fixes <a href="https://github.com/dajobe/rasqal/issues/182">Issue #182</a></p>
 
 <p>Added support for PCRE2, which is used in preference to PCRE.
-Fixes <a href="https://github.com/dajobe/rasqal/issues/12">Issue #12</a></p>
+<code>REGEX()</code> and <code>REPLACE()</code> treat text and replacements
+the same way with both libraries, except that <code>\C</code> in a pattern is an error with
+PCRE2, since it can split a character.  Development versions since September
+2023 that were built with PCRE2 gave wrong results for replacements with
+<code>$1</code> and for characters outside ASCII.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/12">Issue #12</a> and <a href="https://github.com/dajobe/rasqal/issues/205">Issue #205</a></p>
 
 <p>Raptor 2.0.17 or newer is recommended.  Raptor 2.0.16 and older have
 a heap buffer overflow, CVE-2025-71436, that Rasqal cannot guard
@@ -635,6 +658,14 @@ or 2.7.3 or newer, and Python 3, and uses the new
 <a href="https://github.com/dajobe/libfsp">libfsp</a> submodule.
 Building from a release tarball needs none of these, although
 <code>make check</code> needs Python 3.</p>
+
+<p>Updated the copies of the W3C SPARQL 1.0 and 1.1 tests.
+<code>make check</code> now runs the SPARQL 1.0 tests, and
+<code>make check-sparql11</code> in
+<code>tests/sparql/sparql11-test-suite</code> runs the SPARQL 1.1 tests.
+The tests that Rasqal is known to fail are listed, with the reasons, in the
+file <code>expected-failures.txt</code> beside each copy.
+Fixes <a href="https://github.com/dajobe/rasqal/issues/204">Issue #204</a></p>
 
 <p>Included the nested SPARQL 1.1 test manifests in the source tarball
 so that running <code>make dist</code> from it keeps the test files.

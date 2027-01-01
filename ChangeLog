@@ -1,5 +1,46 @@
 2027-01-01  Dave Beckett <dave@dajobe.org>
 
+	* configure.ac, tests/CMakeLists.txt, tests/sparql/Makefile.am,
+	tests/sparql/test-suite-archive/, tests/sparql/sparql11-test-suite/:
+	Added the W3C SPARQL 1.0 tests to 'make check' and ctest, and made
+	'make check-sparql11' run all the SPARQL 1.1 tests, both with lists of
+	the tests that are expected to fail.  Fixes #204
+
+	* tests/sparql_test_framework/: Made run-sparql-tests able to run the
+	whole W3C suites, with lists of expected failures, and fixed results
+	that it got wrong.  Added tests (#204)
+
+	* RELEASE.html: Added the fixes for issues found by the current W3C
+	tests to the release notes (#204, #205, #206, #207)
+
+	* src/rasqal_query_results.c (rasqal_query_results_get_triple,
+	rasqal_query_results_next_triple, rasqal_query_results_rewind,
+	rasqal_query_results_load_graph_iostream),
+	tests/engine/rasqal_stored_graph_test.c: Fixed DESCRIBE results with
+	stored rows, such as with ORDER BY, reading the rows as triples.
+	Added tests (#206)
+
+	* src/rasqal_regex.c (rasqal_regex_match, rasqal_regex_replace,
+	rasqal_regex_replace_pcre): Fixed REPLACE() with group references, and
+	REPLACE() and REGEX() with characters outside ASCII, when built with
+	PCRE2.  Used the same replacement code for PCRE and PCRE2.  Fixed
+	empty matches next to multi-byte characters.  Added tests.  Fixes #205
+
+	* .gitignore: Removed rules that hid files of the tests
+
+	* src/rasqal_algebra.c (rasqal_algebra_query_prepare_aggregates,
+	rasqal_algebra_query_add_group_projection), src/rasqal_engine_algebra.c,
+	src/rasqal_solution_modifier.c, src/rasqal_query_results.c: Fixed
+	CONSTRUCT and DESCRIBE queries with GROUP BY, and with aggregates in
+	HAVING and ORDER BY.  Added tests.  Fixes #206
+
+	* src/rasqal_rowsource_aggregation.c: Stopped GROUP_CONCAT() from
+	keeping a language tag shared by all values.  Fixes #207
+
+	* tests/sparql/test-suite-archive/data-r2/,
+	tests/sparql/sparql11-test-suite/: Updated the copies of the W3C
+	SPARQL 1.0 and 1.1 tests to the current upstream version (#204)
+
 	* RELEASE.html: Added the request limits of the example
 	rasqal-mcp-server to the release notes
 
