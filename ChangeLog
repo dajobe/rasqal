@@ -1,3 +1,14 @@
+2027-01-01  Dave Beckett <dave@dajobe.org>
+
+	* RELEASE.html: Added the request limits of the example
+	rasqal-mcp-server to the release notes
+
+	* utils/rasqal-mcp-server.c (check_request_json, handle_line,
+	read_line), utils/test-mcp-server.py, utils/README-mcp-server.md:
+	Limited requests to the example rasqal-mcp-server to 16 MiB and 128
+	nested arrays and objects.  A request with very many crashed it.
+	Added tests.
+
 2026-12-31  Dave Beckett <dave@dajobe.org>
 
 	* scripts/fix-readme-html.py, Makefile.am: Used the script shared with

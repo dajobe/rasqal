@@ -596,8 +596,9 @@ results such as <code>ntriples</code>.</p>
 queries, <code>rasqal-mcp-server</code>.  It is neither supported nor
 installed.  It supports the 2026-07-28 revision of the protocol, and
 2025-11-25, 2025-06-18 and 2024-11-05 for clients that start with
-<code>initialize</code>.  It reads any file and fetches any URL that a
-client names, so only use it with clients that you trust.
+<code>initialize</code>.  A request can be at most 16 MiB with at most
+128 nested arrays and objects.  The server reads any file and fetches any
+URL that a client names, so only use it with clients that you trust.
 Fixes <a href="https://github.com/dajobe/rasqal/issues/147">Issue #147</a>
 and <a href="https://github.com/dajobe/rasqal/issues/148">Issue #148</a></p>
 
