@@ -1,6 +1,7 @@
 *.bak
 *.graffle
 *.stamp
+README
 html/
 librasqal.html
 rasqal-changes.xml
